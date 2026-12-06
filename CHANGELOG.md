@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- **A written `--jobs` above 1 with `--fail-fast` now prints one line (#638).**
+  `--fail-fast` stops at the first survivor and runs one worker, so `--jobs 4 --fail-fast` ran one worker with no message. Mutineer now prints one line that says the `--jobs` value has no effect and names where each value came from (`--jobs` or `jobs in .mutineer.yml`). The run, its verdicts and its exit code do not change. A `--dry-run`, and a run that `--test-command` or `--rails` without `--daemon` already forced to one worker, print no extra line.
+
 ### Fixed
 
 - **A daemon worker keeps its own database after a `connects_to` (#673).**
