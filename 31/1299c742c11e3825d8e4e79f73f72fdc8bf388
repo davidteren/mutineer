@@ -1,0 +1,19 @@
+test/fixtures/rails_app/app/models/application_record.rb
+  s_699ebb1858ac03::t_baea4f9c1f3002 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "311299c742c11e3825d8e4e79f73f72fdc8bf388",
+  "prompts": {},
+  "sessions": {
+    "s_699ebb1858ac03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "890df99d-ff3b-4364-8c0a-429b7ae40417",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
