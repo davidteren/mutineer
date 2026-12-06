@@ -419,6 +419,7 @@ module Mutineer
         digest_extra_load_dirs(digest)
         digest.update("preloadedowners\0") if @preloaded_owners
         digest.update("framework\0#{@framework}\0")
+        digest.update("revision\0#{CAPTURE_REVISION}\0")
         digest_test_seed(digest)
         digest.hexdigest
       end

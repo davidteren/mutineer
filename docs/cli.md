@@ -206,6 +206,9 @@ since the run that saved it:
 - a file under a `load_path` directory, Ruby or not, except the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files, and the files in a folder reached through a symlink, which the cache does not enter, or the order of those
   directories (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548));
 - the test seed;
+- a Mutineer upgrade that changes what a capture records. Not every upgrade does. The fix for
+  [#673](https://github.com/davidteren/mutineer/issues/673) does: a map saved before it may come from the base test
+  database, not a worker database;
 - the strategy of an in-process `--rails` or `--boot` run: `redefine` loads the class of every source before the
   capture and `reload` does not, so their maps differ (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596));
 - any other file below the project root that git lists: a tracked file that differs from the commit, or an
