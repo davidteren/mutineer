@@ -842,6 +842,20 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_equal reload, fresh
   end
 
+  # #664: a constant written in `class << self` inside a def is built again on
+  # each call, so reload does not keep it. A kept `Cell` made the second call
+  # return the first class, and `refute_same` killed a mutant the weak test
+  # cannot see (a false kill).
+  def test_reload_does_not_keep_a_constant_written_inside_a_def
+    text = File.read(File.join(ROOT, "def_singleton_constant.rb"))
+    refute_match(/ReloadGuards\.\w+\([^()]*, :Cell[,)]/, Mutineer::JobPlan.keep_live_superclasses(text))
+    reload = run_strategy("reload", sources: %w[def_singleton_constant.rb], test: "def_singleton_constant_test.rb")
+    fresh = run_strategy("reload", sources: %w[def_singleton_constant.rb], test: "def_singleton_constant_test.rb",
+                                   test_command: "#{RbConfig.ruby} %{files}")
+    assert_equal fresh, reload
+    assert_includes reload["DefSingletonFactory.double"], "survived"
+  end
+
 
   # #533, R11, test the rule: a superclass that can name a class the file
   # builds again keeps its text (the same String comes back); any other call

@@ -67,8 +67,9 @@ module Mutineer
     # again, at any depth (#614): inside a lambda, a block that is not the
     # block of a {builder_call?} or that a `redo` restarts ({redoes?}), the
     # condition or body of a `while` or `until` loop, the index or body of a
-    # `for` loop, or the body and rescue of a `begin` or a `rescue` modifier whose
-    # own rescue has a `retry`, not its `else` or `ensure` ({rerun_children}).
+    # `for` loop, the body and rescue of a `begin` or a `rescue` modifier whose
+    # own rescue has a `retry`, not its `else` or `ensure` ({rerun_children}),
+    # or the parameters or body of a def, not its receiver (#664).
     # Such a write may run after the load, once on each call, or more than
     # once in one load, and builds a new class each time. A kept class would
     # make each run after the first return the first class, a silent false
@@ -89,7 +90,8 @@ module Mutineer
         again = rerun_children(node)
         node.compact_child_nodes.each do |child|
           later = rerun || again.any? { |part| part.equal?(child) } || child.is_a?(Prism::LambdaNode) ||
-                  (child.is_a?(Prism::BlockNode) && (!builder_call?(node) || redoes?(child)))
+                  (child.is_a?(Prism::BlockNode) && (!builder_call?(node) || redoes?(child))) ||
+                  (node.is_a?(Prism::DefNode) && !child.equal?(node.receiver))
           nodes << [child, later]
         end
       end

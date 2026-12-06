@@ -1953,7 +1953,9 @@ class ProjectTest < Minitest::Test
   # at load, also in a class body, a builder's own block, a `for` collection,
   # the `else` or `ensure` of a retried `begin`, or a `begin` whose only
   # `retry` belongs to a nested rescue, is kept. So is a write in a builder
-  # whose only `redo` is in a def inside it (#643).
+  # whose only `redo` is in a def inside it (#643). A write in a def's
+  # parameters or body runs on each call, also inside `class << self`, but
+  # its receiver runs once with the file (#664).
   RERUN_WRITES = {
     "P = Struct.new(:x)\n" => false,
     "class A\n  P = Struct.new(:x)\nend\n" => false,
@@ -1994,7 +1996,10 @@ class ProjectTest < Minitest::Test
     "F = -> { Q = Struct.new(:y) do\n  P = Struct.new(:x)\nend }\n" => true,
     "F = -> { class A\n  P = Struct.new(:x)\nend }\n" => true,
     "Struct.new(:y).tap { P = Struct.new(:x) }\n" => true,
-    "Q = Struct.new(:y, &-> { P = Struct.new(:x) })\n" => true
+    "Q = Struct.new(:y, &-> { P = Struct.new(:x) })\n" => true,
+    "class A\n  def self.build\n    class << self\n      P = Struct.new(:x)\n    end\n  end\nend\n" => true,
+    "def m(a = (P = Struct.new(:x)))\n  a\nend\n" => true,
+    "def (P = Struct.new(:x)).y\nend\n" => false
   }.freeze
 
   def test_reload_does_not_keep_a_builder_constant_written_in_code_that_runs_again
