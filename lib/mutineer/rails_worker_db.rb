@@ -470,9 +470,16 @@ module Mutineer
     #
     # @return [Hash{String => Object}] "names" (Array<String>), "primary" (String) and "hash_route" (Boolean).
     def self.database_names
-      names = test_configs.reject(&:replica?).map(&:name)
+      names = writable_config_names
       hash_route = declared_primary_config(routing_config_hash.except(:database, :url)).nil?
       { "names" => names, "primary" => primary_database_name, "hash_route" => hash_route }
+    end
+
+    # The test config names that are not replicas: the databases a worker copies.
+    #
+    # @return [Array<String>]
+    def self.writable_config_names
+      test_configs.reject(&:replica?).map(&:name)
     end
 
     # The config name each worker copies: the one `ActiveRecord::Base` uses.
@@ -624,7 +631,7 @@ module Mutineer
     # tests connect every registered writing pool, so a pool registered for a
     # shared database shows up here after any test.
     #
-    # Only names in {database_names} count: the tool warned about any other
+    # Only names in {writable_config_names} count: the tool warned about any other
     # name, and no worker shares a database that does not exist.
     #
     # No rescue: a failed check must raise (scored `error`), never read as clean.
@@ -636,7 +643,7 @@ module Mutineer
     def self.touched_shared_databases(shared)
       return [] if shared.empty? || !available?
 
-      shared &= database_names["names"]
+      shared &= writable_config_names
       return [] if shared.empty?
       # Rails 7.0 reads `:all` below as a role name and lists no pool, so the
       # check would always pass. Fail every mutant instead of trusting it.
