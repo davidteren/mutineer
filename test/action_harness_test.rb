@@ -79,6 +79,8 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: Gemfile 2.x message gives no uninstall advice"
     assert_includes out, "OK: glob message names 1.9.0" # #646
     assert_includes out, "OK: case22 preflight sets exit-code=2"
+    assert_includes out, "OK: a ~/ test file with a bracket runs on 1.8.0"
+    assert_includes out, "OK: a failed version probe skips the glob check"
     # Each mark gives two rows (old gem stops, 1.9.0 runs), plus 5 plain
     # characters and 4 paths that must not stop the run.
     assert_equal (marks.size * 2) + 9, out.scan("GLOB-OK:").size, "a glob row did not pass:\n#{out}"

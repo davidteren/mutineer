@@ -21,7 +21,7 @@ mkdir -p "$SCRATCH/bin"
 cat > "$SCRATCH/bin/mutineer" <<STUB
 #!/usr/bin/env bash
 # The action's version-floor check asks for --version before running.
-if [ "\${1:-}" = "--version" ]; then echo "\${STUB_VERSION:-1.0.0}"; exit 0; fi
+if [ "\${1:-}" = "--version" ]; then [ -n "\${STUB_VERSION_FAIL:-}" ] && exit 1; echo "\${STUB_VERSION:-1.0.0}"; exit 0; fi
 # The action asks \`mutineer config KEY\` for resolved settings (#394).
 # STUB_CONFIG unset: answer with this checkout's real CLI. "old": act as a
 # release without the command. Any other value: print that value.
@@ -555,4 +555,11 @@ glob_case missing-plain 'glob22/missing_test.rb' 1.8.0 0
 run_step case22 STUB_EXIT=0 STUB_VERSION=1.8.0 TESTS='glob22/**/*_test.rb'
 grep -q '1.9.0 or later' "$SCRATCH/case22/stdout.txt" && echo "  OK: glob message names 1.9.0" || echo "  FAIL: glob message misses 1.9.0"
 grep -qx 'exit-code=2' "$SCRATCH/case22/gh-output.txt" && echo "  OK: case22 preflight sets exit-code=2" || echo "  FAIL: case22 left exit-code empty"
+# The CLI expands a leading ~ before it checks a path; bash does not.
+mkdir -p "$SCRATCH/home22" && : > "$SCRATCH/home22/t[x]_test.rb"
+run_step case22b STUB_EXIT=0 STUB_VERSION=1.8.0 HOME="$SCRATCH/home22" TESTS='~/t[x]_test.rb' > "$SCRATCH/g22.out"
+grep -q 'exit=0$' "$SCRATCH/g22.out" && echo "  OK: a ~/ test file with a bracket runs on 1.8.0" || echo "  FAIL: a ~/ test file with a bracket was stopped"
+# A failed --version probe must not claim the gem is too old.
+run_step case22c STUB_EXIT=0 STUB_VERSION_FAIL=1 TESTS='glob22/no*pe_test.rb' > "$SCRATCH/g22.out"
+grep -q '1.9.0 or later' "$SCRATCH/case22c/stdout.txt" && echo "  FAIL: a failed version probe gave the glob error" || echo "  OK: a failed version probe skips the glob check"
 rm -rf glob22
