@@ -364,7 +364,7 @@ module Mutineer
     # def in a concern's hook block gets {hook_mutant}; any other mutant gets
     # the reach probe of a `:maybe` selection ({ReachProbe.wrap_mutation}).
     # Then each class statement whose superclass {kept_target} wraps keeps its
-    # live superclass, and each literal class builder constant keeps its class
+    # live superclass, and each kept class builder constant keeps its class
     # ({keep_live_superclasses}, #492, #512, #503, #528).
     #
     # @param mutated [String] the mutated source text.
@@ -431,7 +431,7 @@ module Mutineer
     # (`class Q < (base = Struct.new(:a))`), only the written value is wrapped,
     # so the local is still set, to the live superclass (#512). See
     # {kept_target} for the superclasses it leaves as written. It also keeps
-    # the class of each literal class builder constant ({kept_constant_splice},
+    # the class of each kept class builder constant ({kept_constant_splice},
     # #503, #528): a builder block that can run again runs again on that class
     # ({ReloadGuards.reopened_constant}), and the walk goes on inside it; any
     # other kept value is wrapped whole in {ReloadGuards.kept_constant}, and
@@ -490,7 +490,7 @@ module Mutineer
 
     # The splice that keeps a constant's class on reload (#503, #528): a
     # constant write that {Project.kept_constant_write?} keeps, a class builder
-    # call with literal arguments. `Point = Struct.new(:x)` keeps `Point`'s
+    # call whose arguments are literals or constants (#575). `Point = Struct.new(:x)` keeps `Point`'s
     # class, so a subclass, an instance and a constant in another file still
     # point at it. When {Project.reopened_write?} accepts its block,
     # `Point = Struct.new(:x) do ... end` becomes

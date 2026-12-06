@@ -157,8 +157,8 @@ the `Struct.new`, `Data.define` or `Class.new` call itself does not count), such
 such as `FIELDS = %i[a b].freeze`, does not count; a local variable counts even when it holds only
 literals. When that call builds a new class, every mutant of the file that loads scores `error` with
 `superclass mismatch` (#527), instead of keeping a stale parent and giving false survivors. Run that file
-with `--strategy redefine`, or assign the class to a constant with a literal builder
-(`Fields = Struct.new(:v)`), which reload keeps. A superclass that reaches a rebuilt class through another
+with `--strategy redefine`, or assign the class to a constant with a builder whose arguments are
+literals or constants (`Fields = Struct.new(:v)`), which reload keeps (#575). A superclass that reaches a rebuilt class through another
 file or a registry keeps the old parent, so a mutant in that class can survive falsely (#574).
 
 Under `--strategy reload` and `--daemon`, a method is `unplaceable` for one of these causes. Each row is
@@ -168,22 +168,28 @@ explained below.
 |---|---|---|
 | in the block of a class statement's superclass call, such as `class X < Struct.new(:a) do ... end` (#492) | Reload keeps the live superclass, so that block does not run again (#576). Redefine has no named owner for it. | `--test-command` |
 | in the value of a constant set with `\|\|=`, or in code under `unless defined?(X)` or `if !defined?(X)` that defines `X` (#529) | The first load set the constant, so a second load skips the code. Other guards are not marked (#573). | `--strategy redefine`, `--test-command` |
-| in the block of `X = Struct.new(...) do`, `Data.define(...) do` or `Class.new do` with literal arguments, when the block has a statement that reload does not run twice (#528) | Reload keeps the class. It runs the block again only when the block has no parameter and each statement is a method definition on the class or `self` other than a hook such as `method_added` or `inherited`, a constant assignment whose value is a literal builder or reads nothing of the class and builds no new object, `attr_reader`, `attr_writer`, `attr_accessor`, a visibility call, or a `class`, `module` or `class << self` statement with such a body. One other statement, such as `alias_method`, `include` or `delegate`, keeps the whole block from running again (#576). | `--strategy redefine`, `--test-command` |
+| in the block of `X = Struct.new(...) do`, `Data.define(...) do`, `Class.new do` or `Module.new do` that reload keeps (see below), when the block has a statement that reload does not run twice (#528) | Reload keeps the class. It runs the block again only when the block has no parameter and each statement is a method definition on the class or `self` other than a hook such as `method_added` or `inherited`, a constant assignment whose value is a builder with literal arguments only or reads nothing of the class and builds no new object, `attr_reader`, `attr_writer`, `attr_accessor`, a visibility call, or a `class`, `module` or `class << self` statement with such a body. One other statement, such as `alias_method`, `include` or `delegate`, keeps the whole block from running again (#576). | `--strategy redefine`, `--test-command` |
 | a method that calls `skip_callback` or a `skip_*_action` when the file calls such a method outside every method, or that gives a skip that runs at load its filter or condition (#543) | The reload drops a conditional skip that the first load already applied, so the mutated call would not reach Rails (#578). | `--strategy redefine`, `--test-command` |
 | a method that calls `define_callbacks` or `define_model_callbacks` (#504) | Reload skips a chain the class already has, with the options the call gives. | `--strategy redefine`, `--test-command` |
 | some methods in a concern's `included` or `prepended` block (#256, #297) | The block runs only when a class first includes the concern. See the list below. | `--test-command` |
 
-Reload keeps the class of a constant that a literal class builder sets, such as
-`Point = Struct.new(:x) do ... end` (#503, #528). It no longer builds a new class on each mutant load, so a
+Reload keeps the class of a constant that a class builder sets, such as
+`Point = Struct.new(:x) do ... end` (#503, #528) or `AppError = Class.new(StandardError)` (#575). It no longer builds a new class on each mutant load, so a
 subclass, an instance and a constant in another file still point at the class the mutant reaches, and a class
 statement of the same file that inherits from it (`class Row < Point`) reopens with the same parent. Reload
 keeps such a value only when all of these hold, and otherwise leaves the text as written, so the file builds
-the class again on each load (#575):
+the class again on each load (#699):
 
-- the value is `Struct.new`, `Data.define` or `Class.new` with literal arguments only (symbols, strings,
-  numbers, `true`, `false`, `nil` and keyword pairs of those), with or without a block. A constant, a
-  variable or a call in an argument (`Class.new(Fields)`, `Class.new(StandardError)`), a builder method of
-  the file (`Point = build_point`), and `Module.new` are left as written;
+- the value is `Struct.new`, `Data.define`, `Class.new` or `Module.new`, with or without a block, and each
+  argument is a literal (symbols, strings, numbers, `true`, `false`, `nil` and keyword pairs of those), a
+  constant (`Class.new(StandardError)`, `Class.new(A::B)`), or a splat of a constant
+  (`Struct.new(*FIELDS)`) (#575). A variable or a call in an argument (`Class.new(base)`,
+  `Struct.new(*fields)`) and a builder method of the file (`Point = build_point`) are left as written;
+- no argument names a constant that the file builds again: a constant whose value this rule does not keep,
+  or a constant whose builder reads such a constant, along the whole chain
+  (`Base = make_base; Row = Class.new(Base)` leaves `Row` as written). A constant with a data literal
+  value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
+  from another file name the same object on each load, so they do not count (#575);
 - the assignment is a plain `=` of a bare name (`Point = ...`) or of a path (`Billing::Point = ...`) with
   no parent (`::Point = ...`), or a parent that is a constant path or `self`;
 - the file assigns that name only once, with any kind of assignment. A kept first assignment would get the
@@ -218,14 +224,17 @@ the class again on each load (#575):
   `error`, because that change would be lost (#585). A constant that another file assigns again in such a
   class is not checked (#585). When a class statement of
   the same file inherits from a constant that this rule does not keep, every mutant of the file that loads
-  scores `error` with `superclass mismatch` (#527, #575).
+  scores `error` with `superclass mismatch` (#527, #699). Run such a file with `--strategy redefine` or
+  `--test-command`.
 
 When the builder has a block, reload runs that block again on the kept class, so a mutant of a method in it
 gets a real verdict. It does that only when the block is safe to run twice: it has no block parameter
 (`|k|`, `_1` or `it`), and each statement is a method definition on the class or `self` (not
 `def Other.m`) other than a hook Ruby calls while a class body runs (`method_added`, `inherited`, `included` and similar); `attr_reader`, `attr_writer`,
 `attr_accessor`, `private`, `public`, `protected`, `private_class_method` or `public_class_method` with
-literal or method-definition arguments; a constant assignment whose value is such a builder or reads
+literal or method-definition arguments; a constant assignment whose value is such a builder with literal
+arguments only (a builder with a constant argument may name a class the file builds again, so its block
+stays as written, and its methods are `unplaceable`, #699) or reads
 nothing of the class (no `self`, no call without a receiver, no instance or class variable, and no `new` or class
 builder call, so a second run gives the same value); or a `class`, `module` or `class << self`
 statement with such a body. Any other statement can read the state the first run left: `alias_method`
@@ -280,10 +289,10 @@ name (`unless defined?(Rails)`) runs again on each load, and its methods reload 
 `else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not
 marked, so a mutant there can still survive falsely (#573). `--strategy redefine` runs these methods.
 
-One constant shape can still give a false survivor. A constant whose value is not a literal builder, such
-as `Config = Class.new(Base) do ... end`, `Row = Struct.new(*FIELDS)` or `Helpers = Module.new do ... end`,
-is built again on each load, so a subclass, an includer or an instance in another file keeps the old one
-(#575).
+One constant shape can still give a false survivor. A constant whose value reload does not keep, such as
+`Config = Class.new(base) do ... end` or `Row = Struct.new(*build_fields)`, is built again on each load, so a
+subclass, an includer or an instance in another file keeps the old one (#699). Run such a file with
+`--strategy redefine` or `--test-command`.
 
 Under `--strategy reload`, ActiveSupport runs a concern's `included` or `prepended` block only when a class first
 includes or prepends the concern, so loading the file again does not reach a class that already has it (#256).

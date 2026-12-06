@@ -51,8 +51,13 @@ module Mutineer
 
     # The last names of the constants reload must not keep (#528): the names
     # the file writes more than once ({repeated_constant_names}), the names it
-    # can change again ({reshaped_constant_names}), and the names it writes in
-    # code that can run again ({rerun_constant_names}, #614). Discovery
+    # can change again ({reshaped_constant_names}), the names it writes in
+    # code that can run again ({rerun_constant_names}, #614), and the names of
+    # the builder constants whose constant argument names a constant the file
+    # builds again (#575): `Base = make_base; Row = Class.new(Base)` would keep
+    # a `Row` whose superclass is the first `Base`. That last part repeats
+    # until it finds no new name, so a chain (`A = Class.new(Base)`,
+    # `B = Class.new(A)`) is found too. Discovery
     # ({SubjectVisitor}), {rebuilt_names} and the reload text
     # ({JobPlan.keep_live_superclasses}) all read this Set from the original
     # text, so a mutant cannot change which constants are kept.
@@ -60,8 +65,36 @@ module Mutineer
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Set<Symbol>]
     def self.unkept_constant_names(program)
-      repeated_constant_names(program) | reshaped_constant_names(program) | rerun_constant_names(program)
+      unkept = repeated_constant_names(program) | reshaped_constant_names(program) | rerun_constant_names(program)
+      builder_writes = []
+      nodes = [program]
+      while (node = nodes.pop)
+        nodes.concat(node.compact_child_nodes)
+        builder_writes << node if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value)
+      end
+      loop do
+        rebuilt = rebuilt_names(program, unkept).last
+        stale = builder_writes.select { |write| kept_constant_write?(write, unkept) && builder_reads?(write.value, rebuilt) }
+        break if stale.empty?
+
+        unkept |= stale.map { |write| defined_constant_name(write) }
+      end
+      unkept
     end
+
+    # Whether an argument of a builder call, without its splat, is a constant
+    # whose last name is in `names` (#575).
+    #
+    # @param call [Prism::CallNode] a {builder_call?}.
+    # @param names [Set<Symbol>] the constant names of {rebuilt_names}.
+    # @return [Boolean]
+    def self.builder_reads?(call, names)
+      (call.arguments&.arguments || []).any? do |argument|
+        argument = argument.expression if argument.is_a?(Prism::SplatNode) && argument.expression
+        (argument.is_a?(Prism::ConstantReadNode) || argument.is_a?(Prism::ConstantPathNode)) && names.include?(argument.name)
+      end
+    end
+    private_class_method :builder_reads?
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
@@ -411,8 +444,9 @@ module Mutineer
     #   it only once (a kept first write would get the value of the last one),
     #   changes it at load only in ways that are safe to run again, and writes
     #   it in no code that can run again ({rerun_constant_names}, #614).
-    # - The value is a {kept_builder?} call, which reads nothing the file can
-    #   build again. A builder method of the file (`Point = build_point`) would
+    # - The value is a {kept_builder?} call. With the name test above, it
+    #   reads nothing the file can build again: a constant argument that names
+    #   such a constant puts the name in `unkept` (#575). A builder method of the file (`Point = build_point`) would
     #   keep a class its mutant never reaches, a silent false survivor.
     #
     # No class statement has to name the constant: a subclass, an instance or a
@@ -485,7 +519,10 @@ module Mutineer
         when Prism::ClassNode, Prism::ModuleNode then rerunnable_body?(statement.body)
         when Prism::SingletonClassNode then self_or_none?(statement.expression) && rerunnable_body?(statement.body)
         when Prism::ConstantWriteNode, Prism::ConstantPathWriteNode
-          kept_builder?(statement.value) || (class_state_free?(statement.value) && !makes_object?(statement.value))
+          # Literal arguments only: this test has no {unkept_constant_names}, so
+          # `Inner = Class.new(Base)` may name a class the file builds again (#575).
+          kept_builder?(statement.value, literal_only: true) ||
+            (class_state_free?(statement.value) && !makes_object?(statement.value))
         when Prism::CallNode
           statement.receiver.nil? && statement.block.nil? && RERUN_SAFE_CALLS.include?(statement.name) &&
             (statement.arguments&.arguments || []).all? do |argument|
@@ -539,26 +576,47 @@ module Mutineer
       node.compact_child_nodes.all? { |child| class_state_free?(child) }
     end
 
-    # The class builders a kept value may call, by receiver name.
-    KEPT_BUILDERS = { Struct: :new, Data: :define, Class: :new }.freeze
+    # The class and module builders a kept value may call, by receiver name
+    # (`Module.new` since #575).
+    KEPT_BUILDERS = { Struct: :new, Data: :define, Class: :new, Module: :new }.freeze
 
-    # A `Struct.new`, `Data.define` or `Class.new` call (also `::Struct`) whose
-    # arguments are literals: symbols, strings, numbers, `true`, `false`,
-    # `nil`, and keyword pairs of those. It may have a literal block. A
-    # constant, a variable, a splat or a call in an argument can name a class
-    # or value the file builds again, so such a value is not kept (#533).
+    # A {builder_call?} (`Struct.new`, `Data.define`, `Class.new` or
+    # `Module.new`, also `::Struct`) whose arguments are each a
+    # {stable_argument?}: a literal, a constant, or a splat of a constant
+    # (#575). It may have a literal block. A variable, a call, or a splat of
+    # one can name a class or value the file builds again (#533), so such a
+    # value is not kept. A constant argument that names a constant the file
+    # builds again is caught by {unkept_constant_names}, not here.
     #
     # @param node [Prism::Node]
+    # @param literal_only [Boolean] accept only {literal_argument?} arguments,
+    #   for a caller that has no {unkept_constant_names} to test a constant
+    #   argument against ({rerunnable_body?}).
     # @return [Boolean]
-    def self.kept_builder?(node)
+    def self.kept_builder?(node, literal_only: false)
       return false unless builder_call?(node)
       return false unless node.block.nil? || node.block.is_a?(Prism::BlockNode)
 
-      (node.arguments&.arguments || []).all? { |argument| literal_argument?(argument) }
+      (node.arguments&.arguments || []).all? do |argument|
+        literal_only ? literal_argument?(argument) : stable_argument?(argument)
+      end
     end
 
-    # Whether `node` calls `Struct.new`, `Data.define` or `Class.new` (also
-    # `::Struct.new`), with any arguments.
+    # Whether a builder argument is a literal, or a constant, or a splat of a
+    # constant (#575). A constant path counts only when each part of it is a
+    # constant ({constant_scope?}), so `x::Y` does not.
+    #
+    # @param node [Prism::Node] one argument of a builder call.
+    # @return [Boolean]
+    def self.stable_argument?(node)
+      node = node.expression if node.is_a?(Prism::SplatNode) && node.expression
+      literal_argument?(node) || node.is_a?(Prism::ConstantReadNode) ||
+        (node.is_a?(Prism::ConstantPathNode) && constant_scope?(node.parent))
+    end
+    private_class_method :stable_argument?
+
+    # Whether `node` calls `Struct.new`, `Data.define`, `Class.new` or
+    # `Module.new` (also `::Struct.new`), with any arguments.
     #
     # @param node [Prism::Node]
     # @return [Boolean]
@@ -593,7 +651,9 @@ module Mutineer
     # defs, and the last names of the constants it writes with a value that is
     # neither a {data_literal?} nor kept by reload ({kept_constant_write?}). A
     # multiple-assignment target always counts. {JobPlan.reads_rebuilt?} leaves
-    # a superclass that reads one of them as written.
+    # a superclass that reads one of them as written, and
+    # {unkept_constant_names} does not keep a builder constant whose argument
+    # names one of them (#575).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @param unkept [Set<Symbol>] {unkept_constant_names} of the file.
@@ -1192,7 +1252,7 @@ module Mutineer
       # Names the class a builder block assigned to this constant builds (see {#builds_class?}).
       #
       # `=`, `||=` and `&&=` store the class, so each names it; `+=` stores what `+`
-      # returns, so its builder is left unnamed. A literal builder constant that
+      # returns, so its builder is left unnamed. A kept builder constant that
       # reload keeps without running its block again marks each def in its value
       # {Subject#not_reloaded} (#503, #528); one whose block runs again
       # ({Project.reopened_write?}) does not. So does a constant `||=`: the first

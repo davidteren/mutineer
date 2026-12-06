@@ -2012,6 +2012,48 @@ class ProjectTest < Minitest::Test
     end
   end
 
+  # #575: a builder is kept when each argument is a literal, a constant, or a
+  # splat of a constant. A call, a variable, or a path under a variable is not.
+  KEPT_BUILDER_CALLS = {
+    "Class.new(StandardError)" => true,
+    "Class.new(A::B)" => true,
+    "Struct.new(*FIELDS)" => true,
+    "Module.new" => true,
+    "Struct.new(*fields)" => false,
+    "Class.new(base)" => false,
+    "Class.new(x::Y)" => false,
+    "Struct.new(*build_fields)" => false
+  }.freeze
+
+  def test_kept_builder_accepts_literal_and_constant_arguments
+    KEPT_BUILDER_CALLS.each do |text, kept|
+      call = Mutineer::Parser.parse_string(text).value.statements.body.first
+      assert_equal kept, Mutineer::Project.kept_builder?(call), text
+      # The literal-only test of a block that runs again accepts no constant (#575).
+      literal = text == "Module.new"
+      assert_equal literal, Mutineer::Project.kept_builder?(call, literal_only: true), text
+    end
+  end
+
+  # #575: a builder whose argument names a constant that the file builds
+  # again is not kept, also along a chain of such builders.
+  STALE_BUILDER_ARGUMENTS = {
+    "Base = make\nRow = Class.new(Base)\n" => %i[Row],
+    "E = Class.new(StandardError)\nN = Class.new(E)\n" => [],
+    "Base = make\nA = Class.new(Base)\nB = Class.new(A)\n" => %i[A B],
+    "X, Y = pair\nZ = Class.new(X)\n" => %i[Z],
+    "m = self\nm::Base = Struct.new(:a)\nRow = Class.new(Base)\n" => %i[Row],
+    "FIELDS = %i[a b].freeze\nRow = Struct.new(*FIELDS)\n" => []
+  }.freeze
+
+  def test_unkept_constant_names_holds_a_builder_that_reads_a_rebuilt_constant
+    STALE_BUILDER_ARGUMENTS.each do |text, stale|
+      program = Mutineer::Parser.parse_string(text).value
+      names = Mutineer::Project.unkept_constant_names(program)
+      assert_equal stale, names.to_a & %i[Row A B E N Z], text
+    end
+  end
+
   # #643, test the rule: a `redo` restarts its nearest block or loop. A
   # builder whose `redo` is in the body of a def, a block, a lambda or a loop
   # inside it does not run again, so its write is not in

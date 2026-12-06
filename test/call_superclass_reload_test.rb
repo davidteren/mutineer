@@ -299,10 +299,18 @@ class CallSuperclassReloadTest < Minitest::Test
         "Other::Base = ::Mutineer::ReloadGuards.kept_constant(Other, :Base) { Struct.new(:v) }\n",
       "Other::Base = Struct.new(:v)\nclass User < Base\nend\n" =>
         "Other::Base = ::Mutineer::ReloadGuards.kept_constant(Other, :Base) { Struct.new(:v) }\n",
-      # The builder with an argument that is not a literal keeps its text (#575).
+      # A builder whose argument is a constant is kept too, when the file does
+      # not build that constant again, or keeps it (#575).
       "Fields = Struct.new(:v)\nBaseRow = Class.new(Fields)\nclass Row < BaseRow\nend\n" =>
         "Fields = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :Fields) { Struct.new(:v) }\n" \
-        "BaseRow = Class.new(Fields)\n"
+        "BaseRow = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :BaseRow) { Class.new(Fields) }\n",
+      "BaseRow = Struct.new(*FIELDS)\nclass Row < BaseRow\nend\n" =>
+        "BaseRow = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :BaseRow) { Struct.new(*FIELDS) }\n",
+      "AppError = Class.new(StandardError)\n" =>
+        "AppError = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :AppError) " \
+        "{ Class.new(StandardError) }\n",
+      "Helpers = Module.new\n" =>
+        "Helpers = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :Helpers) { Module.new }\n"
     }.each do |code, expected|
       rewritten = Mutineer::JobPlan.keep_live_superclasses(code)
       assert_includes rewritten, expected, code
@@ -327,11 +335,13 @@ class CallSuperclassReloadTest < Minitest::Test
      "Cell = Struct.new(:x)\nA, Cell = 1, 2\n",
      # AE14, R16: no call superclass and no literal builder constant.
      "class A < B\nend\nX = 1\nY = build\n",
-     # Fail closed: only a Struct.new, Data.define or Class.new with literal
-     # arguments is kept. A builder method of the file, or an argument that can
-     # name a class the file builds again, would keep a stale class.
+     # Fail closed: only a Struct.new, Data.define, Class.new or Module.new
+     # whose arguments are literals or constants is kept (#575). A builder
+     # method of the file, or an argument that calls a method or reads a
+     # local, would keep a stale class.
      "BaseRow = build_base\nclass Row < BaseRow\nend\n",
-     "BaseRow = Struct.new(*FIELDS)\nclass Row < BaseRow\nend\n",
+     "BaseRow = Struct.new(*build_fields)\nclass Row < BaseRow\nend\n",
+     "BaseRow = Class.new(base)\nclass Row < BaseRow\nend\n",
      "BaseRow = Struct.new(:v, &BLOCK)\nclass Row < BaseRow\nend\n",
      "BaseRow = Factory.new(:v)\nclass Row < BaseRow\nend\n",
      # A path whose parent is not a constant would run that parent twice.
@@ -388,6 +398,10 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_same String, Mutineer::ReloadGuards.kept_constant(nil, :String) { fresh }
     # Only the named scope counts, not a top-level class of the same name.
     assert_same fresh, Mutineer::ReloadGuards.kept_constant(scope, :String) { fresh }
+    # A live module of a Module.new is kept too (#575).
+    helpers = Module.new
+    scope.const_set(:Helpers, helpers)
+    assert_same helpers, Mutineer::ReloadGuards.kept_constant(scope, :Helpers) { Module.new }
   end
 
   # #503, test the rule (R7 of the plan): discovery marks every def that the
@@ -580,10 +594,12 @@ class CallSuperclassReloadTest < Minitest::Test
     end
   end
 
-
   # #528: each builder block text and whether reload may run it again on the
   # live class (`Project.rerunnable_block?`). The second value of a true row
   # is the method the load-twice test checks.
+  # A builder constant in the block counts only with literal arguments: the
+  # test has no `unkept_constant_names`, so `Class.new(Base)` could name a
+  # class the file builds again (#575).
   RERUNNABLE_BLOCKS = {
     "" => [true, nil],
     "def a; end" => [true, "K.instance_method(:a)"],
@@ -601,6 +617,9 @@ class CallSuperclassReloadTest < Minitest::Test
     "ZERO = 1" => [true, nil],
     "KEYS = OPTIONS.filter_map(&:key).freeze" => [true, nil],
     "Inner = Struct.new(:b) do\n    alias_method :c, :b\n  end" => [true, nil],
+    "H = Module.new" => [true, nil],
+    "Inner = Class.new(Base)" => [false],
+    "Inner = Class.new(StandardError)" => [false],
     "class Z\n    def z; end\n  end" => [true, "Z.instance_method(:z)"],
     "module self::Calc\n    def self.p = 1\n  end" => [true, "K::Calc.method(:p)"],
     "class << self\n    def s; end\n  end" => [true, "K.method(:s)"],
@@ -856,6 +875,50 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_includes reload["DefSingletonFactory.double"], "survived"
   end
 
+  # #575, change 1b: a builder block runs again only when each builder
+  # constant in it has literal arguments. `ArgInner = Class.new(ArgInnerBase)`
+  # names a class the file builds again, so its block does not run again and
+  # `big?` is `unplaceable` (counted). `ArgInnerHelpers = Module.new` has no
+  # argument, so its block runs again on the live class and keeps the live
+  # module that another file holds.
+  def test_reload_runs_a_builder_block_again_only_with_literal_inner_builders
+    { "builder_argument_inner" => ["ArgInnerRow", true], "builder_argument_inner_module" => ["ArgInnerModRow", false] }
+      .each do |name, (row, unplaceable)|
+        text = File.read(File.join(ROOT, "#{name}.rb"))
+        assert_equal !unplaceable, Mutineer::JobPlan.keep_live_superclasses(text).include?("reopened_constant(::Module.nesting.first, :#{row},"), name
+        subject = Mutineer::Project.discover([File.join(ROOT, "#{name}.rb")]).find { |s| s.qualified_name == "#{row}#big?" }
+        assert_equal unplaceable, subject.unplaceable?("reload"), name
+        sources = ["#{name}.rb", "#{name}_holders.rb"]
+        reload = run_strategy("reload", sources: sources, test: "#{name}_test.rb")
+        fresh = run_strategy("reload", sources: sources, test: "#{name}_test.rb", test_command: "#{RbConfig.ruby} %{files}")
+        # An `unplaceable` mutant is counted and out of the score; any other
+        # reload verdict must be the fresh-process verdict.
+        expected = unplaceable ? fresh.transform_values { |statuses| statuses.map { "unplaceable" } } : fresh
+        assert_equal expected, reload, name
+        refute_includes fresh.values.flatten, "unplaceable", name
+      end
+  end
+
+  # #575, probes a to d: a builder whose arguments are constants is kept, so
+  # another file that holds the class sees the mutant, and reload scores what
+  # a fresh process scores. Before #575 each one was built again on reload.
+  BUILDER_ARGUMENT_PROBES = {
+    "builder_argument_a" => ["kept_constant(::Module.nesting.first, :AError)", "survived"],
+    "builder_argument_b" => ["reopened_constant(::Module.nesting.first, :BConfig,", "killed"],
+    "builder_argument_c" => ["reopened_constant(::Module.nesting.first, :CRow,", "killed"],
+    "builder_argument_d" => ["reopened_constant(::Module.nesting.first, :DHelpers,", "killed"]
+  }.freeze
+
+  def test_reload_keeps_a_builder_whose_arguments_are_constants
+    BUILDER_ARGUMENT_PROBES.each do |name, (guard, status)|
+      assert_includes Mutineer::JobPlan.keep_live_superclasses(File.read(File.join(ROOT, "#{name}.rb"))), guard, name
+      sources = ["#{name}.rb", "#{name}_holders.rb"]
+      reload = run_strategy("reload", sources: sources, test: "#{name}_test.rb")
+      fresh = run_strategy("reload", sources: sources, test: "#{name}_test.rb", test_command: "#{RbConfig.ruby} %{files}")
+      assert_equal fresh, reload, name
+      assert_equal [status], reload.values.flatten.uniq, name
+    end
+  end
 
   # #533, R11, test the rule: a superclass that can name a class the file
   # builds again keeps its text (the same String comes back); any other call
@@ -879,7 +942,8 @@ class CallSuperclassReloadTest < Minitest::Test
     "def self.build_base = Struct.new(:a)\nclass Q < Class.new(Factory.public_send(name))\nend\n" => :as_written,
     "class Q < Class.new(Factory.public_send(name))\nend\n" => :wrapped,
     "BASE = :build_base\ndef self.build_base = Struct.new(:a)\nclass Q < method(BASE).call\nend\n" => :as_written,
-    "Fields = Struct.new(*NAMES)\nclass Q < Class.new(Fields)\nend\n" => :as_written,
+    "Fields = Struct.new(*build_names)\nclass Q < Class.new(Fields)\nend\n" => :as_written,
+    "Fields = Struct.new(*NAMES)\nclass Q < Class.new(Fields)\nend\n" => :wrapped,
     "Fields = build_fields\nclass Q < DelegateClass(Fields)\nend\n" => :as_written,
     "A, Fields = 1, Struct.new(:v)\nclass Q < Class.new(Fields)\nend\n" => :as_written,
     "Fields ||= Struct.new(:v)\nclass Q < Class.new(Fields)\nend\n" => :as_written,
@@ -913,15 +977,28 @@ class CallSuperclassReloadTest < Minitest::Test
     end
   end
 
-  # #533: AE11. A superclass that reads a local, a method of the file, or a
-  # constant the file builds again, keeps its text, so a reload errors visibly
-  # with "superclass mismatch" instead of keeping a stale parent.
+  # #533: AE11. A superclass that reads a local or a method of the file keeps
+  # its text, so a reload errors visibly with "superclass mismatch" instead of
+  # keeping a stale parent.
   def test_reload_errors_on_a_superclass_that_can_name_a_rebuilt_class
-    %w[stale_superclass_local stale_superclass_method stale_superclass_constant].each do |name|
+    %w[stale_superclass_local stale_superclass_method].each do |name|
       doc = run_report("reload", sources: ["#{name}.rb"], test: "#{name}_test.rb")
       assert_equal ["error"], doc["rows"].values.flatten.uniq, name
       assert(doc["details"].all? { |detail| detail.include?("superclass mismatch") }, doc["details"].inspect)
     end
+  end
+
+  # #575: a builder whose splat reads a constant is kept now, so the superclass
+  # that reads it is kept too, and reload scores what a fresh process scores.
+  def test_reload_scores_a_superclass_that_reads_a_builder_with_a_constant_argument
+    sources = ["stale_superclass_constant.rb"]
+    rewritten = Mutineer::JobPlan.keep_live_superclasses(File.read(File.join(ROOT, sources.first)))
+    assert_includes rewritten, "kept_superclass(::Module.nesting.first, :ConstDeep)"
+    reload = run_strategy("reload", sources: sources, test: "stale_superclass_constant_test.rb")
+    fresh = run_strategy("reload", sources: sources, test: "stale_superclass_constant_test.rb",
+                                   test_command: "#{RbConfig.ruby} %{files}")
+    assert_equal fresh, reload
+    refute_includes reload.values.flatten, "error"
   end
 
   # #533: AE13, its first example. Reload keeps LiteralFields (#528), so
