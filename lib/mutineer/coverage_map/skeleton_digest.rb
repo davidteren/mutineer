@@ -249,8 +249,7 @@ module Mutineer
         digest_extra_load_dirs(d)
         d.update("preloadedowners\0") if @preloaded_owners
         d.update("framework\0#{@framework}\0")
-        # A `--coverage-from` capture is in-process only, so #673 never touched it.
-        d.update("revision\0#{CAPTURE_REVISION}\0") unless inputs_only
+        d.update("revision\0#{CAPTURE_REVISION}\0")
         digest_test_seed(d)
         d.hexdigest
       end

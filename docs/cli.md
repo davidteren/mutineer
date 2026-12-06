@@ -208,7 +208,7 @@ since the run that saved it:
 - the test seed;
 - a Mutineer upgrade that changes what a capture records. Not every upgrade does. The fix for
   [#673](https://github.com/davidteren/mutineer/issues/673) does: a map saved before it may come from the base test
-  database, not a worker database. A `--coverage-from` capture stays valid, because it comes from an in-process run;
+  database, not a worker database. `--coverage-from` also refuses a capture saved before it;
 - the strategy of an in-process `--rails` or `--boot` run: `redefine` loads the class of every source before the
   capture and `reload` does not, so their maps differ (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596));
 - any other file below the project root that git lists: a tracked file that differs from the commit, or an

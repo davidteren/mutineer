@@ -2039,25 +2039,22 @@ class CoverageMapTest < Minitest::Test
   end
 
   # A map from before a capture change (#673: a daemon worker keeps its
-  # database after a connects_to) is not reused, in full or in part. The
-  # `--coverage-from` check (inputs_only) ignores it: that capture is in-process.
+  # database after a connects_to) is not reused, in full or in part.
   def test_digest_holds_the_capture_revision
     Dir.mktmpdir do |dir|
       map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], cache_dir: dir, project_root: dir,
                                       framework: "minitest")
-      digests = -> { [map.send(:compute_digest), map.send(:run_inputs_digest), map.send(:compute_digest, inputs_only: true)] }
-      before = digests.call
-      saved = Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
-      begin
-        Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved + 1)
-        after = digests.call
-      ensure
-        Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
-        Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved)
+      %i[compute_digest run_inputs_digest].each do |name|
+        before = map.send(name)
+        saved = Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
+        begin
+          Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved + 1)
+          refute_equal before, map.send(name), name
+        ensure
+          Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
+          Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved)
+        end
       end
-      refute_equal before[0], after[0], "compute_digest"
-      refute_equal before[1], after[1], "run_inputs_digest"
-      assert_equal before[2], after[2], "compute_digest(inputs_only: true)"
     end
   end
 
