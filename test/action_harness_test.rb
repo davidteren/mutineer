@@ -75,6 +75,8 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: case21 preflight sets exit-code=2"
     assert_includes out, "OK: a 2.x gem never runs"
     assert_includes out, "OK: Gemfile 2.x message names @v2"
+    assert_includes out, "OK: gem-install 2.x message names the self-hosted way out"
+    assert_includes out, "OK: Gemfile 2.x message gives no uninstall advice"
     assert_includes out, "OK: glob message names 1.9.0" # #646
     assert_includes out, "OK: case22 preflight sets exit-code=2"
     # Each mark gives two rows (old gem stops, 1.9.0 runs), plus 5 plain

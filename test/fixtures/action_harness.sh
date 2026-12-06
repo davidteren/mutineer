@@ -511,6 +511,7 @@ echo; echo "== 21: a 2.x gem stops the v1 Action (#633) =="
 run_step case21 STUB_EXIT=0 STUB_VERSION=2.0.0
 grep -q 'davidteren/mutineer@v2' "$SCRATCH/case21/stdout.txt" && echo "  OK: 2.x message names @v2" || echo "  FAIL: 2.x message misses @v2"
 grep -qx 'exit-code=2' "$SCRATCH/case21/gh-output.txt" && echo "  OK: case21 preflight sets exit-code=2" || echo "  FAIL: case21 left exit-code empty"
+grep -q 'uninstall the 2.x gem' "$SCRATCH/case21/stdout.txt" && echo "  OK: gem-install 2.x message names the self-hosted way out" || echo "  FAIL: gem-install 2.x message misses the self-hosted way out"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: a 2.x gem ran" || echo "  OK: a 2.x gem never runs"
 run_step case21b STUB_EXIT=0 STUB_VERSION=2.0.0.rc1
 run_step case21c STUB_EXIT=0 STUB_VERSION=1.99.0
@@ -523,6 +524,7 @@ STUB
 chmod +x "$SCRATCH/bundlebin/bundle"
 run_step case21d STUB_EXIT=0 STUB_VERSION=2.1.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"
 grep -q 'davidteren/mutineer@v2' "$SCRATCH/case21d/stdout.txt" && echo "  OK: Gemfile 2.x message names @v2" || echo "  FAIL: Gemfile 2.x message misses @v2"
+grep -q 'uninstall' "$SCRATCH/case21d/stdout.txt" && echo "  FAIL: Gemfile 2.x message says to uninstall a gem" || echo "  OK: Gemfile 2.x message gives no uninstall advice"
 
 # A glob in `test` that bash leaves as typed needs mutineer 1.9.0 (#646).
 # MARKS comes from the CLI's Pairing::TEST_GLOB_MARK (the Ruby test sets
