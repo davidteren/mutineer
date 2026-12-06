@@ -523,3 +523,34 @@ STUB
 chmod +x "$SCRATCH/bundlebin/bundle"
 run_step case21d STUB_EXIT=0 STUB_VERSION=2.1.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"
 grep -q 'davidteren/mutineer@v2' "$SCRATCH/case21d/stdout.txt" && echo "  OK: Gemfile 2.x message names @v2" || echo "  FAIL: Gemfile 2.x message misses @v2"
+
+# A glob in `test` that bash leaves as typed needs mutineer 1.9.0 (#646).
+# MARKS comes from the CLI's Pairing::TEST_GLOB_MARK (the Ruby test sets
+# it), so a change to the CLI's marks fails here until the Action follows.
+echo; echo "== 22: a glob that matched no file needs 1.9.0 (#646) =="
+rm -rf glob22 && mkdir -p glob22/dir && : > 'glob22/a[b_test.rb' && : > glob22/m1_test.rb
+glob_case() { # label, tests value, gem version, expected exit
+  run_step "g22-$1" STUB_EXIT=0 STUB_VERSION="$3" TESTS="$2" > "$SCRATCH/g22.out"
+  if grep -q "exit=$4\$" "$SCRATCH/g22.out"; then echo "  GLOB-OK: $1"; else echo "  FAIL: $1 expected exit $4, got $(head -1 "$SCRATCH/g22.out")"; fi
+}
+marks="${MARKS:-}"
+[ -n "$marks" ] || echo "  FAIL: MARKS is empty (run through test/action_harness_test.rb)"
+i=0
+while [ $i -lt ${#marks} ]; do
+  c="${marks:$i:1}"
+  glob_case "mark$i-old" "glob22/no${c}pe_test.rb" 1.8.0 2
+  glob_case "mark$i-new" "glob22/no${c}pe_test.rb" 1.9.0 0
+  i=$((i + 1))
+done
+for c in ']' '}' '!' '+' '^'; do
+  case "$marks" in *"$c"*) echo "  FAIL: '$c' is now a mark; update this list" ;; esac
+  glob_case "plain-$c" "glob22/no${c}pe_test.rb" 1.8.0 0
+done
+glob_case existing-bracket-file 'glob22/a[b_test.rb' 1.8.0 0
+glob_case matched-glob 'glob22/m*_test.rb' 1.8.0 0
+glob_case directory 'glob22/dir' 1.8.0 0
+glob_case missing-plain 'glob22/missing_test.rb' 1.8.0 0
+run_step case22 STUB_EXIT=0 STUB_VERSION=1.8.0 TESTS='glob22/**/*_test.rb'
+grep -q '1.9.0 or later' "$SCRATCH/case22/stdout.txt" && echo "  OK: glob message names 1.9.0" || echo "  FAIL: glob message misses 1.9.0"
+grep -qx 'exit-code=2' "$SCRATCH/case22/gh-output.txt" && echo "  OK: case22 preflight sets exit-code=2" || echo "  FAIL: case22 left exit-code empty"
+rm -rf glob22

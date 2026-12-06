@@ -221,6 +221,9 @@ Use `davidteren/mutineer@v2` for mutineer 2.0 or later.
 On a self-hosted runner, a 2.x gem that is already installed runs instead of the new 1.x gem and stops the step too (issue #693).
 Bash expands a glob in `test` and in `extra-args`.
 `**` matches one directory level.
+A glob in `test` that matches no file reaches mutineer as typed.
+Mutineer 1.9.0 and later expand it.
+With an older gem, the step stops with exit 2 and an error that names 1.9.0.
 That limit is issue #406 (Action globs match one directory level).
 
 ## Refresh the baseline

@@ -14,7 +14,8 @@ require "open3"
 # answers `mutineer config` with the real CLI, a fixed value, or as an older
 # release without that command (#394). One table of unusual path names runs
 # through every path input (#401). The install step pins 1.x when the
-# version input is blank, and a 2.x gem stops the run (#633).
+# version input is blank, and a 2.x gem stops the run (#633). A glob that
+# bash leaves as typed stops the run on a gem older than 1.9.0 (#646).
 class ActionHarnessTest < Minitest::Test
   HARNESS = File.expand_path("fixtures/action_harness.sh", __dir__)
 
@@ -22,7 +23,10 @@ class ActionHarnessTest < Minitest::Test
     %w[bash git jq].each do |tool|
       skip "#{tool} not on PATH" unless system("command -v #{tool} >/dev/null 2>&1")
     end
-    out, err, status = Open3.capture3("bash", HARNESS)
+    # The Action copies the CLI's glob marks (#646); pass them from the CLI,
+    # so a change there fails the harness until the Action follows.
+    marks = (32..126).map(&:chr).grep(Mutineer::Pairing::TEST_GLOB_MARK).join
+    out, err, status = Open3.capture3({ "MARKS" => marks }, "bash", HARNESS)
     assert status.success?, "harness exited #{status.exitstatus}\nstdout:\n#{out}\nstderr:\n#{err}"
     refute_match(/FAIL:/, out, "harness reported failures:\n#{out}")
 
@@ -33,7 +37,7 @@ class ActionHarnessTest < Minitest::Test
       "case16" => 2, "case17" => 2, "case17b" => 2, "case18" => 0, "case18b" => 2, "case18c" => 0,
       "case18d" => 0, "case18i" => 0, "case18e" => 0, "case18f" => 0, "case18g" => 0, "case18h" => 0,
       "case13b" => 2, "case14c" => 2, "case21" => 2, "case21b" => 2, "case21c" => 0,
-      "case21d" => 2 }.each do |c, code|
+      "case21d" => 2, "case22" => 2 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -71,6 +75,11 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: case21 preflight sets exit-code=2"
     assert_includes out, "OK: a 2.x gem never runs"
     assert_includes out, "OK: Gemfile 2.x message names @v2"
+    assert_includes out, "OK: glob message names 1.9.0" # #646
+    assert_includes out, "OK: case22 preflight sets exit-code=2"
+    # Each mark gives two rows (old gem stops, 1.9.0 runs), plus 5 plain
+    # characters and 4 paths that must not stop the run.
+    assert_equal (marks.size * 2) + 9, out.scan("GLOB-OK:").size, "a glob row did not pass:\n#{out}"
     assert_includes out, "OK: passing-run warnings"
     assert_includes out, "OK: dropped summary line"
     assert_includes out, "OK: dropped copy id on the survivor"

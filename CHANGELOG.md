@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- **The v1 GitHub Action names the 1.9.0 floor for a `test` glob (#646).**
+  Bash expands a glob in the Action's `test` input. When it matches no file, mutineer gets the glob as typed, and a gem older than 1.9.0 failed with `no such file` and no hint. With such a gem, the step now stops with exit 2 before mutineer runs, and the error says that a glob needs mutineer 1.9.0 or later. A glob mark is `*`, `?`, `[` or `{`; a path that exists is never read as a glob. With 1.9.0 or later, nothing changes.
+
 ### Fixed
 
 - **The v1 GitHub Action installs only a 1.x gem (#633).**
