@@ -94,8 +94,9 @@ These inputs exist on the GitHub Action in 1.8.0:
 
 The `@v1` Action runs only mutineer 1.x.
 A blank `version` input installs the newest 1.x gem.
-A 2.x gem, from the `version` input or from the Gemfile with `use-bundler`,
-stops the step with exit 2. Mutineer 2.0 uses the `@v2` Action.
+A 2.x gem stops the step with exit 2: from the `version` input, from the
+Gemfile with `use-bundler`, or already installed on a self-hosted runner
+(issue #693). Mutineer 2.0 uses the `@v2` Action.
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory.
