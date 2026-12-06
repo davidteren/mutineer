@@ -100,7 +100,7 @@ module Mutineer
     end
 
     # The booted test environment's databases, as the daemon reported them:
-    # "names" and "primary", or "error" when the lookup failed. nil when the
+    # "names", "primary" and "hash_route", or "error" when the lookup failed. nil when the
     # app has no worker-DB adapter.
     #
     # @return [Hash, nil]

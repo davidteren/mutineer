@@ -225,14 +225,26 @@ module Mutineer
     # ActiveRecord (#625), a `--rails` run whose daemon could not route
     # databases, or a `--rails` app with no ActiveRecord (#640). The count is
     # kept: Mutineer cannot know if the tests write to a shared store. Silent
-    # for a `--boot` app with no ActiveRecord.
+    # for a `--boot` app with no ActiveRecord at boot, also one whose test
+    # helper loads it (#702). Also warns when the workers
+    # connect from a hash, so a `connects_to` can move them back to the base
+    # database (the report's "hash_route", #695).
     #
     # @param config [Mutineer::Config] the run config (reads `rails`).
     # @param client [Mutineer::DaemonClient] the booted first daemon.
     # @param worker_count [Integer] the workers that run.
     # @return [void]
     def self.warn_unrouted_workers(config, client, worker_count)
-      return unless worker_count > 1 && client.databases.nil?
+      return unless worker_count > 1
+
+      if client.databases
+        return unless client.databases["hash_route"]
+
+        warn "[mutineer] this app's primary database has no declared config with the settings of its connection, so a " \
+             "`connects_to` in a test can move a worker back to the shared test database (#695). Mutineer keeps " \
+             "#{worker_count} workers. If the app calls connects_to, a verdict can be wrong: pass --jobs 1."
+        return
+      end
 
       if client.active_record
         cause = config.rails ? "" : " (--boot without --rails)"

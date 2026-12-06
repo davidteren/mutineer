@@ -676,11 +676,27 @@ class RailsWorkerDbTest < Minitest::Test
     base.define_singleton_method(:connection_db_config) { config.new("primary") }
     Object.const_set(:ActiveRecord, Module.new.tap { |m| m.const_set(:Base, base) })
 
-    assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary" },
-                 Mutineer::RailsWorkerDb.database_names)
+    db = Mutineer::RailsWorkerDb
+    db.stub(:routing_config_hash, {}) do
+      db.stub(:declared_primary_config, Object.new) do
+        assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary", "hash_route" => false },
+                     db.database_names)
+      end
+    end
   ensure
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     Object.const_set(:ActiveRecord, saved) if saved
+  end
+
+  # #695: the tool warns when the workers connect from a hash, so the report
+  # says which route {connect} takes.
+  def test_database_names_reports_the_hash_route
+    with_fake_pools do |fake, db|
+      assert_equal false, db.database_names["hash_route"], "a declared primary"
+      inline = fake.pool("primary", "storage/other.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      ActiveRecord::Base.define_singleton_method(:connection_db_config) { inline }
+      assert_equal true, db.database_names["hash_route"], "an inline hash"
+    end
   end
 
   # The tripwire reads the live pools: a connected pool on a shared database

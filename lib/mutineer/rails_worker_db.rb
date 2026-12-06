@@ -396,40 +396,20 @@ module Mutineer
     # fork ({after_fork}). Postgres and MySQL only connect: the slot was copied
     # at {provision}.
     #
-    # The primary's declared config in `ActiveRecord::Base.configurations` is
-    # changed in place (`_database=`), as Rails does for its own parallel
-    # tests, and the pool is built from that object. A `connects_to` that
-    # names the primary and runs later in this fork (a model a test loads, or
-    # a reloaded mutant) resolves to the same object, so it keeps the worker
-    # database (#673). Only the fork's copy changes: the daemon keeps the base
-    # name. Rails' URL config is a `HashConfig` too. A declared config is
-    # used only when its settings, apart from the database, equal the active
-    # connection's; otherwise the worker connects from a copy of the active
-    # hash, as before.
-    #
-    # A reading role on a replica config is not changed: on SQLite it still
-    # reads the base database outside a transaction (#694).
+    # The primary's declared config ({declared_primary_config}) gets the
+    # worker database in place, and the pool is built from that object, so a
+    # later `connects_to` that names the primary keeps the worker database
+    # (#673). Only the fork's copy changes. With no such config, the worker
+    # connects from the hash, and a later `connects_to` moves it back to the
+    # base database (#695; the tool warns, {database_names}). A replica config
+    # is not changed (#694).
     #
     # @param slot [Integer] the worker slot index.
     # @return [void]
     def self.connect(slot)
       config = worker_db_config(slot)
-      base = database_key(primary_db_config)
-      # Read the name here: no pool exists between the two calls at the end.
-      name = primary_database_name
-      # Only a config with the active settings: one that lacks a setting the
-      # connection has (a schema_search_path, a username) would drop it.
-      settings = config.except(:database, :url)
-      declared = test_configs.select do |c|
-        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base &&
-          c.configuration_hash.transform_keys(&:to_sym).except(:database, :url) == settings
-      end
-      target = declared.find { |c| c.name == name } || declared.first
+      target = declared_primary_config(config.except(:database, :url))
       unless target
-        # shortcut: with no declared HashConfig for the primary with the active
-        # settings (an inline hash, an app's own config class, or a connection
-        # with other settings), a later `connects_to` moves this worker back to
-        # the base database with no message, #695.
         ActiveRecord::Base.establish_connection(config)
         return
       end
@@ -439,6 +419,25 @@ module Mutineer
       ActiveRecord::Base.remove_connection
       ActiveRecord::Base.establish_connection(target)
       nil
+    end
+
+    # The primary's declared config that {connect} points at a worker
+    # database: a Rails `HashConfig` (a URL config is one too), not a replica,
+    # for the active database, whose settings apart from the database equal
+    # `settings`. A config that lacks a setting the connection has (a
+    # `schema_search_path`, a `username`) would drop it. nil for an inline
+    # hash, an app's own config class, or other settings (#695).
+    #
+    # @param settings [Hash{Symbol => Object}] the active connection's settings, without `:database` and `:url`.
+    # @return [ActiveRecord::DatabaseConfigurations::HashConfig, nil]
+    def self.declared_primary_config(settings)
+      base = database_key(primary_db_config)
+      name = primary_database_name
+      declared = test_configs.select do |c|
+        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base &&
+          c.configuration_hash.transform_keys(&:to_sym).except(:database, :url) == settings
+      end
+      declared.find { |c| c.name == name } || declared.first
     end
 
     # What a config connects to: the adapter and the database, with a plain
@@ -465,10 +464,15 @@ module Mutineer
     # any other. A replica does not, as before: it reads another config's database.
     # No rescue: a failure must reach the tool, which then keeps one worker.
     #
-    # @return [Hash{String => Object}] "names" (Array<String>) and "primary" (String).
+    # "hash_route" is true when the primary has no {declared_primary_config}:
+    # a `connects_to` can then move a worker back to the base database, and
+    # the tool warns (#695).
+    #
+    # @return [Hash{String => Object}] "names" (Array<String>), "primary" (String) and "hash_route" (Boolean).
     def self.database_names
       names = test_configs.reject(&:replica?).map(&:name)
-      { "names" => names, "primary" => primary_database_name }
+      hash_route = declared_primary_config(routing_config_hash.except(:database, :url)).nil?
+      { "names" => names, "primary" => primary_database_name, "hash_route" => hash_route }
     end
 
     # The config name each worker copies: the one `ActiveRecord::Base` uses.

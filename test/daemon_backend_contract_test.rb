@@ -255,6 +255,18 @@ class DaemonBackendContractTest < Minitest::Test
     assert_empty unrouted_warning(rails: true, active_record: true, workers: 4, databases: one)
   end
 
+  # #695: the workers connect from a hash, so a connects_to can move them
+  # back to the base database. One worker shares with no one.
+  def test_a_hash_route_warns_and_keeps_the_count
+    hash_route = { "names" => %w[primary], "primary" => "primary", "hash_route" => true }
+    err = unrouted_warning(rails: true, active_record: true, workers: 3, databases: hash_route)
+    assert_equal 1, err.lines.size, err
+    assert_includes err, "(#695)"
+    assert_includes err, "3 workers"
+    assert_includes err, "--jobs 1"
+    assert_empty unrouted_warning(rails: true, active_record: true, workers: 1, databases: hash_route)
+  end
+
   # The warning comes from prepare_run, which runs once for a run.
   def test_prepare_run_prints_the_unrouted_warning_once
     Dir.mktmpdir("mutineer-prepare") do |root|
