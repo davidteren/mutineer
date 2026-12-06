@@ -1,0 +1,25 @@
+lib/mutineer/coverage_map/skeleton_digest.rb
+  s_699ebb1858ac03::t_0dfbc81c837813 252
+CHANGELOG.md
+  s_699ebb1858ac03::t_0dfbc81c837813 17
+docs/cli.md
+  s_699ebb1858ac03::t_0dfbc81c837813 211
+test/coverage_map_test.rb
+  s_699ebb1858ac03::t_0dfbc81c837813 2042,2047-2056
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1e64a6dd57135e9a1794c60ce5582b8d58025d24",
+  "prompts": {},
+  "sessions": {
+    "s_699ebb1858ac03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "890df99d-ff3b-4364-8c0a-429b7ae40417",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
