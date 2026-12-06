@@ -503,7 +503,9 @@ runs:
         # Gemfile picks the version, so assert the floor whenever this run
         # relies on action-supplied scoping — a 0.x gem would either reject
         # --no-since or silently compare cross-denominator baseline scores.
-        if [ -n "$NO_SINCE" ] || [ -n "${AUTO_SINCE:-}" ]; then
+        # A probe that gave no version (gem_ver 0, warned above) skips the
+        # floor, so the run shows the CLI's own error.
+        if [ "$gem_ver" != "0" ] && { [ -n "$NO_SINCE" ] || [ -n "${AUTO_SINCE:-}" ]; }; then
           # Gem::Version, not sort -V: exact gem semantics (prereleases
           # included) and ruby is always present where this action runs.
           if ! ruby -e 'exit(Gem::Version.correct?(ARGV[0]) && Gem::Version.new(ARGV[0]) >= Gem::Version.new("1.0.0") ? 0 : 1)' "$gem_ver" 2>/dev/null; then
