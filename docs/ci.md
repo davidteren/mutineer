@@ -218,7 +218,7 @@ The `@v1` Action runs only mutineer 1.x.
 A blank `version` installs the newest 1.x gem.
 When the `version` input or `Gemfile.lock` gives 2.0 or later, the step stops with exit 2.
 Use `davidteren/mutineer@v2` for mutineer 2.0 or later.
-On a self-hosted runner, a 2.x gem that is already installed runs instead of the new 1.x gem and stops the step too (issue #693).
+On a self-hosted runner, a 2.x gem that is already installed runs instead of the new 1.x gem and stops the step too (issue #693). Uninstall the 2.x gem, or set `use-bundler: true` with a Gemfile that pins 1.x.
 Bash expands a glob in `test` and in `extra-args`.
 `**` matches one directory level.
 A glob in `test` that matches no file reaches mutineer as typed.

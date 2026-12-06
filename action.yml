@@ -252,7 +252,7 @@ runs:
         # The floor checks below reuse gem_ver.
         gem_ver="$("${runner[@]}" --version 2>/dev/null || echo 0)"
         if ruby -e 'v = ARGV[0]; exit(Gem::Version.correct?(v) && Gem::Version.new(v).release >= Gem::Version.new("2.0.0") ? 0 : 1)' -- "$gem_ver" 2>/dev/null; then
-          echo "::error::mutineer: resolved mutineer $gem_ver, but the v1 Action runs only mutineer 1.x. Use davidteren/mutineer@v2 for mutineer 2.0 or later, or pin a 1.x gem (the 'version' input, or the Gemfile with use-bundler)."
+          echo "::error::mutineer: resolved mutineer $gem_ver, but the v1 Action runs only mutineer 1.x. Use davidteren/mutineer@v2 for mutineer 2.0 or later, or pin a 1.x gem (the 'version' input, or the Gemfile with use-bundler). On a self-hosted runner, also uninstall the 2.x gem: the mutineer command runs the newest installed gem."
           usage_exit
         fi
 
