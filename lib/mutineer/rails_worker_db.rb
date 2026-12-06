@@ -402,7 +402,10 @@ module Mutineer
     # names the primary and runs later in this fork (a model a test loads, or
     # a reloaded mutant) resolves to the same object, so it keeps the worker
     # database (#673). Only the fork's copy changes: the daemon keeps the base
-    # name. Rails' URL config is a `HashConfig` too.
+    # name. Rails' URL config is a `HashConfig` too. A declared config is
+    # used only when its settings, apart from the database, equal the active
+    # connection's; otherwise the worker connects from a copy of the active
+    # hash, as before.
     #
     # A reading role on a replica config is not changed: on SQLite it still
     # reads the base database outside a transaction (#694).
@@ -414,14 +417,19 @@ module Mutineer
       base = database_key(primary_db_config)
       # Read the name here: no pool exists between the two calls at the end.
       name = primary_database_name
+      # Only a config with the active settings: one that lacks a setting the
+      # connection has (a schema_search_path, a username) would drop it.
+      settings = config.except(:database, :url)
       declared = test_configs.select do |c|
-        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base
+        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base &&
+          c.configuration_hash.transform_keys(&:to_sym).except(:database, :url) == settings
       end
       target = declared.find { |c| c.name == name } || declared.first
       unless target
-        # shortcut: with no declared HashConfig for the primary (an inline hash,
-        # or an app's own config class), a later `connects_to` moves this
-        # worker back to the base database with no message, #695.
+        # shortcut: with no declared HashConfig for the primary with the active
+        # settings (an inline hash, an app's own config class, or a connection
+        # with other settings), a later `connects_to` moves this worker back to
+        # the base database with no message, #695.
         ActiveRecord::Base.establish_connection(config)
         return
       end

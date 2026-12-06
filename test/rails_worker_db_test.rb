@@ -798,6 +798,21 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # A declared config with another setting than the active connection (here
+  # a schema_search_path) would drop that setting: connect from the hash.
+  def test_connect_uses_the_hash_when_the_declared_config_has_other_settings
+    with_fake_pools do |fake, db|
+      primary = fake.configs.first
+      primary.define_singleton_method(:configuration_hash) do
+        { adapter: "sqlite3", database: database, schema_search_path: "other" }
+      end
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/test-1.sqlite3" }], calls
+      assert_equal "storage/test.sqlite3", primary.database
+    end
+  end
+
   # An app's own config class cannot be renamed (the Rails base class raises), so it keeps the hash route.
   def test_connect_uses_the_hash_for_a_config_class_that_is_not_a_hash_config
     with_fake_pools do |fake, db|
@@ -833,7 +848,7 @@ class RailsWorkerDbTest < Minitest::Test
     saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     config = Struct.new(:name, :database, :adapter) do
       def replica? = name.end_with?("_replica")
-      def configuration_hash = {}
+      def configuration_hash = { adapter: adapter, database: database }
       def _database=(value)
         self.database = value
       end
