@@ -32,6 +32,25 @@ class DaemonMysqlTest < Minitest::Test
     )
   end
 
+  # #673: with `connects_to database: { writing: :primary }` in
+  # ApplicationRecord, each test runs on its worker's own database. The
+  # fixture test logs the database of the live connection.
+  def test_connects_to_keeps_each_test_on_the_worker_database
+    Dir.mktmpdir("mutineer-route") do |dir|
+      log = File.join(dir, "route.log")
+      config = config_for(2)
+      config.tests = [File.join(APP, "test/models/route_probe_test.rb")]
+      with_env("MUTINEER_CONNECTS_TO" => "writing", "MUTINEER_ROUTE_LOG" => log) do
+        capture_subprocess_io { Mutineer::Runner.execute(config) }
+      end
+      workers = [0, 1].map { |slot| Mutineer::RailsWorkerDb.mysql_worker_database(BASE, slot) }
+      lines = File.exist?(log) ? File.readlines(log, chomp: true) : []
+      refute_empty lines, "the tests logged no route"
+      refute_includes lines, BASE, "a test ran on the base database"
+      assert_empty lines - workers, "a test ran off its worker database: #{lines.tally}"
+    end
+  end
+
   def boot_config(slots: 2, role: nil, cache_dir: nil)
     boot = {
       project_root: APP,

@@ -3,6 +3,7 @@
 require_relative "test_helper"
 require "mutineer/config"
 require "mutineer/runner"
+require "tmpdir"
 
 # #26/U6 — the R7 correctness gate (non-negotiable, KTD-9). N concurrent daemon
 # workers, each pinned to its OWN isolated database, must produce verdicts IDENTICAL
@@ -83,5 +84,51 @@ class RunnerDaemonParallelTest < Minitest::Test
     parallel, = Mutineer::Runner.execute(config_for("order_weak_test.rb", 2, fail_fast: true))
     assert_equal identity(serial), identity(parallel),
                  "--fail-fast --jobs 2 must equal --fail-fast --jobs 1 (guarded to serial)"
+  end
+
+  # #673: with `connects_to database: { writing: :primary }` in
+  # ApplicationRecord, every test in a worker must run on that worker's own
+  # database. The fixture tests log the file of the live connection.
+  def test_connects_to_keeps_a_model_mutant_on_the_worker_database
+    assert_route_on_worker_databases("app/models/order.rb", "route_probe_test.rb", eager: false)
+  end
+
+  # #673: a mutant of ApplicationRecord runs its `connects_to` again in the fork.
+  def test_connects_to_keeps_an_application_record_mutant_on_the_worker_database
+    assert_route_on_worker_databases("app/models/application_record.rb", "application_record_test.rb", eager: false)
+  end
+
+  # #673: the same with eager load on, where the class body ran at boot.
+  def test_connects_to_keeps_an_eager_loaded_application_record_mutant_on_the_worker_database
+    assert_route_on_worker_databases("app/models/application_record.rb", "application_record_test.rb", eager: true)
+  end
+
+  # Runs the source at --jobs 1 and --jobs 2 and checks the route log of each
+  # run: not empty, only worker files, and the same statuses at both counts.
+  def assert_route_on_worker_databases(source, test_file, eager:)
+    skip "SQLite route tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
+
+    statuses = [1, 2].map do |jobs|
+      Dir.mktmpdir("mutineer-route") do |dir|
+        log = File.join(dir, "route.log")
+        aggregate = nil
+        env = { "MUTINEER_CONNECTS_TO" => "writing", "MUTINEER_ROUTE_LOG" => log,
+                "MUTINEER_EAGER_LOAD" => eager ? "1" : nil }
+        with_env(env) do
+          config = Mutineer::Config.new(
+            sources: [File.join(APP, source)], tests: [File.join(APP, "test/models/#{test_file}")],
+            project_root: APP, boot: "config/environment", rails: true, daemon: true,
+            strategy: "reload", framework: "minitest", jobs: jobs
+          )
+          capture_io { aggregate, = Mutineer::Runner.execute(config) }
+        end
+        lines = File.exist?(log) ? File.readlines(log, chomp: true) : []
+        refute_empty lines, "--jobs #{jobs}: the tests logged no route"
+        assert_empty lines.grep_v(/\Atest-\d+\.sqlite3\z/),
+                     "--jobs #{jobs}: a test ran off its worker database: #{lines.tally}"
+        aggregate.results.map(&:status).tally
+      end
+    end
+    assert_equal statuses[0], statuses[1], "--jobs 2 must give the statuses of --jobs 1"
   end
 end

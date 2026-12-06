@@ -392,13 +392,60 @@ module Mutineer
       hold_sqlite_lock("#{base}#{SQLITE_LOCK_SUFFIX}", base, shared: true)
     end
 
-    # Point this process at one worker database. Postgres and MySQL only connect.
-    # The slot was copied at {provision}.
+    # Point `ActiveRecord::Base` at one worker database. Runs only in a worker
+    # fork ({after_fork}). Postgres and MySQL only connect: the slot was copied
+    # at {provision}.
+    #
+    # The primary's declared config in `ActiveRecord::Base.configurations` is
+    # changed in place (`_database=`), as Rails does for its own parallel
+    # tests, and the pool is built from that object. A `connects_to` that
+    # names the primary and runs later in this fork (a model a test loads, or
+    # a reloaded mutant) resolves to the same object, so it keeps the worker
+    # database (#673). Only the fork's copy changes: the daemon keeps the base
+    # name. Rails' URL config is a `HashConfig` too.
+    #
+    # A reading role on a replica config is not changed: on SQLite it still
+    # reads the base database outside a transaction (#694).
     #
     # @param slot [Integer] the worker slot index.
     # @return [void]
     def self.connect(slot)
-      ActiveRecord::Base.establish_connection(worker_db_config(slot))
+      config = worker_db_config(slot)
+      base = database_key(primary_db_config)
+      # Read the name here: no pool exists between the two calls at the end.
+      name = primary_database_name
+      declared = test_configs.select do |c|
+        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base
+      end
+      target = declared.find { |c| c.name == name } || declared.first
+      unless target
+        # shortcut: with no declared HashConfig for the primary (an inline hash,
+        # or an app's own config class), a later `connects_to` moves this
+        # worker back to the base database with no message, #695.
+        ActiveRecord::Base.establish_connection(config)
+        return
+      end
+
+      target._database = config.fetch(:database)
+      # Remove first: with the same config object, Rails keeps the old pool.
+      ActiveRecord::Base.remove_connection
+      ActiveRecord::Base.establish_connection(target)
+      nil
+    end
+
+    # What a config connects to: the adapter and the database, with a plain
+    # SQLite file as its absolute path, and a server database with its
+    # endpoint (host, port, socket), so one name on another server is another
+    # database. Compared by value, because `establish_connection` with a hash
+    # gives the pool a new config object.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Array<String>]
+    def self.database_key(config)
+      return [config.adapter.to_s, sqlite_file(config)] if sqlite_file_config?(config)
+
+      hash = config.configuration_hash
+      [config.adapter.to_s, *%i[host port socket].map { |key| hash[key].to_s }, config.database.to_s]
     end
 
     # The database config names the test environment declares, and the one
@@ -462,9 +509,8 @@ module Mutineer
         return
       end
 
-      config = worker_db_config(worker)
-      base   = ActiveRecord::Base.connection.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'") if seed
-      ActiveRecord::Base.establish_connection(config)
+      base = ActiveRecord::Base.connection.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'") if seed
+      connect(worker)
       seed_from(base) if seed
       load_schema(schema_path) if schema_path && !schema_current?(schema_path)
       verify_connection!
