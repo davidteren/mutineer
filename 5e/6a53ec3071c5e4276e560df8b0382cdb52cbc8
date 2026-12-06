@@ -1,0 +1,27 @@
+CHANGELOG.md
+  s_699ebb1858ac03::t_7a5733e0efa673 17
+action.yml
+  s_699ebb1858ac03::t_6ce8b091a999f3 506-508
+docs/ci.md
+  s_699ebb1858ac03::t_8042e7fac42912 222
+test/action_harness_test.rb
+  s_699ebb1858ac03::t_23a4138b86f043 40,85
+test/fixtures/action_harness.sh
+  s_699ebb1858ac03::t_e7b6ce645580a8 567-568
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e6a53ec3071c5e4276e560df8b0382cdb52cbc8",
+  "prompts": {},
+  "sessions": {
+    "s_699ebb1858ac03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "890df99d-ff3b-4364-8c0a-429b7ae40417",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
