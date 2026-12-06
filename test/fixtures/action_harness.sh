@@ -561,5 +561,5 @@ run_step case22b STUB_EXIT=0 STUB_VERSION=1.8.0 HOME="$SCRATCH/home22" TESTS='~/
 grep -q 'exit=0$' "$SCRATCH/g22.out" && echo "  OK: a ~/ test file with a bracket runs on 1.8.0" || echo "  FAIL: a ~/ test file with a bracket was stopped"
 # A failed --version probe must not claim the gem is too old.
 run_step case22c STUB_EXIT=0 STUB_VERSION_FAIL=1 TESTS='glob22/no*pe_test.rb' > "$SCRATCH/g22.out"
-grep -q '1.9.0 or later' "$SCRATCH/case22c/stdout.txt" && echo "  FAIL: a failed version probe gave the glob error" || echo "  OK: a failed version probe skips the glob check"
+if grep -q 'exit=0$' "$SCRATCH/g22.out" && ! grep -q '1.9.0 or later' "$SCRATCH/case22c/stdout.txt"; then echo "  OK: a failed version probe skips the glob check"; else echo "  FAIL: a failed version probe stopped the run: $(cat "$SCRATCH/g22.out")"; fi
 rm -rf glob22

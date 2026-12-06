@@ -215,7 +215,8 @@ Without Bundler, the `version` input sets the gem version.
 With `use-bundler: "true"`, `Gemfile.lock` sets it.
 If a directory is rejected, check that version.
 The `@v1` Action runs only mutineer 1.x.
-A blank `version` installs the newest 1.x gem.
+Without `use-bundler`, a blank `version` installs the newest 1.x gem.
+With `use-bundler: "true"`, `Gemfile.lock` picks the gem and `version` is not used.
 When the `version` input or `Gemfile.lock` gives 2.0 or later, the step stops with exit 2.
 Use `davidteren/mutineer@v2` for mutineer 2.0 or later.
 On a self-hosted runner, a 2.x gem that is already installed runs instead of the new 1.x gem and stops the step too (issue #693). Uninstall the 2.x gem, or set `use-bundler: true` with a Gemfile that pins 1.x.
@@ -223,8 +224,8 @@ Bash expands a glob in `test` and in `extra-args`.
 `**` matches one directory level.
 A glob in `test` that matches no file reaches mutineer as typed.
 Mutineer 1.9.0 and later expand it.
-With an older gem, the step stops with exit 2 and an error that names 1.9.0.
-That limit is issue #406 (Action globs match one directory level).
+Mutineer 1.8.x and earlier take it as a file name, so with such a gem the step stops with exit 2 and an error that names 1.9.0.
+That limit is issue #406 (Action globs match one directory level), planned for 2.0.
 
 ## Refresh the baseline
 

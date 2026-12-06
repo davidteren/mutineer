@@ -93,7 +93,8 @@ These inputs exist on the GitHub Action in 1.8.0:
 `extra-args`, `working-directory`, `use-bundler`, `version`.
 
 The `@v1` Action runs only mutineer 1.x.
-A blank `version` input installs the newest 1.x gem.
+Without `use-bundler`, a blank `version` input installs the newest 1.x gem.
+With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
 A 2.x gem stops the step with exit 2: from the `version` input, from the
 Gemfile with `use-bundler`, or already installed on a self-hosted runner
 (issue #693). Mutineer 2.0 uses the `@v2` Action.
