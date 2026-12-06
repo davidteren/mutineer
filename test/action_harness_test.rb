@@ -37,7 +37,7 @@ class ActionHarnessTest < Minitest::Test
       "case16" => 2, "case17" => 2, "case17b" => 2, "case18" => 0, "case18b" => 2, "case18c" => 0,
       "case18d" => 0, "case18i" => 0, "case18e" => 0, "case18f" => 0, "case18g" => 0, "case18h" => 0,
       "case13b" => 2, "case14c" => 2, "case21" => 2, "case21b" => 2, "case21c" => 0,
-      "case21d" => 2, "case21e" => 2, "case22d" => 0, "case22" => 2 }.each do |c, code|
+      "case21d" => 2, "case21e" => 2, "case22d" => 0, "case22e" => 0, "case22" => 2 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -83,6 +83,7 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: a failed version probe skips the glob check"
     assert_includes out, "OK: a failed version probe warns"
     assert_includes out, "OK: a failed version probe skips the since floor"
+    assert_includes out, "OK: a failed version probe skips the PR since floor"
     # Each mark gives two rows (old gem stops, 1.9.0 runs), plus 5 plain
     # characters and 4 paths that must not stop the run.
     assert_equal (marks.size * 2) + 9, out.scan("GLOB-OK:").size, "a glob row did not pass:\n#{out}"

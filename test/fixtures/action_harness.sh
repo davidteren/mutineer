@@ -566,4 +566,6 @@ if grep -q 'exit=0$' "$SCRATCH/g22.out" && ! grep -q '1.9.0 or later' "$SCRATCH/
 grep -q '::warning::mutineer: could not read the gem version' "$SCRATCH/case22c/stdout.txt" && echo "  OK: a failed version probe warns" || echo "  FAIL: a failed version probe gave no warning"
 run_step case22d GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none STUB_EXIT=0 STUB_VERSION_FAIL=1
 grep -q 'needs >= 1.0.0' "$SCRATCH/case22d/stdout.txt" && echo "  FAIL: a failed version probe hit the since floor" || echo "  OK: a failed version probe skips the since floor"
+run_step case22e GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main STUB_EXIT=0 STUB_VERSION_FAIL=1
+grep -q 'needs >= 1.0.0' "$SCRATCH/case22e/stdout.txt" && echo "  FAIL: a failed version probe hit the PR since floor" || echo "  OK: a failed version probe skips the PR since floor"
 rm -rf glob22
