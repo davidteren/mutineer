@@ -92,6 +92,11 @@ These inputs exist on the GitHub Action in 1.8.0:
 `operators`, `framework`, `strategy`, `jobs`, `rails`, `format`, `output`,
 `extra-args`, `working-directory`, `use-bundler`, `version`.
 
+The `@v1` Action runs only mutineer 1.x.
+A blank `version` input installs the newest 1.x gem.
+A 2.x gem, from the `version` input or from the Gemfile with `use-bundler`,
+stops the step with exit 2. Mutineer 2.0 uses the `@v2` Action.
+
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory.
 Mutineer 1.8.2 and earlier reject a directory in the Action test input.

@@ -486,3 +486,40 @@ ruby -ryaml -e 'File.write(".mutineer.yml", {"cache_dir" => "~/mcache"}.to_yaml)
 HOME="$fake_home" run_step t19e STUB_EXIT=0 OUTPUT="$fake_home/mcache/pr.json"
 [ -s "$fake_home/mcache/pr.json" ] && echo "  OK: home-relative cache dir created" || echo "  FAIL: home-relative cache dir not created"
 rm -rf "$fake_home" .mutineer.yml
+
+# The v1 Action installs only a 1.x gem (#633). Step 0 runs with a stub
+# `gem` that records its arguments.
+echo; echo "== 20: install step pins 1.x when version is blank (#633) =="
+ruby -ryaml -e 'puts YAML.load_file("'"$ROOT"'/action.yml").dig("runs","steps",0,"run")' > "$SCRATCH/install.sh"
+mkdir -p "$SCRATCH/gembin"
+cat > "$SCRATCH/gembin/gem" <<STUB
+#!/usr/bin/env bash
+printf '%s|' "\$@" > "$SCRATCH/gem-args.txt"
+STUB
+chmod +x "$SCRATCH/gembin/gem"
+run_install() { # version input
+  : > "$SCRATCH/gem-args.txt"
+  env -i PATH="$SCRATCH/gembin:$PATH" HOME="$HOME" VERSION="$1" bash -e -o pipefail "$SCRATCH/install.sh" >/dev/null 2>&1
+  cat "$SCRATCH/gem-args.txt"
+}
+[ "$(run_install "")" = "install|mutineer|-v|~> 1.0|--no-document|" ] && echo "  OK: blank version installs ~> 1.0" || echo "  FAIL: blank version args: $(run_install "")"
+[ "$(run_install "1.8.0")" = "install|mutineer|-v|1.8.0|--no-document|" ] && echo "  OK: written version passed as given" || echo "  FAIL: written version args: $(run_install "1.8.0")"
+
+# The run step stops on a 2.x gem, before mutineer runs (#633). A
+# prerelease of 2.0 counts as 2.0; the newest 1.x still runs.
+echo; echo "== 21: a 2.x gem stops the v1 Action (#633) =="
+run_step case21 STUB_EXIT=0 STUB_VERSION=2.0.0
+grep -q 'davidteren/mutineer@v2' "$SCRATCH/case21/stdout.txt" && echo "  OK: 2.x message names @v2" || echo "  FAIL: 2.x message misses @v2"
+grep -qx 'exit-code=2' "$SCRATCH/case21/gh-output.txt" && echo "  OK: case21 preflight sets exit-code=2" || echo "  FAIL: case21 left exit-code empty"
+[ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: a 2.x gem ran" || echo "  OK: a 2.x gem never runs"
+run_step case21b STUB_EXIT=0 STUB_VERSION=2.0.0.rc1
+run_step case21c STUB_EXIT=0 STUB_VERSION=1.99.0
+mkdir -p "$SCRATCH/bundlebin"
+cat > "$SCRATCH/bundlebin/bundle" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = "exec" ] && shift
+exec "$@"
+STUB
+chmod +x "$SCRATCH/bundlebin/bundle"
+run_step case21d STUB_EXIT=0 STUB_VERSION=2.1.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"
+grep -q 'davidteren/mutineer@v2' "$SCRATCH/case21d/stdout.txt" && echo "  OK: Gemfile 2.x message names @v2" || echo "  FAIL: Gemfile 2.x message misses @v2"

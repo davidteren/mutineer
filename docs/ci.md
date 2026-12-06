@@ -206,7 +206,7 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | `extra-args` | `""` | Appended flags, such as `--daemon` |
 | `working-directory` | `"."` | Project root |
 | `use-bundler` | `"false"` | Run `bundle exec mutineer`; required for `rails: true` |
-| `version` | `""` | Gem version without Bundler; empty uses latest |
+| `version` | `""` | Gem version without Bundler; empty uses the newest 1.x gem |
 
 The `test` input accepts files and directories.
 A directory needs mutineer 1.9.0 or later.
@@ -214,6 +214,11 @@ An older gem rejects a directory.
 Without Bundler, the `version` input sets the gem version.
 With `use-bundler: "true"`, `Gemfile.lock` sets it.
 If a directory is rejected, check that version.
+The `@v1` Action runs only mutineer 1.x.
+A blank `version` installs the newest 1.x gem.
+When the `version` input or `Gemfile.lock` gives 2.0 or later, the step stops with exit 2.
+Use `davidteren/mutineer@v2` for mutineer 2.0 or later.
+On a self-hosted runner, a 2.x gem that is already installed runs instead of the new 1.x gem and stops the step too (issue #693).
 Bash expands a glob in `test` and in `extra-args`.
 `**` matches one directory level.
 That limit is issue #406 (Action globs match one directory level).

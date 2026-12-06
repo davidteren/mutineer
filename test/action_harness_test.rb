@@ -13,7 +13,8 @@ require "open3"
 # failing run whose output and baseline are the same file (#160). The stub
 # answers `mutineer config` with the real CLI, a fixed value, or as an older
 # release without that command (#394). One table of unusual path names runs
-# through every path input (#401).
+# through every path input (#401). The install step pins 1.x when the
+# version input is blank, and a 2.x gem stops the run (#633).
 class ActionHarnessTest < Minitest::Test
   HARNESS = File.expand_path("fixtures/action_harness.sh", __dir__)
 
@@ -31,7 +32,8 @@ class ActionHarnessTest < Minitest::Test
       "case13" => 2, "case5b" => 2, "case14" => 2, "case14b" => 2, "case15" => 1,
       "case16" => 2, "case17" => 2, "case17b" => 2, "case18" => 0, "case18b" => 2, "case18c" => 0,
       "case18d" => 0, "case18i" => 0, "case18e" => 0, "case18f" => 0, "case18g" => 0, "case18h" => 0,
-      "case13b" => 2, "case14c" => 2 }.each do |c, code|
+      "case13b" => 2, "case14c" => 2, "case21" => 2, "case21b" => 2, "case21c" => 0,
+      "case21d" => 2 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -63,6 +65,12 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: case13 preflight sets exit-code=2"
     assert_includes out, "OK: case18b preflight sets exit-code=2"
     assert_includes out, "OK: case5b preflight sets exit-code=2"
+    assert_includes out, "OK: blank version installs ~> 1.0" # #633
+    assert_includes out, "OK: written version passed as given"
+    assert_includes out, "OK: 2.x message names @v2"
+    assert_includes out, "OK: case21 preflight sets exit-code=2"
+    assert_includes out, "OK: a 2.x gem never runs"
+    assert_includes out, "OK: Gemfile 2.x message names @v2"
     assert_includes out, "OK: passing-run warnings"
     assert_includes out, "OK: dropped summary line"
     assert_includes out, "OK: dropped copy id on the survivor"
