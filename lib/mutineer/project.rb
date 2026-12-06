@@ -57,7 +57,10 @@ module Mutineer
     # builds again (#575): `Base = make_base; Row = Class.new(Base)` would keep
     # a `Row` whose superclass is the first `Base`. That last part repeats
     # until it finds no new name, so a chain (`A = Class.new(Base)`,
-    # `B = Class.new(A)`) is found too. Discovery
+    # `B = Class.new(A)`) is found too. A constant that `const_set` writes
+    # gets a new value on each load, so it is not kept ({rebuilt_names}); a
+    # `const_set` with a computed name may write any constant, so then no
+    # builder constant is kept. Discovery
     # ({SubjectVisitor}), {rebuilt_names} and the reload text
     # ({JobPlan.keep_live_superclasses}) all read this Set from the original
     # text, so a mutant cannot change which constants are kept.
@@ -67,14 +70,20 @@ module Mutineer
     def self.unkept_constant_names(program)
       unkept = repeated_constant_names(program) | reshaped_constant_names(program) | rerun_constant_names(program)
       builder_writes = []
+      set_names = Set.new
       nodes = [program]
       while (node = nodes.pop)
         nodes.concat(node.compact_child_nodes)
         builder_writes << node if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value)
+        set_names << set_constant_name(node) if node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
       end
+      computed = set_names.delete?(nil)
+      unkept |= set_names
       loop do
         rebuilt = rebuilt_names(program, unkept).last
-        stale = builder_writes.select { |write| kept_constant_write?(write, unkept) && builder_reads?(write.value, rebuilt) }
+        stale = builder_writes.select do |write|
+          kept_constant_write?(write, unkept) && (computed || builder_reads?(write.value, rebuilt))
+        end
         break if stale.empty?
 
         unkept |= stale.map { |write| defined_constant_name(write) }
@@ -82,8 +91,27 @@ module Mutineer
       unkept
     end
 
+    # The literal name a `const_set` call writes (`const_set(:X, v)`, also
+    # through `send`), or nil for a computed or invalid name or a `method(:const_set)`,
+    # whose arguments this call does not hold (#575).
+    #
+    # @param call [Prism::CallNode] a call whose {sent_name} is `:const_set`.
+    # @return [Symbol, nil]
+    def self.set_constant_name(call)
+      return nil if METHOD_READS.include?(call.name)
+
+      arguments = call.arguments&.arguments || []
+      name = SEND_CALLS.include?(call.name) ? arguments[1] : arguments[0]
+      return nil unless name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+
+      # An invalid byte (`"\xff"`) has no Symbol; nil fails closed as a computed name.
+      name.unescaped.valid_encoding? ? name.unescaped.to_sym : nil
+    end
+    private_class_method :set_constant_name
+
     # Whether an argument of a builder call, without its splat, is a constant
-    # whose last name is in `names` (#575).
+    # with a name in `names`, on any part of its path (`NS::Error` reads `NS`
+    # too, #575).
     #
     # @param call [Prism::CallNode] a {builder_call?}.
     # @param names [Set<Symbol>] the constant names of {rebuilt_names}.
@@ -91,7 +119,7 @@ module Mutineer
     def self.builder_reads?(call, names)
       (call.arguments&.arguments || []).any? do |argument|
         argument = argument.expression if argument.is_a?(Prism::SplatNode) && argument.expression
-        (argument.is_a?(Prism::ConstantReadNode) || argument.is_a?(Prism::ConstantPathNode)) && names.include?(argument.name)
+        path_names(argument).any? { |name| names.include?(name) }
       end
     end
     private_class_method :builder_reads?
@@ -650,8 +678,11 @@ module Mutineer
     # What a load of the file can build again (#533): the names of the file's
     # defs, and the last names of the constants it writes with a value that is
     # neither a {data_literal?} nor kept by reload ({kept_constant_write?}). A
-    # multiple-assignment target always counts. {JobPlan.reads_rebuilt?} leaves
-    # a superclass that reads one of them as written, and
+    # multiple-assignment target and a literal `const_set` name always count.
+    # A `const_set` with a computed name may write any constant, so it adds
+    # `nil`, which stands for every constant name.
+    # {JobPlan.reads_rebuilt?} leaves a superclass that reads one of them as
+    # written, and
     # {unkept_constant_names} does not keep a builder constant whose argument
     # names one of them (#575).
     #
@@ -668,6 +699,8 @@ module Mutineer
           defs << node.name
         elsif node.is_a?(Prism::ConstantTargetNode) || node.is_a?(Prism::ConstantPathTargetNode)
           constants << node.name
+        elsif node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
+          constants << set_constant_name(node)
         elsif CONSTANT_WRITES.any? { |type| node.is_a?(type) } && !data_literal?(node.value) &&
               !kept_constant_write?(node, unkept)
           constants << defined_constant_name(node)

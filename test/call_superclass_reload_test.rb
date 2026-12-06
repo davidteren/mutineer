@@ -924,6 +924,9 @@ class CallSuperclassReloadTest < Minitest::Test
   # builds again keeps its text (the same String comes back); any other call
   # superclass is wrapped as before.
   STALE_SUPERCLASSES = {
+    "const_set(:Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    "const_set(name, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    "class Q < Struct.new(:a)\nend\ndef self.reg(n) = const_set(n, Class.new)\n" => :wrapped,
     "base = Struct.new(:v)\nclass Q < Class.new(base)\nend\n" => :as_written,
     "base = Struct.new(:v)\nclass Q < base.itself\nend\n" => :as_written,
     "class Q < Class.new(@base)\nend\n" => :as_written,

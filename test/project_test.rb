@@ -2043,7 +2043,15 @@ class ProjectTest < Minitest::Test
     "Base = make\nA = Class.new(Base)\nB = Class.new(A)\n" => %i[A B],
     "X, Y = pair\nZ = Class.new(X)\n" => %i[Z],
     "m = self\nm::Base = Struct.new(:a)\nRow = Class.new(Base)\n" => %i[Row],
-    "FIELDS = %i[a b].freeze\nRow = Struct.new(*FIELDS)\n" => []
+    "FIELDS = %i[a b].freeze\nRow = Struct.new(*FIELDS)\n" => [],
+    "NS = build_ns\nRow = Class.new(NS::Error)\n" => %i[Row],
+    "Row = Class.new(::NS::E::Error)\nNS = make\n" => %i[Row],
+    "const_set(:Base, Class.new(StandardError))\nRow = Class.new(Base)\n" => %i[Row],
+    "send(:const_set, \"Base\", make)\nRow = Class.new(Base)\n" => %i[Row],
+    "const_set(:Other, make)\nRow = Class.new(Base)\n" => [],
+    "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[A Row],
+    "method(:const_set).call(:Base, make)\nRow = Class.new(Base)\n" => %i[Row],
+    "const_set(\"\\xff\", make)\nRow = Class.new(Base)\n" => %i[Row]
   }.freeze
 
   def test_unkept_constant_names_holds_a_builder_that_reads_a_rebuilt_constant
@@ -2052,6 +2060,9 @@ class ProjectTest < Minitest::Test
       names = Mutineer::Project.unkept_constant_names(program)
       assert_equal stale, names.to_a & %i[Row A B E N Z], text
     end
+    # A constant that `const_set` writes is not kept itself either.
+    program = Mutineer::Parser.parse_string("Base = Struct.new(:a)\nconst_set(:Base, make)\n").value
+    assert_includes Mutineer::Project.unkept_constant_names(program), :Base
   end
 
   # #643, test the rule: a `redo` restarts its nearest block or loop. A

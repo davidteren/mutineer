@@ -563,7 +563,9 @@ module Mutineer
     #   closed), or any use of an instance, class or global
     #   variable, a write too, because `$base ||= Object` reads it with no
     #   read node;
-    # - a read of a constant in the second Set of `rebuilt`;
+    # - a read of a constant in the second Set of `rebuilt`, or of any
+    #   constant other than a builder's receiver when that Set holds `nil`
+    #   (a computed `const_set`);
     # - a call of a method named in the first Set of `rebuilt`, with any
     #   receiver, which fails closed, also through a literal `send(:name)` or
     #   `method(:name)`, and a `send` or `method` with a computed name when the
@@ -581,7 +583,8 @@ module Mutineer
       return true if OUTER_VARIABLES.any? { |type| node.is_a?(type) }
 
       defs, constants = rebuilt
-      return true if (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) && constants.include?(node.name)
+      return true if (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) &&
+                     (constants.include?(nil) || constants.include?(node.name))
       if node.is_a?(Prism::CallNode) && !Project.builder_call?(node)
         # `send(:build)` and `method(:build)` run `build`; a computed `send` or
         # `method` may run any method of the file.
@@ -590,7 +593,11 @@ module Mutineer
       end
 
       inner = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? level + 1 : level
-      node.compact_child_nodes.any? { |child| reads_rebuilt?(child, rebuilt, inner) }
+      children = node.compact_child_nodes
+      # The builder's own `Struct` or `Class` counts only when the file writes
+      # that name, not for the `nil` of a computed `const_set`.
+      children -= [node.receiver] if Project.builder_call?(node) && !constants.include?(node.receiver.name)
+      children.any? { |child| reads_rebuilt?(child, rebuilt, inner) }
     end
 
     # The Prism nodes that read or write an instance, class or global
