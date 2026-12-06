@@ -41,8 +41,9 @@ module Mutineer
   #               "extra_load_paths" repeats those directories in order for
   #               the coverage cache key; "own_paths" holds the report and the
   #               baseline, which the cache does not count as changed files, #595)
-  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary"}}
+  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary"},"active_record":true}
   #              ("databases" is null with no worker-DB adapter, {"error":"...","primary":"primary"|null} when the lookup fails)
+  #              ("active_record" is true when the booted app defines ActiveRecord::Base, #640, #625)
   #              (or {"ready":false,"error":"..."} then exit)
   #   provision: {"cmd":"provision","slots":N} -> {"ok":true} or {"ok":false,"error":"..."}
   #   run  in  : {"id":N,"worker":I,"payload":{"code":"<ruby>","source_file":"app/models/order.rb"},
@@ -113,7 +114,8 @@ module Mutineer
         return if boot_line.nil? # client vanished before boot
 
         boot!(JSON.parse(boot_line.strip))
-        output.puts(JSON.generate("ready" => true, "ruby" => RUBY_VERSION, "databases" => databases))
+        output.puts(JSON.generate("ready" => true, "ruby" => RUBY_VERSION, "databases" => databases,
+                                  "active_record" => (defined?(ActiveRecord::Base) ? true : false)))
         output.flush
 
         input.each_line do |line|

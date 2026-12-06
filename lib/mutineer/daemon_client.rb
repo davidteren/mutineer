@@ -106,6 +106,13 @@ module Mutineer
     # @return [Hash, nil]
     attr_reader :databases
 
+    # Whether the booted app defines `ActiveRecord::Base`, as the daemon
+    # reported it. With {#databases} nil, it tells an app with no ActiveRecord
+    # from one whose workers get no database of their own (#640, #625).
+    #
+    # @return [Boolean]
+    attr_reader :active_record
+
     # Why the last {#request} answered `"error"`: the redacted `Class: message`
     # line from the daemon's child (#388), or `daemon crashed` / `daemon
     # stopped answering` when no reply came. nil when the reply carried no
@@ -481,6 +488,7 @@ module Mutineer
         raise (timed_out ? DaemonBootTimeout : DaemonBootError), "daemon failed to boot under the app bundle: #{detail}"
       end
       @databases = ready["databases"]
+      @active_record = ready["active_record"] == true
     end
 
     # Respawn after a crash, up to MAX_RESTARTS, then hard-fail loudly.

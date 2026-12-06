@@ -218,6 +218,68 @@ class DaemonBackendContractTest < Minitest::Test
     assert_empty err
   end
 
+  # #640, #625: more than one worker and no database report. The run keeps
+  # its workers and says that they share one store, once.
+  UnroutedClient = Struct.new(:databases, :active_record)
+
+  def test_a_rails_app_with_no_active_record_warns_and_keeps_the_count
+    err = unrouted_warning(rails: true, active_record: false, workers: 4)
+    assert_equal 1, err.lines.size, err
+    assert_includes err, "no ActiveRecord database"
+    assert_includes err, "4 workers"
+    assert_includes err, "--jobs 1"
+  end
+
+  def test_a_boot_run_without_rails_in_an_active_record_app_warns
+    err = unrouted_warning(rails: false, active_record: true, workers: 3)
+    assert_equal 1, err.lines.size, err
+    assert_includes err, "--boot without --rails"
+    assert_includes err, "3 workers"
+    assert_includes err, "or --rails if this is a Rails app"
+    assert_includes err, "--jobs 1"
+  end
+
+  # A --rails daemon that could not load its worker-database code.
+  def test_a_rails_run_with_active_record_and_no_report_warns_without_the_boot_cause
+    err = unrouted_warning(rails: true, active_record: true, workers: 2)
+    assert_equal 1, err.lines.size, err
+    assert_includes err, "the workers get no database of their own in this run. Mutineer keeps 2 workers."
+    refute_includes err, "--boot"
+    refute_includes err, "no ActiveRecord database"
+  end
+
+  def test_no_unrouted_warning_for_one_worker_a_plain_boot_app_or_a_report
+    assert_empty unrouted_warning(rails: true, active_record: false, workers: 1)
+    assert_empty unrouted_warning(rails: false, active_record: false, workers: 4)
+    one = { "names" => %w[primary], "primary" => "primary" }
+    assert_empty unrouted_warning(rails: true, active_record: true, workers: 4, databases: one)
+  end
+
+  # The warning comes from prepare_run, which runs once for a run.
+  def test_prepare_run_prints_the_unrouted_warning_once
+    Dir.mktmpdir("mutineer-prepare") do |root|
+      config = Mutineer::Config.new(sources: [], tests: [], project_root: root, framework: "minitest", rails: true)
+      client = Object.new
+      client.define_singleton_method(:start) { self }
+      client.define_singleton_method(:databases) { nil }
+      client.define_singleton_method(:active_record) { false }
+      client.define_singleton_method(:provision) { |_count| nil }
+      client.define_singleton_method(:coverage) do
+        { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] }
+      end
+      client.define_singleton_method(:quit) { nil }
+
+      count = nil
+      _out, err = capture_io do
+        Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+          _map, count, = Mutineer::DaemonBackend.send(:prepare_run, config, [], 4)
+        end
+      end
+      assert_equal 4, count
+      assert_equal 1, err.scan("no ActiveRecord database").size, err
+    end
+  end
+
   # A typo matches no config. The database it meant stays counted, so the run
   # keeps one worker, and the warning names the real configs.
   def test_an_unknown_shared_database_warns_and_lifts_nothing
@@ -1518,6 +1580,7 @@ class DaemonBackendContractTest < Minitest::Test
       client = Object.new
       client.define_singleton_method(:start) { self }
       client.define_singleton_method(:databases) { nil }
+      client.define_singleton_method(:active_record) { false }
       client.define_singleton_method(:provision) { |_count| nil }
       client.define_singleton_method(:coverage) do
         { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] }
@@ -1544,6 +1607,7 @@ class DaemonBackendContractTest < Minitest::Test
       client = Object.new
       client.define_singleton_method(:start) { self }
       client.define_singleton_method(:databases) { nil }
+      client.define_singleton_method(:active_record) { false }
       client.define_singleton_method(:provision) { |_count| raise stop }
       client.define_singleton_method(:quit) { quits += 1 }
 
@@ -1587,6 +1651,14 @@ class DaemonBackendContractTest < Minitest::Test
   end
 
   private
+
+  # @return [String] the stderr of DaemonBackend.warn_unrouted_workers, a private helper.
+  def unrouted_warning(rails:, active_record:, workers:, databases: nil)
+    config = Struct.new(:rails).new(rails)
+    client = UnroutedClient.new(databases, active_record)
+    _out, err = capture_io { Mutineer::DaemonBackend.send(:warn_unrouted_workers, config, client, workers) }
+    err
+  end
 
   # @return [Integer] DaemonBackend.worker_count_for, a private helper.
   def worker_count_for(databases, shared, workers)
