@@ -104,7 +104,7 @@ class RunnerDaemonParallelTest < Minitest::Test
   end
 
   # Runs the source at --jobs 1 and --jobs 2 and checks the route log of each
-  # run: not empty, only worker files, and the same statuses at both counts.
+  # run: not empty, each worker file and no other, and the same statuses at both counts.
   def assert_route_on_worker_databases(source, test_file, eager:)
     skip "SQLite route tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?
 
@@ -126,6 +126,7 @@ class RunnerDaemonParallelTest < Minitest::Test
         refute_empty lines, "--jobs #{jobs}: the tests logged no route"
         workers = (0...jobs).map { |slot| "test-#{slot}.sqlite3" }
         assert_empty lines - workers, "--jobs #{jobs}: a test ran off its worker database: #{lines.tally}"
+        assert_equal workers, lines.uniq.sort, "--jobs #{jobs}: the workers did not each use their own database: #{lines.tally}"
         statuses = aggregate.results.map(&:status)
         refute_empty statuses, "--jobs #{jobs}: the run gave no results"
         assert_empty statuses & %i[error timeout], "--jobs #{jobs}: a mutant errored or timed out: #{statuses.tally}"
