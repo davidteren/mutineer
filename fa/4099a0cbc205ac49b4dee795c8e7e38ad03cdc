@@ -1,0 +1,19 @@
+STATUS.md
+  s_d74972cb66215a::t_9c1e24b4d99197 5-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa4099a0cbc205ac49b4dee795c8e7e38ad03cdc",
+  "prompts": {},
+  "sessions": {
+    "s_d74972cb66215a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "206320b8-8d3f-4e3c-a86b-aaff7d68d6cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
