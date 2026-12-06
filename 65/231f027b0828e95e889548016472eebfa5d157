@@ -1,0 +1,40 @@
+CHANGELOG.md
+  s_699ebb1858ac03::t_5e0d204ac138d4 11-13
+test/fixtures/rails_app/test/models/application_record_test.rb
+  s_699ebb1858ac03::t_07af4def63adc3 1-23
+docs/rails-setup.md
+  s_699ebb1858ac03::t_5e0d204ac138d4 143
+test/runner_daemon_parallel_test.rb
+  s_699ebb1858ac03::t_e78c1fa001bb92 6,88-133
+test/fixtures/rails_app/app/models/application_record.rb
+  s_699ebb1858ac03::t_4790f0465ca293 5-19
+test/fixtures/rails_app/test/models/route_probe_test.rb
+  s_699ebb1858ac03::t_07af4def63adc3 1-21
+lib/mutineer/rails_worker_db.rb
+  s_699ebb1858ac03::t_e86fe1b7e982f7 395-407,413-423,425-448,512-513
+  s_699ebb1858ac03::t_83e33c1a990beb 408,424
+.expectation-fit/decisions/daemon-and-worker-databases.md
+  s_699ebb1858ac03::t_5e0d204ac138d4 20
+test/daemon_mysql_test.rb
+  s_699ebb1858ac03::t_8ddbfa1c2bcc59 35-53
+test/daemon_postgres_test.rb
+  s_699ebb1858ac03::t_46ae823248df6b 35-53
+test/rails_worker_db_test.rb
+  s_699ebb1858ac03::t_bef526d1ce6783 747-829,834,836-839,846-848,863
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65231f027b0828e95e889548016472eebfa5d157",
+  "prompts": {},
+  "sessions": {
+    "s_699ebb1858ac03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "890df99d-ff3b-4364-8c0a-429b7ae40417",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
