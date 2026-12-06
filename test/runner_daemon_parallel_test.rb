@@ -124,9 +124,12 @@ class RunnerDaemonParallelTest < Minitest::Test
         end
         lines = File.exist?(log) ? File.readlines(log, chomp: true) : []
         refute_empty lines, "--jobs #{jobs}: the tests logged no route"
-        assert_empty lines.grep_v(/\Atest-\d+\.sqlite3\z/),
-                     "--jobs #{jobs}: a test ran off its worker database: #{lines.tally}"
-        aggregate.results.map(&:status).tally
+        workers = (0...jobs).map { |slot| "test-#{slot}.sqlite3" }
+        assert_empty lines - workers, "--jobs #{jobs}: a test ran off its worker database: #{lines.tally}"
+        statuses = aggregate.results.map(&:status)
+        refute_empty statuses, "--jobs #{jobs}: the run gave no results"
+        assert_empty statuses & %i[error timeout], "--jobs #{jobs}: a mutant errored or timed out: #{statuses.tally}"
+        statuses.tally
       end
     end
     assert_equal statuses[0], statuses[1], "--jobs 2 must give the statuses of --jobs 1"
