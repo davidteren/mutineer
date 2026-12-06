@@ -194,7 +194,8 @@ module Mutineer
       rescue DaemonBootError => e
         warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed)
         # No daemon listed a Rails app's databases, so no second worker may
-        # share them. A --boot app without --rails has no database routing.
+        # share them. A --boot app without --rails has no database routing,
+        # and it keeps its worker count with no shared-store warning (#696).
         unknown = { "error" => "the first daemon did not boot" }
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil]
