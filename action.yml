@@ -249,8 +249,14 @@ runs:
         # version input or the Gemfile (with use-bundler) can select one.
         # A prerelease of 2.0 counts as 2.0. A 2.x gem left on a self-hosted
         # runner runs instead of the 1.x install and stops here too (#693).
-        # The floor checks below reuse gem_ver.
+        # The floor checks below reuse gem_ver. Only the last version token
+        # counts, so a notice or a name before it cannot hide a 2.x gem. A
+        # probe that gives no version warns: the 1.x check cannot run then.
         gem_ver="$("${runner[@]}" --version 2>/dev/null || echo 0)"
+        gem_ver="$(ruby -e 'print(ARGV[0].scan(/\d+(?:\.[0-9A-Za-z]+)+/).last || "0")' -- "$gem_ver" 2>/dev/null || echo 0)"
+        if [ "$gem_ver" = "0" ]; then
+          echo "::warning::mutineer: could not read the gem version from 'mutineer --version', so the Action cannot check that it runs mutineer 1.x."
+        fi
         if ruby -e 'v = ARGV[0]; exit(Gem::Version.correct?(v) && Gem::Version.new(v).release >= Gem::Version.new("2.0.0") ? 0 : 1)' -- "$gem_ver" 2>/dev/null; then
           if [ "$USE_BUNDLER" = "true" ]; then
             pin_hint="pin a 1.x gem in the Gemfile."

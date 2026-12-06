@@ -515,6 +515,7 @@ grep -q 'uninstall the 2.x gem' "$SCRATCH/case21/stdout.txt" && echo "  OK: gem-
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: a 2.x gem ran" || echo "  OK: a 2.x gem never runs"
 run_step case21b STUB_EXIT=0 STUB_VERSION=2.0.0.rc1
 run_step case21c STUB_EXIT=0 STUB_VERSION=1.99.0
+run_step case21e STUB_EXIT=0 STUB_VERSION='mutineer 2.0.0'
 mkdir -p "$SCRATCH/bundlebin"
 cat > "$SCRATCH/bundlebin/bundle" <<'STUB'
 #!/usr/bin/env bash
@@ -562,4 +563,5 @@ grep -q 'exit=0$' "$SCRATCH/g22.out" && echo "  OK: a ~/ test file with a bracke
 # A failed --version probe must not claim the gem is too old.
 run_step case22c STUB_EXIT=0 STUB_VERSION_FAIL=1 TESTS='glob22/no*pe_test.rb' > "$SCRATCH/g22.out"
 if grep -q 'exit=0$' "$SCRATCH/g22.out" && ! grep -q '1.9.0 or later' "$SCRATCH/case22c/stdout.txt"; then echo "  OK: a failed version probe skips the glob check"; else echo "  FAIL: a failed version probe stopped the run: $(cat "$SCRATCH/g22.out")"; fi
+grep -q '::warning::mutineer: could not read the gem version' "$SCRATCH/case22c/stdout.txt" && echo "  OK: a failed version probe warns" || echo "  FAIL: a failed version probe gave no warning"
 rm -rf glob22
