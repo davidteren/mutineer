@@ -1,0 +1,21 @@
+docs/cli.md
+  s_699ebb1858ac03::t_c91f1d45d263a4 211
+test/runner_daemon_parallel_test.rb
+  s_699ebb1858ac03::t_c91f1d45d263a4 107,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b0bfc69410c4402998394414d28b31f88884da4a",
+  "prompts": {},
+  "sessions": {
+    "s_699ebb1858ac03": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "890df99d-ff3b-4364-8c0a-429b7ae40417",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
