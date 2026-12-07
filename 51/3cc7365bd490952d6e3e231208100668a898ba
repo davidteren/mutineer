@@ -1,0 +1,27 @@
+lib/mutineer/pairing.rb
+  s_7e32167d469d48::t_8977fb26f5b7ea 134-135,139-144
+.expectation-fit/decisions/pairing-of-sources-and-tests.md
+  s_7e32167d469d48::t_e01bf83b31d6d8 15
+CHANGELOG.md
+  s_7e32167d469d48::t_a9776e4099068e 14
+docs/ci.md
+  s_7e32167d469d48::t_6c233d96b152b5 84
+test/pairing_test.rb
+  s_7e32167d469d48::t_72f6f73b8c57ea 1172,1193-1194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "513cc7365bd490952d6e3e231208100668a898ba",
+  "prompts": {},
+  "sessions": {
+    "s_7e32167d469d48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b76acab0-8d49-4232-8caf-fb59237e1aed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
