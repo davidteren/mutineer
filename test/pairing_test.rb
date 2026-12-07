@@ -1170,6 +1170,7 @@ class PairingTest < Minitest::Test
       %w[proj/tests/unit/a_test.rb proj/test/fixtures/spec/x_spec.rb proj/lib/a_test.rb proj/lib/foo/test/test_app.rb
          proj/packs/a/tests/x_test.rb proj/c[1]/tests/a_test.rb proj/c1/tests/a_test.rb proj/c{x}/tests/a_test.rb
          proj/c*/tests/a_test.rb proj/c?/tests/a_test.rb proj/test/b_test.rb proj/packs/b/tests/test_helper.rb
+         proj/packs/c/tests/support/h.rb proj/café/tests/a_test.rb proj/~/tests/a_test.rb
          other/test/a_test.rb].each do |rel|
         FileUtils.mkdir_p(File.dirname(File.join(dir, rel)))
         FileUtils.touch(File.join(dir, rel))
@@ -1196,7 +1197,17 @@ class PairingTest < Minitest::Test
         ["c[1]/tests/**/*_test.rb"] => ["c1/tests"],
         # A glob names only a folder that holds a file the whole glob matches, so not lib/foo/test.
         ["**/test/**/*_test.rb"] => ["test"],
-        ["*/tests/*_test.rb"] => ["c[1]/tests", "c1/tests", "c{x}/tests", "c*/tests", "c?/tests"],
+        ["*/tests/*_test.rb"] => ["c[1]/tests", "c1/tests", "c{x}/tests", "c*/tests", "c?/tests", "café/tests",
+                                  "~/tests"],
+        # A matched subfolder is not a file of the glob, so packs/c/tests (only support/h.rb) is not named.
+        ["packs/*/tests/*"] => ["packs/a/tests", "packs/b/tests"],
+        # A brace spells the folder name too.
+        ["packs/*/{test,tests}/**/*_test.rb"] => ["packs/a/tests"],
+        # A glob through a symlink names the folder the symlink points at.
+        ["t/**/*_test.rb"] => ["tests"],
+        ["caf*/tests/*_test.rb"] => ["café/tests"],
+        ["café/tests"] => ["café/tests"],
+        ["./~/tests"] => ["~/tests"],
         ["**/tests/unit/*_test.rb"] => ["tests"],
         ["**/spec/*_spec.rb"] => ["test/fixtures/spec"],
         ["lib/a_test.rb"] => [],

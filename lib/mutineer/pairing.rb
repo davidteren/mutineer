@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "set"
 require_relative "project_path"
 
 module Mutineer
@@ -118,32 +119,78 @@ module Mutineer
     def test_list_folders(tests, root, roots)
       Array(tests).each_with_object(Set.new) do |test, folders|
         abs = File.expand_path(FsPath.read(test), root)
-        # A missing path is reported later as "no such file": do not raise here.
-        rel = (existing_relative(abs, roots) if File.exist?(abs)) || root_relative(abs, roots)
-        # A symlinked path names the folder it points at too, as the test-list
-        # file comparison in the CLI reads real paths.
-        real = (root_relative(File.realpath(abs), roots) if File.exist?(abs))
-        [rel, real].compact.uniq.each do |path|
-          segments = path.split("/")
-          # A file's own name is not a folder.
-          segments.pop unless File.directory?(abs)
-          segments.each_index do |i|
-            next unless TEST_FOLDER_NAMES.include?(segments[i])
+        rel = root_relative(abs, roots)
+        # A value that exists as typed is never a glob, as in {classify_test_value},
+        # so the folders named here are the folders {expand_test} reads.
+        if File.exist?(abs) || rel.nil? || !rel.match?(TEST_GLOB_MARK)
+          add_path_test_folders(abs, roots, folders)
+        else
+          add_glob_test_folders(rel, root, roots, folders)
+        end
+      end
+    end
 
-            folder = segments[0..i].join("/")
-            # A glob before the folder name (`packs/*/tests/...`) names each real folder it matches
-            # that holds a path the whole glob matches, so `**/test/**` names no empty product folder.
-            # A value that exists as typed is never a glob, as in {classify_test_value}, so the
-            # folders named here are the folders {expand_test} reads.
-            next folders << folder if !folder.match?(TEST_GLOB_MARK) || File.exist?(abs)
+    # Adds the `test`, `spec` and `tests` folders that one path goes through,
+    # or is (#599). A missing path names its folders as typed: the CLI reports
+    # it later as "no such file".
+    #
+    # @param abs [String] expanded absolute path.
+    # @param roots [Array<String>] the root as typed and as its real path.
+    # @param folders [Set<String>] project-relative folder paths, added to.
+    # @return [void]
+    def add_path_test_folders(abs, roots, folders)
+      exists = File.exist?(abs)
+      rel = (existing_relative(abs, roots) if exists) || root_relative(abs, roots)
+      # A symlinked path names the folder it points at too, as the test-list
+      # file comparison in the CLI reads real paths.
+      real = (root_relative(File.realpath(abs), roots) if exists)
+      [rel, real].compact.uniq.each do |path|
+        segments = path.split("/")
+        # A file's own name is not a folder.
+        segments.pop unless File.directory?(abs)
+        segments.each_index do |i|
+          folders << segments[0..i].join("/") if TEST_FOLDER_NAMES.include?(segments[i])
+        end
+      end
+    end
 
-            listed = fs_glob(path, base: root)
-            fs_glob(folder, base: root).each do |hit|
-              next unless File.directory?(File.join(root, hit))
+    # Adds the folders one glob names (#599). The folders of its literal head
+    # (`tests/` in `tests/**/*_test.rb`) count as a path does. A later folder
+    # counts when the glob spells its name (`tests` or `{test,tests}`, not `*`)
+    # and a file of the glob sits in it, so `**/test/**` names no empty product
+    # folder and `**/*_test.rb` names none.
+    #
+    # @param pattern [String] the project-relative glob.
+    # @param root [String] expanded project root.
+    # @param roots [Array<String>] the root as typed and as its real path.
+    # @param folders [Set<String>] project-relative folder paths, added to.
+    # @return [void]
+    def add_glob_test_folders(pattern, root, roots, folders)
+      parts = pattern.split("/")
+      head = parts.take_while { |part| !part.match?(TEST_GLOB_MARK) }
+      add_path_test_folders(File.join(root, *head), roots, folders) unless head.empty?
 
-              folders << hit if listed.any? { |file| file == hit || file.start_with?("#{hit}/") }
-            end
-          end
+      flags = File::FNM_PATHNAME | File::FNM_EXTGLOB
+      spelled = parts.each_index.select do |j|
+        !parts[j].match?(/[*?]/) && TEST_FOLDER_NAMES.any? { |name| File.fnmatch?(parts[j], name, flags) }
+      end
+      prefixes = spelled.map { |j| parts[0..j].join("/") }
+      return if prefixes.empty?
+
+      # Files only, as {expand_test} reads them: a matched subfolder adds no test.
+      fs_glob(pattern, base: root).each do |file|
+        next unless File.file?(File.join(root, file))
+
+        dirs = file.split("/")[0...-1]
+        dirs.each_index do |i|
+          next unless TEST_FOLDER_NAMES.include?(dirs[i])
+
+          folder = dirs[0..i].join("/")
+          next unless prefixes.any? { |prefix| File.fnmatch?(prefix, folder, flags) }
+
+          folders << folder
+          real = root_relative(File.realpath(File.join(root, folder)), roots)
+          folders << real if real
         end
       end
     end

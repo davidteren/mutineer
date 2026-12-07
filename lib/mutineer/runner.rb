@@ -745,7 +745,8 @@ module Mutineer
 
       require "minitest"
       original = Minitest.method(:autorun)
-      def Minitest.autorun; end # rubocop:disable Lint/NestedMethodDefinition
+      # define_singleton_method, not `def Minitest.autorun`: YARD would document a `def` here as Mutineer::Runner::Minitest.autorun.
+      Minitest.define_singleton_method(:autorun) { nil }
       original
     end
     private_class_method :prepare_minitest_autorun!
