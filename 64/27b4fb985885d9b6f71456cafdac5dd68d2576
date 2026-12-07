@@ -1,0 +1,25 @@
+.expectation-fit/decisions/cli-contract-and-exit-codes.md
+  s_7e32167d469d48::t_c5c26a5f3f11ec 13
+CHANGELOG.md
+  s_7e32167d469d48::t_c1696cd5945723 15-16
+lib/mutineer/runner.rb
+  s_7e32167d469d48::t_52817127c55f0b 173,175,729-749
+test/cli_test.rb
+  s_7e32167d469d48::t_80fca117af4535 4093-4151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6427b4fb985885d9b6f71456cafdac5dd68d2576",
+  "prompts": {},
+  "sessions": {
+    "s_7e32167d469d48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b76acab0-8d49-4232-8caf-fb59237e1aed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
