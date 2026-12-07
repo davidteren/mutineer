@@ -1173,7 +1173,10 @@ class PairingTest < Minitest::Test
         FileUtils.touch(File.join(dir, rel))
       end
       root = File.realpath(File.join(dir, "proj"))
+      File.symlink("tests", File.join(root, "t"))
       rows = {
+        ["t"] => ["tests"],
+        ["t/unit/a_test.rb"] => ["tests"],
         ["tests/unit/a_test.rb"] => ["tests"],
         ["tests"] => ["tests"],
         ["test/fixtures/spec/x_spec.rb"] => ["test", "test/fixtures/spec"],

@@ -120,12 +120,15 @@ module Mutineer
         abs = File.expand_path(FsPath.read(test), root)
         # A missing path is reported later as "no such file": do not raise here.
         rel = (existing_relative(abs, roots) if File.exist?(abs)) || root_relative(abs, roots)
-        next unless rel
-
-        segments = rel.split("/")
-        # A file's own name is not a folder.
-        segments.pop unless File.directory?(abs)
-        segments.each_index { |i| folders << segments[0..i].join("/") if TEST_FOLDER_NAMES.include?(segments[i]) }
+        # A symlinked path names the folder it points at too, as the test-list
+        # file comparison in the CLI reads real paths.
+        real = (root_relative(File.realpath(abs), roots) if File.exist?(abs))
+        [rel, real].compact.uniq.each do |path|
+          segments = path.split("/")
+          # A file's own name is not a folder.
+          segments.pop unless File.directory?(abs)
+          segments.each_index { |i| folders << segments[0..i].join("/") if TEST_FOLDER_NAMES.include?(segments[i]) }
+        end
       end
     end
 
