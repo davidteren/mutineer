@@ -2051,12 +2051,23 @@ class ProjectTest < Minitest::Test
     "const_set(:Other, make)\nRow = Class.new(Base)\n" => [],
     "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[Row],
     "const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => [],
-    "const_set(name, make)\nE = Class.new(StandardError)\nN = Class.new(Object::StandardError)\n" => [],
+    "Errs.const_set(name, make)\nE = Class.new(StandardError)\nN = Class.new(Object::StandardError)\n" => [],
+    "module Errs\nconst_set(name, make)\nself.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => [],
     "module Errs\n%w[StandardError].each { |n| const_set(n, Class.new) }\nE = Class.new(StandardError)\n" \
     "N = Class.new(::StandardError)\nend\n" => %i[E],
     "const_set(name, make)\nA = Class.new(self::Comparable)\n" => %i[A],
     "const_set(name, make)\nA = Struct.new(*FIELDS)\nB = Class.new(NS::Error)\nZ = Class.new(::Set)\n" => %i[A B Z],
     "method(:const_set).call(:Base, make)\nRow = Class.new(Base)\n" => %i[Row],
+    # A computed `const_set` that may write into `Object` can replace a core
+    # constant, so no core constant is exempt in that file.
+    "const_set(name, make)\nE = Class.new(StandardError)\nN = Class.new(Object::StandardError)\n" => %i[E N],
+    "Object.const_set(name, make)\nE = Class.new(StandardError)\n" => %i[E],
+    "::Object.send(:const_set, name, make)\nE = Class.new(::StandardError)\n" => %i[E],
+    "module Errs\nObject.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "self.class.const_set(name, make)\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\nklass.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "class Object\nconst_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "Object.class_eval { const_set(name, make) }\nE = Class.new(StandardError)\n" => %i[E],
     "const_set(\"\\xff\", make)\nRow = Class.new(Base)\n" => %i[Row]
   }.freeze
 

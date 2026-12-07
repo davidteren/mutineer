@@ -139,7 +139,9 @@ module Mutineer
     # The read counts as one of it only as `::X`, `A::X` with a constant
     # `A` (which is checked on its own), or a bare `X` outside any class or
     # module body: inside one, `X` finds a constant that the body's own
-    # `const_set` wrote first, and `self::X` may name one too (#575).
+    # `const_set` wrote first, and `self::X` may name one too (#575). When
+    # `names` holds {ANY_TOP_LEVEL} (a computed `const_set` that may write
+    # `Object`'s own constants), no read is of a core constant.
     #
     # @param node [Prism::ConstantReadNode, Prism::ConstantPathNode]
     # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
@@ -148,6 +150,7 @@ module Mutineer
     def self.rebuilt_constant?(node, names, nested)
       return true if names.include?(node.name)
       return false unless names.include?(nil)
+      return true if names.include?(ANY_TOP_LEVEL)
 
       core_read = node.is_a?(Prism::ConstantPathNode) ? node.parent.nil? || constant_reference?(node.parent) : !nested
       !(core_read && Object.const_defined?(node.name, false) && Object.const_source_location(node.name, false) == [])
@@ -161,13 +164,47 @@ module Mutineer
     # @param nested [Boolean] whether `node` is inside such a body.
     # @return [Array<Array(Prism::Node, Boolean)>]
     def self.nested_children(node, nested)
-      inner = nested || SCOPE_BODIES.any? { |type| node.is_a?(type) }
+      inner = nested || (SCOPE_BODIES.any? { |type| node.is_a?(type) } && !object_body?(node))
       superclass = node.superclass if node.is_a?(Prism::ClassNode)
       node.compact_child_nodes.map { |child| [child, child.equal?(superclass) ? nested : inner] }
     end
 
     # The nodes whose body opens a new scope for a bare constant read.
     SCOPE_BODIES = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+
+    # The mark {rebuilt_names} adds for a computed `const_set` that may write
+    # a constant of `Object`, such as a core one. It is no valid constant name.
+    ANY_TOP_LEVEL = :"::*"
+
+    # Whether `node` is a `class Object` or `module Object` statement, whose
+    # body reads and writes the top-level constants.
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.object_body?(node)
+      path = node.constant_path if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+      (path.is_a?(Prism::ConstantReadNode) || (path.is_a?(Prism::ConstantPathNode) && path.parent.nil?)) &&
+        path.name == :Object
+    end
+    private_class_method :object_body?
+
+    # Whether a `const_set` call with a computed name may write a constant of
+    # `Object`. A call with no receiver, or with `self`, may when it is outside
+    # any class or module body (a `class Object` body counts as outside). A
+    # call on `Object`, or on a value that is not a constant (`klass.const_set`,
+    # `self.class.const_set`), may anywhere. A call on another constant
+    # (`Errs.const_set`) writes only into that constant.
+    #
+    # @param call [Prism::CallNode] a call whose {sent_name} is `:const_set`.
+    # @param nested [Boolean] whether the call is inside a class or module body.
+    # @return [Boolean]
+    def self.top_level_set?(call, nested)
+      receiver = call.receiver
+      return !nested if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+
+      !constant_reference?(receiver) || receiver.name == :Object
+    end
+    private_class_method :top_level_set?
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
@@ -725,7 +762,8 @@ module Mutineer
     # neither a {data_literal?} nor kept by reload ({kept_constant_write?}). A
     # multiple-assignment target and a literal `const_set` name always count.
     # A `const_set` with a computed name may write any constant, so it adds
-    # `nil`, which stands for every constant name.
+    # `nil`, which stands for every constant name, and {ANY_TOP_LEVEL} when
+    # it may write a core one ({top_level_set?}).
     # {JobPlan.reads_rebuilt?} leaves a superclass that reads one of them as
     # written, and
     # {unkept_constant_names} does not keep a builder constant whose argument
@@ -734,20 +772,22 @@ module Mutineer
     # @param program [Prism::ProgramNode] the parsed file.
     # @param unkept [Set<Symbol>] {unkept_constant_names} of the file.
     # @return [Array(Set<Symbol>, Set<Symbol, nil>)] the def names and the
-    #   constant names; `nil` among them stands for any constant
-    #   ({rebuilt_constant?}).
+    #   constant names; `nil` among them stands for any constant, and
+    #   {ANY_TOP_LEVEL} for any constant of `Object` ({rebuilt_constant?}).
     def self.rebuilt_names(program, unkept = unkept_constant_names(program))
       defs = Set.new
       constants = Set.new
-      nodes = [program]
-      while (node = nodes.pop)
-        nodes.concat(node.compact_child_nodes)
+      nodes = [[program, false]]
+      while ((node, nested) = nodes.pop)
+        nodes.concat(nested_children(node, nested))
         if node.is_a?(Prism::DefNode)
           defs << node.name
         elsif node.is_a?(Prism::ConstantTargetNode) || node.is_a?(Prism::ConstantPathTargetNode)
           constants << node.name
         elsif node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
-          constants << set_constant_name(node)
+          name = set_constant_name(node)
+          constants << name
+          constants << ANY_TOP_LEVEL if name.nil? && top_level_set?(node, nested)
         elsif CONSTANT_WRITES.any? { |type| node.is_a?(type) } && !data_literal?(node.value) &&
               !kept_constant_write?(node, unkept)
           constants << defined_constant_name(node)
