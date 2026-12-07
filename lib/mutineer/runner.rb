@@ -751,8 +751,10 @@ module Mutineer
     private_class_method :prepare_minitest_autorun!
 
     # Puts back the `Minitest.autorun` that {prepare_minitest_autorun!}
-    # replaced, so a library caller that requires `minitest/autorun` after
-    # the run still gets its test run at exit.
+    # replaced, so a later call to `Minitest.autorun` in the caller's
+    # process installs its test run at exit again. A later
+    # `require "minitest/autorun"` does nothing when a project file already
+    # required it during the run.
     #
     # @api private
     # @param original [Method, nil] the value {prepare_minitest_autorun!} returned.
