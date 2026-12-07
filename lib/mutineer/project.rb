@@ -190,10 +190,11 @@ module Mutineer
 
     # Whether a `const_set` call with a computed name may write a constant of
     # `Object`. A call with no receiver, or with `self`, may when it is outside
-    # any class or module body (a `class Object` body counts as outside). A
-    # call on `Object`, or on a value that is not a constant (`klass.const_set`,
-    # `self.class.const_set`), may anywhere. A call on another constant
-    # (`Errs.const_set`) writes only into that constant.
+    # any class or module body (a `class Object` body and the block of an
+    # {object_eval?} call count as outside). A call on `Object`, or on a value
+    # that is not a constant (`klass.const_set`, `self.class.const_set`), may
+    # anywhere. A call on another constant (`Errs.const_set`) writes only into
+    # that constant.
     #
     # @param call [Prism::CallNode] a call whose {sent_name} is `:const_set`.
     # @param nested [Boolean] whether the call is inside a class or module body.
@@ -205,6 +206,24 @@ module Mutineer
       !constant_reference?(receiver) || receiver.name == :Object
     end
     private_class_method :top_level_set?
+
+    # The calls whose block runs with the receiver as `self`.
+    SELF_EVALS = %i[class_eval module_eval class_exec module_exec instance_eval instance_exec].freeze
+
+    # Whether `node` is a {SELF_EVALS} call whose receiver may be `Object`:
+    # `Object` itself or a value that is not a constant. A `const_set` with
+    # no receiver in its block may write a constant of `Object`, also inside
+    # a class or module body.
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.object_eval?(node)
+      return false unless node.is_a?(Prism::CallNode) && SELF_EVALS.include?(sent_name(node))
+
+      receiver = node.receiver
+      !receiver.nil? && !receiver.is_a?(Prism::SelfNode) && (!constant_reference?(receiver) || receiver.name == :Object)
+    end
+    private_class_method :object_eval?
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
@@ -779,7 +798,9 @@ module Mutineer
       constants = Set.new
       nodes = [[program, false]]
       while ((node, nested) = nodes.pop)
-        nodes.concat(nested_children(node, nested))
+        children = nested_children(node, nested)
+        children = children.map { |child, _| [child, false] } if object_eval?(node)
+        nodes.concat(children)
         if node.is_a?(Prism::DefNode)
           defs << node.name
         elsif node.is_a?(Prism::ConstantTargetNode) || node.is_a?(Prism::ConstantPathTargetNode)

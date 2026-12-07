@@ -2068,6 +2068,7 @@ class ProjectTest < Minitest::Test
     "module Errs\nklass.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
     "class Object\nconst_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
     "Object.class_eval { const_set(name, make) }\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\nObject.module_eval { const_set(name, make) }\nend\nE = Class.new(StandardError)\n" => %i[E],
     "const_set(\"\\xff\", make)\nRow = Class.new(Base)\n" => %i[Row]
   }.freeze
 
