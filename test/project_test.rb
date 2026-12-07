@@ -2049,7 +2049,10 @@ class ProjectTest < Minitest::Test
     "const_set(:Base, Class.new(StandardError))\nRow = Class.new(Base)\n" => %i[Row],
     "send(:const_set, \"Base\", make)\nRow = Class.new(Base)\n" => %i[Row],
     "const_set(:Other, make)\nRow = Class.new(Base)\n" => [],
-    "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[A Row],
+    "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[Row],
+    "const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => [],
+    "const_set(name, make)\nE = Class.new(StandardError)\nN = Struct.new(*Struct.members)\n" => [],
+    "const_set(name, make)\nA = Struct.new(*FIELDS)\nB = Class.new(NS::Error)\nZ = Class.new(::Set)\n" => %i[A B Z],
     "method(:const_set).call(:Base, make)\nRow = Class.new(Base)\n" => %i[Row],
     "const_set(\"\\xff\", make)\nRow = Class.new(Base)\n" => %i[Row]
   }.freeze
@@ -2058,7 +2061,7 @@ class ProjectTest < Minitest::Test
     STALE_BUILDER_ARGUMENTS.each do |text, stale|
       program = Mutineer::Parser.parse_string(text).value
       names = Mutineer::Project.unkept_constant_names(program)
-      assert_equal stale, names.to_a & %i[Row A B E N Z], text
+      assert_equal stale.sort, (names.to_a & %i[Row A B E N Z]).sort, text
     end
     # A constant that `const_set` writes is not kept itself either.
     program = Mutineer::Parser.parse_string("Base = Struct.new(:a)\nconst_set(:Base, make)\n").value

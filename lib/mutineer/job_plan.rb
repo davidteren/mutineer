@@ -538,7 +538,7 @@ module Mutineer
     # wrapped whole.
     #
     # @param node [Prism::Node, nil] a class statement's superclass.
-    # @param rebuilt [Array(Set<Symbol>, Set<Symbol>)] {Project.rebuilt_names} of the file.
+    # @param rebuilt [Array(Set<Symbol>, Set<Symbol, nil>)] {Project.rebuilt_names} of the file.
     # @return [Prism::Node, nil]
     def self.kept_target(node, rebuilt)
       return nil if node.nil?
@@ -563,9 +563,10 @@ module Mutineer
     #   closed), or any use of an instance, class or global
     #   variable, a write too, because `$base ||= Object` reads it with no
     #   read node;
-    # - a read of a constant in the second Set of `rebuilt`, or of any
-    #   constant other than a builder's receiver when that Set holds `nil`
-    #   (a computed `const_set`);
+    # - a read of a constant in the second Set of `rebuilt`, or, when that
+    #   Set holds `nil` (a computed `const_set`), of any constant other than
+    #   a builder's receiver or a core constant such as `StandardError`
+    #   ({Project.rebuilt_constant?});
     # - a call of a method named in the first Set of `rebuilt`, with any
     #   receiver, which fails closed, also through a literal `send(:name)` or
     #   `method(:name)`, and a `send` or `method` with a computed name when the
@@ -574,7 +575,7 @@ module Mutineer
     #   beside a `def self.new` is still wrapped.
     #
     # @param node [Prism::Node]
-    # @param rebuilt [Array(Set<Symbol>, Set<Symbol>)] {Project.rebuilt_names} of the file.
+    # @param rebuilt [Array(Set<Symbol>, Set<Symbol, nil>)] {Project.rebuilt_names} of the file.
     # @param level [Integer] the blocks and lambdas between `node` and the superclass.
     # @return [Boolean]
     def self.reads_rebuilt?(node, rebuilt, level = 0)
@@ -584,7 +585,7 @@ module Mutineer
 
       defs, constants = rebuilt
       return true if (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) &&
-                     (constants.include?(nil) || constants.include?(node.name))
+                     Project.rebuilt_constant?(node.name, constants)
       if node.is_a?(Prism::CallNode) && !Project.builder_call?(node)
         # `send(:build)` and `method(:build)` run `build`; a computed `send` or
         # `method` may run any method of the file.

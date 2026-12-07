@@ -906,7 +906,8 @@ class CallSuperclassReloadTest < Minitest::Test
     "builder_argument_a" => ["kept_constant(::Module.nesting.first, :AError)", "survived"],
     "builder_argument_b" => ["reopened_constant(::Module.nesting.first, :BConfig,", "killed"],
     "builder_argument_c" => ["reopened_constant(::Module.nesting.first, :CRow,", "killed"],
-    "builder_argument_d" => ["reopened_constant(::Module.nesting.first, :DHelpers,", "killed"]
+    "builder_argument_d" => ["reopened_constant(::Module.nesting.first, :DHelpers,", "killed"],
+    "builder_argument_e" => ["reopened_constant(::Module.nesting.first, :ERow,", "killed"]
   }.freeze
 
   def test_reload_keeps_a_builder_whose_arguments_are_constants
@@ -926,6 +927,9 @@ class CallSuperclassReloadTest < Minitest::Test
   STALE_SUPERCLASSES = {
     "const_set(:Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
     "const_set(name, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    "const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :wrapped,
+    "const_set(name, make)\nclass Q < Struct.new(:a)\nend\n" => :wrapped,
+    "const_set(name, make)\nclass Q < Class.new(NS::Error)\nend\n" => :as_written,
     "class Q < Struct.new(:a)\nend\ndef self.reg(n) = const_set(n, Class.new)\n" => :wrapped,
     "base = Struct.new(:v)\nclass Q < Class.new(base)\nend\n" => :as_written,
     "base = Struct.new(:v)\nclass Q < base.itself\nend\n" => :as_written,

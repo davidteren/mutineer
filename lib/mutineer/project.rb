@@ -60,7 +60,9 @@ module Mutineer
     # `B = Class.new(A)`) is found too. A constant that `const_set` writes
     # gets a new value on each load, so it is not kept ({rebuilt_names}); a
     # `const_set` with a computed name may write any constant, so then no
-    # builder constant is kept. Discovery
+    # builder constant that reads a constant is kept, other than a core
+    # constant ({rebuilt_constant?}). A builder with literal arguments only
+    # (`Row = Struct.new(:a)`) reads no constant and is still kept. Discovery
     # ({SubjectVisitor}), {rebuilt_names} and the reload text
     # ({JobPlan.keep_live_superclasses}) all read this Set from the original
     # text, so a mutant cannot change which constants are kept.
@@ -77,13 +79,10 @@ module Mutineer
         builder_writes << node if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value)
         set_names << set_constant_name(node) if node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
       end
-      computed = set_names.delete?(nil)
-      unkept |= set_names
+      unkept |= set_names.delete(nil)
       loop do
         rebuilt = rebuilt_names(program, unkept).last
-        stale = builder_writes.select do |write|
-          kept_constant_write?(write, unkept) && (computed || builder_reads?(write.value, rebuilt))
-        end
+        stale = builder_writes.select { |write| kept_constant_write?(write, unkept) && builder_reads?(write.value, rebuilt) }
         break if stale.empty?
 
         unkept |= stale.map { |write| defined_constant_name(write) }
@@ -114,15 +113,31 @@ module Mutineer
     # too, #575).
     #
     # @param call [Prism::CallNode] a {builder_call?}.
-    # @param names [Set<Symbol>] the constant names of {rebuilt_names}.
+    # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
     # @return [Boolean]
     def self.builder_reads?(call, names)
       (call.arguments&.arguments || []).any? do |argument|
         argument = argument.expression if argument.is_a?(Prism::SplatNode) && argument.expression
-        path_names(argument).any? { |name| names.include?(name) }
+        path_names(argument).any? { |name| rebuilt_constant?(name, names) }
       end
     end
     private_class_method :builder_reads?
+
+    # Whether a load of the file can build the constant `name` again: it is
+    # in `names`, or `names` holds `nil` (a computed `const_set`, which may
+    # write any constant) and `name` is not a core constant. A core constant
+    # (`StandardError`, `Struct`) is one that C code defines, so its
+    # `const_source_location` is empty; a `const_set` in Ruby code does not
+    # write it (#575).
+    #
+    # @param name [Symbol] a constant name.
+    # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
+    # @return [Boolean]
+    def self.rebuilt_constant?(name, names)
+      return true if names.include?(name)
+
+      names.include?(nil) && !(Object.const_defined?(name, false) && Object.const_source_location(name, false) == [])
+    end
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
@@ -688,7 +703,9 @@ module Mutineer
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @param unkept [Set<Symbol>] {unkept_constant_names} of the file.
-    # @return [Array(Set<Symbol>, Set<Symbol>)] the def names and the constant names.
+    # @return [Array(Set<Symbol>, Set<Symbol, nil>)] the def names and the
+    #   constant names; `nil` among them stands for any constant
+    #   ({rebuilt_constant?}).
     def self.rebuilt_names(program, unkept = unkept_constant_names(program))
       defs = Set.new
       constants = Set.new
