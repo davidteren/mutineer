@@ -170,7 +170,9 @@ module Mutineer
 
       # Before boot and `--require`, so a `config.seed=` in those files is
       # recorded and every forked child keeps it (#282).
+      # The Minitest autorun guard is here for the same reason (#599).
       prepare_rspec_seed!(config)
+      prepare_minitest_autorun!(config)
 
       # #495: phase seconds for the report; nil for a phase the run skips.
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
@@ -723,6 +725,27 @@ module Mutineer
       nil
     end
     private_class_method :prepare_rspec_seed!
+
+    # Turns Minitest's autorun off in this process for a Minitest run, so a
+    # boot file, a source or a `require:` file that requires
+    # `minitest/autorun` adds no test run at exit, which would print a
+    # Minitest summary after the report (#599). Each test run starts through
+    # {MinitestIntegration.run}, never through autorun. It acts only when
+    # Minitest is already active (as under `bundle exec`): a load here would
+    # otherwise pick the newest installed Minitest, and a project file that
+    # runs `bundler/setup` later would then fail on the locked version.
+    #
+    # @api private
+    # @param config [Mutineer::Config]
+    # @return [void]
+    def self.prepare_minitest_autorun!(config)
+      return unless config.framework == "minitest" && Gem.loaded_specs.key?("minitest")
+
+      require "minitest"
+      def Minitest.autorun; end # rubocop:disable Lint/NestedMethodDefinition
+      nil
+    end
+    private_class_method :prepare_minitest_autorun!
 
     # Extra line when a source raises NameError and the run has no boot file.
     # `require:` files load after the sources, so they cannot define names the

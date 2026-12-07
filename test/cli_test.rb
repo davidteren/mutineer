@@ -4090,4 +4090,63 @@ class CliTest < Minitest::Test
       assert_includes err, "no such file"
     end
   end
+
+  # --- #599 a loaded project file that requires minitest/autorun ------------
+
+  # A gem whose test/test_helper.rb requires minitest/autorun and holds code.
+  def with_autorun_helper_project(&)
+    with_calc_gem("lib", "test/calc_test.rb") do |proj|
+      File.write(File.join(proj, "test/test_helper.rb"),
+                 "require \"minitest/autorun\"\nmodule Support\n  def self.two = 1 + 1\nend\n")
+      yield proj
+    end
+  end
+
+  def assert_one_json_document(out, err, status)
+    assert_equal 0, status.exitstatus, err
+    JSON.parse(out)
+    refute_includes out, "Run options"
+  end
+
+  def test_a_typed_helper_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      assert_one_json_document(*mutineer("run", "lib/calc.rb", "test/test_helper.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  def test_a_require_file_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "require:\n  - test/test_helper.rb\n")
+      assert_one_json_document(*mutineer("run", "lib/calc.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  def test_a_boot_file_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      assert_one_json_document(*mutineer("run", "lib", "--boot", "test/test_helper.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  # With no Bundler the guard must not load Minitest: a later bundler/setup
+  # could then reject the version it picked. The tool process prints nil; a
+  # child that loads the file later prints "constant", so that is not refuted.
+  def test_the_autorun_guard_loads_no_minitest_in_a_run_without_bundler
+    skip "needs Bundler" unless defined?(::Bundler)
+    with_autorun_helper_project do |proj|
+      File.write(File.join(proj, "probe.rb"), "warn \"minitest-loaded=\#{defined?(::Minitest).inspect}\"\n")
+      File.write(File.join(proj, ".mutineer.yml"), "require:\n  - probe.rb\n")
+      _, err, status = Bundler.with_unbundled_env do
+        mutineer("run", "lib/calc.rb", "--test", "test/calc_test.rb", "--format", "json", "--operators", "arithmetic",
+                 chdir: proj)
+      end
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "minitest-loaded=nil"
+    end
+  end
 end
