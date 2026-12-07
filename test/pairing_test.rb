@@ -1168,7 +1168,7 @@ class PairingTest < Minitest::Test
   def test_test_list_folders_names_only_test_spec_and_tests_folders
     Dir.mktmpdir("mutineer-pair") do |dir|
       %w[proj/tests/unit/a_test.rb proj/test/fixtures/spec/x_spec.rb proj/lib/a_test.rb proj/lib/foo/test/test_app.rb
-         other/test/a_test.rb].each do |rel|
+         proj/packs/a/tests/x_test.rb other/test/a_test.rb].each do |rel|
         FileUtils.mkdir_p(File.dirname(File.join(dir, rel)))
         FileUtils.touch(File.join(dir, rel))
       end
@@ -1181,6 +1181,8 @@ class PairingTest < Minitest::Test
         ["tests"] => ["tests"],
         ["test/fixtures/spec/x_spec.rb"] => ["test", "test/fixtures/spec"],
         ["tests/**/*_test.rb"] => ["tests"],
+        ["packs/*/tests/**/*_test.rb"] => ["packs/a/tests"],
+        ["**/*_test.rb"] => [],
         ["lib/a_test.rb"] => [],
         ["lib"] => [],
         ["../other/test/a_test.rb"] => [],

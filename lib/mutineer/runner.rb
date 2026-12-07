@@ -172,7 +172,7 @@ module Mutineer
       # recorded and every forked child keeps it (#282).
       # The Minitest autorun guard is here for the same reason (#599).
       prepare_rspec_seed!(config)
-      prepare_minitest_autorun!(config)
+      autorun_original = prepare_minitest_autorun!(config)
 
       # #495: phase seconds for the report; nil for a phase the run skips.
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
@@ -338,6 +338,7 @@ module Mutineer
       # The CLI set its own list before this method and restores it. Clear
       # only the list this call loaded.
       Redaction.extra_urls = [] if urls_owned
+      restore_minitest_autorun!(autorun_original)
     end
 
     # A `--matrix` error that carries no {Kills} row (the worker crashed, or its
@@ -734,18 +735,33 @@ module Mutineer
     # Minitest is already active (as under `bundle exec`): a load here would
     # otherwise pick the newest installed Minitest, and a project file that
     # runs `bundler/setup` later would then fail on the locked version.
+    # {restore_minitest_autorun!} puts the method back when the run ends.
     #
     # @api private
     # @param config [Mutineer::Config]
-    # @return [void]
+    # @return [Method, nil] the original `Minitest.autorun`, or nil when the guard did not act.
     def self.prepare_minitest_autorun!(config)
       return unless config.framework == "minitest" && Gem.loaded_specs.key?("minitest")
 
       require "minitest"
+      original = Minitest.method(:autorun)
       def Minitest.autorun; end # rubocop:disable Lint/NestedMethodDefinition
-      nil
+      original
     end
     private_class_method :prepare_minitest_autorun!
+
+    # Puts back the `Minitest.autorun` that {prepare_minitest_autorun!}
+    # replaced, so a library caller that requires `minitest/autorun` after
+    # the run still gets its test run at exit.
+    #
+    # @api private
+    # @param original [Method, nil] the value {prepare_minitest_autorun!} returned.
+    # @return [void]
+    def self.restore_minitest_autorun!(original)
+      Minitest.define_singleton_method(:autorun, original) if original
+      nil
+    end
+    private_class_method :restore_minitest_autorun!
 
     # Extra line when a source raises NameError and the run has no boot file.
     # `require:` files load after the sources, so they cannot define names the

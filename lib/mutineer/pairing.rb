@@ -127,7 +127,15 @@ module Mutineer
           segments = path.split("/")
           # A file's own name is not a folder.
           segments.pop unless File.directory?(abs)
-          segments.each_index { |i| folders << segments[0..i].join("/") if TEST_FOLDER_NAMES.include?(segments[i]) }
+          segments.each_index do |i|
+            next unless TEST_FOLDER_NAMES.include?(segments[i])
+
+            folder = segments[0..i].join("/")
+            # A glob before the folder name (`packs/*/tests/...`) names each real folder it matches.
+            next folders << folder unless folder.match?(TEST_GLOB_MARK)
+
+            Dir.glob(folder, base: root).each { |hit| folders << hit if File.directory?(File.join(root, hit)) }
+          end
         end
       end
     end
