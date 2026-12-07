@@ -3986,4 +3986,167 @@ class CliTest < Minitest::Test
       refute_includes err, "left out"
     end
   end
+
+  # --- #599 a --test path names its test folders -----------------------------
+
+  # The project of #599: a tests/ folder with a helper that holds code.
+  def with_tests_folder_project(&)
+    with_calc_gem("lib", "tests/calc_test.rb") do |proj|
+      File.write(File.join(proj, "tests/test_helper.rb"), "module Support\n  def self.two = 1 + 1\nend\n")
+      yield proj
+    end
+  end
+
+  # A --test-command runner that takes files and folders, kept outside the
+  # project so a folder source does not read it.
+  def with_folder_runner
+    Dir.mktmpdir("mutineer-runner") do |dir|
+      runner = File.join(dir, "runner.rb")
+      File.write(runner, <<~RUBY)
+        files = ARGV.flat_map { |p| File.directory?(p) ? Dir[File.join(p, "**/*_test.rb")] : [p] }
+        files.each { |f| require File.expand_path(f) }
+      RUBY
+      yield %(#{RbConfig.ruby} #{runner} %{files})
+    end
+  end
+
+  def assert_tests_folder_left_out(files, err)
+    assert_equal ["lib/calc.rb"], files
+    assert_includes err, "[mutineer] folder sources: left out 2 files, such as tests/calc_test.rb"
+    assert_includes err, "tests folder that a --test path goes through"
+    assert_includes err, "type a test folder to keep its files"
+  end
+
+  def test_a_tests_folder_of_the_test_list_is_not_a_source
+    with_tests_folder_project do |proj|
+      files, err = json_sources("run", ".", "--test", "tests", chdir: proj)
+      assert_tests_folder_left_out(files, err)
+      files, err = json_sources("run", ".", "--test", "tests/calc_test.rb", chdir: proj)
+      assert_tests_folder_left_out(files, err)
+    end
+  end
+
+  def test_a_tests_folder_of_the_test_list_is_not_a_source_under_test_command
+    with_tests_folder_project do |proj|
+      with_folder_runner do |command|
+        files, err = json_sources("run", ".", "--test", "tests", "--test-command", command, chdir: proj)
+        assert_tests_folder_left_out(files, err)
+        files, err = json_sources("run", ".", "--test", "tests/calc_test.rb", "--test-command", command, chdir: proj)
+        assert_tests_folder_left_out(files, err)
+      end
+    end
+  end
+
+  # The sibling of test_a_test_beside_its_source_leaves_through_the_test_list.
+  def test_a_test_beside_its_source_leaves_through_a_test_folder_list_under_test_command
+    with_calc_gem("lib", "lib/calc_test.rb") do |proj|
+      with_folder_runner do |command|
+        files, err = json_sources("run", "lib", "--test", "lib", "--test-command", command, chdir: proj)
+        assert_equal ["lib/calc.rb"], files
+        assert_includes err, "left out 1 file, such as lib/calc_test.rb"
+      end
+    end
+  end
+
+  # --test lib names no folder: a test folder inside lib is not a test folder.
+  def test_a_source_in_a_test_folder_inside_lib_stays_when_the_list_names_lib
+    with_calc_gem("lib", "lib/calc_test.rb") do |proj|
+      FileUtils.mkdir_p(File.join(proj, "lib/foo/test"))
+      File.write(File.join(proj, "lib/foo/test/runner.rb"), "class Runner\n  def sum(a, b) = a + b\nend\n")
+      File.write(File.join(proj, "lib/foo/test/test_app.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "runner"
+        class AppTest < Minitest::Test
+          def test_sum = assert_equal(5, Runner.new.sum(2, 3))
+        end
+      RUBY
+      # The verdicts can differ between the modes: this test is about the source list.
+      sources = lambda do |*extra|
+        out, err, status = mutineer("run", "lib", "--test", "lib", *extra, "--format", "json",
+                                    "--operators", "arithmetic", chdir: proj)
+        assert_equal 0, status.exitstatus, err
+        JSON.parse(out)["per_source"].map { |row| row["file"] }
+      end
+      in_process = sources.call
+      with_folder_runner { |command| assert_equal in_process, sources.call("--test-command", command) }
+      assert_includes in_process, "lib/foo/test/runner.rb"
+    end
+  end
+
+  def test_a_typed_tests_folder_keeps_its_helper
+    with_tests_folder_project do |proj|
+      out, err, status = mutineer("run", "lib", "tests", "--test", "tests/calc_test.rb", "--format", "json",
+                                  "--operators", "arithmetic", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal %w[lib/calc.rb tests/test_helper.rb], JSON.parse(out)["per_source"].map { |row| row["file"] }.sort
+      assert_includes err, "left out 1 file, such as tests/calc_test.rb"
+    end
+  end
+
+  def test_a_missing_test_path_outside_the_root_is_still_a_usage_error
+    with_tests_folder_project do |proj|
+      _, err, status = mutineer("run", "lib", "--test", "../nope/test/a_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "no such file"
+    end
+  end
+
+  # --- #599 a loaded project file that requires minitest/autorun ------------
+
+  # A gem whose test/test_helper.rb requires minitest/autorun and holds code.
+  def with_autorun_helper_project(&)
+    with_calc_gem("lib", "test/calc_test.rb") do |proj|
+      File.write(File.join(proj, "test/test_helper.rb"),
+                 "require \"minitest/autorun\"\nmodule Support\n  def self.two = 1 + 1\nend\n")
+      yield proj
+    end
+  end
+
+  def assert_one_json_document(out, err, status)
+    assert_equal 0, status.exitstatus, err
+    JSON.parse(out)
+    refute_includes out, "Run options"
+  end
+
+  def test_a_typed_helper_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      assert_one_json_document(*mutineer("run", "lib/calc.rb", "test/test_helper.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  def test_a_require_file_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "require:\n  - test/test_helper.rb\n")
+      assert_one_json_document(*mutineer("run", "lib/calc.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  def test_a_boot_file_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      assert_one_json_document(*mutineer("run", "lib", "--boot", "test/test_helper.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  # With no Bundler the guard must not load Minitest: a later bundler/setup
+  # could then reject the version it picked. The tool process prints nil; a
+  # child that loads the file later prints "constant", so that is not refuted.
+  def test_the_autorun_guard_loads_no_minitest_in_a_run_without_bundler
+    skip "needs Bundler" unless defined?(::Bundler)
+    with_autorun_helper_project do |proj|
+      File.write(File.join(proj, "probe.rb"), "warn \"minitest-loaded=\#{defined?(::Minitest).inspect}\"\n")
+      File.write(File.join(proj, ".mutineer.yml"), "require:\n  - probe.rb\n")
+      _, err, status = Bundler.with_unbundled_env do
+        mutineer("run", "lib/calc.rb", "--test", "test/calc_test.rb", "--format", "json", "--operators", "arithmetic",
+                 chdir: proj)
+      end
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "minitest-loaded=nil"
+    end
+  end
 end
