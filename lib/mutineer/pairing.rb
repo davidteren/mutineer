@@ -131,11 +131,17 @@ module Mutineer
             next unless TEST_FOLDER_NAMES.include?(segments[i])
 
             folder = segments[0..i].join("/")
-            # A glob before the folder name (`packs/*/tests/...`) names each real folder it matches.
+            # A glob before the folder name (`packs/*/tests/...`) names each real folder it matches
+            # that holds a path the whole glob matches, so `**/test/**` names no empty product folder.
             # A folder that exists as typed is never a glob, as in {classify_test_value}.
             next folders << folder if !folder.match?(TEST_GLOB_MARK) || File.directory?(File.join(root, folder))
 
-            fs_glob(folder, base: root).each { |hit| folders << hit if File.directory?(File.join(root, hit)) }
+            listed = fs_glob(path, base: root)
+            fs_glob(folder, base: root).each do |hit|
+              next unless File.directory?(File.join(root, hit))
+
+              folders << hit if listed.any? { |file| file == hit || file.start_with?("#{hit}/") }
+            end
           end
         end
       end
