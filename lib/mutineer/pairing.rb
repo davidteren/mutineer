@@ -53,13 +53,16 @@ module Mutineer
     # @param project_root [String] repository root for relative expansion.
     # @param left_out [Array<String>, nil] when given, receives each file a
     #   directory left out, once, and no file that another argument kept.
+    # @param tests [Array<String>] the explicit test list as the user gave it, where a folder is still a folder. With
+    #   left_out, a test, spec or tests folder that one of its paths goes through is a test folder (#599).
     # @return [Array<String>] flattened, deduped source file list.
-    def expand_sources(args, project_root:, left_out: nil)
+    def expand_sources(args, project_root:, left_out: nil, tests: [])
       root = FsPath.read(File.expand_path(project_root))
       # The root as typed and as its real path (macOS `/var` vs `/private/var`),
       # resolved once for every file below.
       roots = [root, ProjectPath.root_real(root)].uniq
       dropped = []
+      folders = test_list_folders(tests, root, roots)
       sources = Array(args).flat_map do |arg|
         arg = FsPath.read(arg)
         abs = File.expand_path(arg, root)
@@ -82,8 +85,10 @@ module Mutineer
           real = File.realpath(abs)
           below = rel || existing_relative(abs, roots) || root_relative(real, roots)
           below ||= "" if roots.include?(abs) || roots.include?(real)
-          tests, found = found.partition { |path| below && test_folder_path?(path, root, below: below) }
-          dropped.concat(tests)
+          in_test_folder, found = found.partition do |path|
+            below && test_folder_path?(path, root, below: below, test_folders: folders)
+          end
+          dropped.concat(in_test_folder)
           found
         else
           # `..` resolves as text, as FileSwap and the daemon already read it.
@@ -93,6 +98,35 @@ module Mutineer
       # A second argument can keep a file that the first one left out.
       left_out&.concat(dropped.map { |path| FsPath.read(path) }.uniq - sources)
       sources
+    end
+
+    # Folder names that mark a test folder when a `--test` path goes through
+    # one. `tests` is here and not in the #554 rule, because here the user's
+    # own list is the evidence, not the folder name alone (#599).
+    TEST_FOLDER_NAMES = %w[test spec tests].freeze
+
+    # The folders named `test`, `spec` or `tests` that a path of the test
+    # list goes through, or that are such a path (#599). The list is the
+    # user's own word that such a folder holds tests, so {test_folder_path?}
+    # takes it wherever the folder is. A list path outside the project root
+    # names no folder.
+    #
+    # @param tests [Array<String>] the test list as the user gave it: files, folders or globs.
+    # @param root [String] expanded project root.
+    # @param roots [Array<String>] the root as typed and as its real path.
+    # @return [Set<String>] project-relative folder paths.
+    def test_list_folders(tests, root, roots)
+      Array(tests).each_with_object(Set.new) do |test, folders|
+        abs = File.expand_path(FsPath.read(test), root)
+        # A missing path is reported later as "no such file": do not raise here.
+        rel = (existing_relative(abs, roots) if File.exist?(abs)) || root_relative(abs, roots)
+        next unless rel
+
+        segments = rel.split("/")
+        # A file's own name is not a folder.
+        segments.pop unless File.directory?(abs)
+        segments.each_index { |i| folders << segments[0..i].join("/") if TEST_FOLDER_NAMES.include?(segments[i]) }
+      end
     end
 
     # Characters that make a --test value a glob when no path has that name.
@@ -462,11 +496,14 @@ module Mutineer
     # @param rel [String] project-relative path of a file.
     # @param root [String] expanded project root.
     # @param below [String] project-relative folder the search starts under.
+    # @param test_folders [Enumerable<String>] project-relative folders that the test list marks as test folders (#599).
     # @return [Boolean]
-    def test_folder_path?(rel, root, below: "")
+    def test_folder_path?(rel, root, below: "", test_folders: [])
       segments = rel.split("/")
       first = below.split("/").reject { |s| s.empty? || s == "." }.size
       (first...(segments.size - 1)).any? do |i|
+        next true if test_folders.include?(segments[0..i].join("/"))
+
         %w[test spec].include?(segments[i]) && !segments[0...i].intersect?(%w[app lib]) &&
           %w[app lib].any? { |dir| File.directory?(File.join(root, *segments[0...i], dir)) }
       end

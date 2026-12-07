@@ -1141,4 +1141,73 @@ class PairingTest < Minitest::Test
       refute flagged?(File.join(dir, "other/test/test_a.rb"), [], root: root)
     end
   end
+
+  # --- #599 a --test path names its test folders -----------------------------
+
+  # A folder that the test list marks counts wherever it is, matched by its
+  # full path, and a typed folder still keeps its files.
+  def test_test_folder_path_takes_a_test_list_folder
+    rows = {
+      ["tests/helper.rb", "", ["tests"]] => true,
+      ["tests/helper.rb", "", []] => false,
+      ["tests/helper.rb", "tests", ["tests"]] => false,
+      ["lib/foo/test/test_app.rb", "lib", ["lib/foo/test"]] => true,
+      ["lib/foo/test/test_app.rb", "lib", []] => false,
+      ["lib/rails/commands/test/test_command.rb", "", ["test"]] => false,
+      ["lib/x.rb", "", ["tests"]] => false
+    }
+    with_tree("tests/helper.rb", "lib/foo/test/test_app.rb", "lib/rails/commands/test/test_command.rb",
+              "lib/x.rb") do |root|
+      rows.each do |(rel, below, folders), want|
+        got = Mutineer::Pairing.test_folder_path?(rel, root, below: below, test_folders: folders)
+        assert_equal want, got, "#{rel} below #{below.inspect} with #{folders.inspect}"
+      end
+    end
+  end
+
+  def test_test_list_folders_names_only_test_spec_and_tests_folders
+    Dir.mktmpdir("mutineer-pair") do |dir|
+      %w[proj/tests/unit/a_test.rb proj/test/fixtures/spec/x_spec.rb proj/lib/a_test.rb proj/lib/foo/test/test_app.rb
+         other/test/a_test.rb].each do |rel|
+        FileUtils.mkdir_p(File.dirname(File.join(dir, rel)))
+        FileUtils.touch(File.join(dir, rel))
+      end
+      root = File.realpath(File.join(dir, "proj"))
+      rows = {
+        ["tests/unit/a_test.rb"] => ["tests"],
+        ["tests"] => ["tests"],
+        ["test/fixtures/spec/x_spec.rb"] => ["test", "test/fixtures/spec"],
+        ["tests/**/*_test.rb"] => ["tests"],
+        ["lib/a_test.rb"] => [],
+        ["lib"] => [],
+        ["../other/test/a_test.rb"] => [],
+        ["../nope/test/a_test.rb"] => []
+      }
+      rows.each do |list, want|
+        assert_equal want.to_set, Mutineer::Pairing.test_list_folders(list, root, [root]), list.inspect
+      end
+    end
+  end
+
+  def test_expand_sources_leaves_out_a_test_list_folder_only_with_left_out
+    with_tree("lib/calc.rb", "tests/calc_test.rb", "tests/test_helper.rb") do |root|
+      all = %w[lib/calc.rb tests/calc_test.rb tests/test_helper.rb]
+      out = []
+      assert_equal ["lib/calc.rb"],
+                   Mutineer::Pairing.expand_sources(["."], project_root: root, left_out: out, tests: ["tests"])
+      assert_equal %w[tests/calc_test.rb tests/test_helper.rb], out.sort
+
+      out = []
+      assert_equal all, Mutineer::Pairing.expand_sources(["."], project_root: root, left_out: out, tests: [])
+      assert_empty out
+
+      assert_equal all, Mutineer::Pairing.expand_sources(["."], project_root: root, tests: ["tests"]),
+                   "without left_out (migrate) the rule is off"
+
+      out = []
+      got = Mutineer::Pairing.expand_sources([".", "tests"], project_root: root, left_out: out, tests: ["tests"])
+      assert_equal all, got.sort, "a typed folder keeps its files"
+      assert_empty out
+    end
+  end
 end
