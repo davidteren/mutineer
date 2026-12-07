@@ -133,8 +133,9 @@ module Mutineer
             folder = segments[0..i].join("/")
             # A glob before the folder name (`packs/*/tests/...`) names each real folder it matches
             # that holds a path the whole glob matches, so `**/test/**` names no empty product folder.
-            # A folder that exists as typed is never a glob, as in {classify_test_value}.
-            next folders << folder if !folder.match?(TEST_GLOB_MARK) || File.directory?(File.join(root, folder))
+            # A value that exists as typed is never a glob, as in {classify_test_value}, so the
+            # folders named here are the folders {expand_test} reads.
+            next folders << folder if !folder.match?(TEST_GLOB_MARK) || File.exist?(abs)
 
             listed = fs_glob(path, base: root)
             fs_glob(folder, base: root).each do |hit|

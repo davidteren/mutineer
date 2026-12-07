@@ -1169,7 +1169,8 @@ class PairingTest < Minitest::Test
     Dir.mktmpdir("mutineer-pair") do |dir|
       %w[proj/tests/unit/a_test.rb proj/test/fixtures/spec/x_spec.rb proj/lib/a_test.rb proj/lib/foo/test/test_app.rb
          proj/packs/a/tests/x_test.rb proj/c[1]/tests/a_test.rb proj/c1/tests/a_test.rb proj/c{x}/tests/a_test.rb
-         proj/c*/tests/a_test.rb proj/c?/tests/a_test.rb proj/test/b_test.rb other/test/a_test.rb].each do |rel|
+         proj/c*/tests/a_test.rb proj/c?/tests/a_test.rb proj/test/b_test.rb proj/packs/b/tests/test_helper.rb
+         other/test/a_test.rb].each do |rel|
         FileUtils.mkdir_p(File.dirname(File.join(dir, rel)))
         FileUtils.touch(File.join(dir, rel))
       end
@@ -1182,6 +1183,7 @@ class PairingTest < Minitest::Test
         ["tests"] => ["tests"],
         ["test/fixtures/spec/x_spec.rb"] => ["test", "test/fixtures/spec"],
         ["tests/**/*_test.rb"] => ["tests"],
+        # packs/b/tests holds only a helper, so the glob does not name it.
         ["packs/*/tests/**/*_test.rb"] => ["packs/a/tests"],
         ["**/*_test.rb"] => [],
         # A real folder whose name holds a glob character is that folder, not a glob.
@@ -1190,8 +1192,13 @@ class PairingTest < Minitest::Test
         ["c*/tests"] => ["c*/tests"],
         ["c?/tests/a_test.rb"] => ["c?/tests"],
         ["c[12]/tests/**/*_test.rb"] => ["c1/tests"],
+        # A glob value is a glob through every folder, as expand_test reads it, even when c[1] exists.
+        ["c[1]/tests/**/*_test.rb"] => ["c1/tests"],
         # A glob names only a folder that holds a file the whole glob matches, so not lib/foo/test.
         ["**/test/**/*_test.rb"] => ["test"],
+        ["*/tests/*_test.rb"] => ["c[1]/tests", "c1/tests", "c{x}/tests", "c*/tests", "c?/tests"],
+        ["**/tests/unit/*_test.rb"] => ["tests"],
+        ["**/spec/*_spec.rb"] => ["test/fixtures/spec"],
         ["lib/a_test.rb"] => [],
         ["lib"] => [],
         ["../other/test/a_test.rb"] => [],

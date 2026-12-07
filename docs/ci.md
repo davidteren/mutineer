@@ -81,7 +81,7 @@ In `mutineer run`, a folder source leaves out these test files:
 
 - A `test` or `spec` folder below it that sits beside an `app` or `lib` folder and is not inside one. So `mutineer run packs` leaves out `packs/catalog/test/`, and `mutineer run .` leaves out the top-level `test/`.
 - With `--test`, each file of the test list.
-- With `--test`, each folder named `test`, `spec` or `tests` that a `--test` path goes through, wherever that folder is. So `mutineer run . --test tests` leaves out all of `tests/`. A glob before the folder name, as in `--test 'packs/*/tests/**/*_test.rb'`, names each folder it matches that holds a file of that glob. A folder that exists with a glob character in its name, such as `component[1]/tests`, is that folder and not a glob.
+- With `--test`, each folder named `test`, `spec` or `tests` that a `--test` path goes through, wherever that folder is. So `mutineer run . --test tests` leaves out all of `tests/`. A glob before the folder name, as in `--test 'packs/*/tests/**/*_test.rb'`, names each folder it matches that holds a file of that glob. A `--test` path that exists as typed, such as `component[1]/tests`, is that path and not a glob. A pack whose `tests/` holds no file of the glob, only a helper, is not named.
 
 This is the same with and without `--test-command`. Stderr then prints one line with the count and only the first left-out path, such as `[mutineer] folder sources: left out 1 file, such as packs/catalog/test/models/item_test.rb (...)`. The other paths are counted but not named (#706). To keep the files of a left-out test folder as sources, type that folder too. A file of the `--test` list that a folder source yields is always left out.
 
