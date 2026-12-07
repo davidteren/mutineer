@@ -565,7 +565,7 @@ module Mutineer
     #   read node;
     # - a read of a constant in the second Set of `rebuilt`, or, when that
     #   Set holds `nil` (a computed `const_set`), of any constant other than
-    #   a builder's receiver or a core constant such as `StandardError`
+    #   a core constant such as `StandardError`
     #   ({Project.rebuilt_constant?});
     # - a call of a method named in the first Set of `rebuilt`, with any
     #   receiver, which fails closed, also through a literal `send(:name)` or
@@ -594,11 +594,7 @@ module Mutineer
       end
 
       inner = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? level + 1 : level
-      children = node.compact_child_nodes
-      # The builder's own `Struct` or `Class` counts only when the file writes
-      # that name, not for the `nil` of a computed `const_set`.
-      children -= [node.receiver] if Project.builder_call?(node) && !constants.include?(node.receiver.name)
-      children.any? { |child| reads_rebuilt?(child, rebuilt, inner) }
+      node.compact_child_nodes.any? { |child| reads_rebuilt?(child, rebuilt, inner) }
     end
 
     # The Prism nodes that read or write an instance, class or global
