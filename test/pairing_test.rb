@@ -1168,7 +1168,8 @@ class PairingTest < Minitest::Test
   def test_test_list_folders_names_only_test_spec_and_tests_folders
     Dir.mktmpdir("mutineer-pair") do |dir|
       %w[proj/tests/unit/a_test.rb proj/test/fixtures/spec/x_spec.rb proj/lib/a_test.rb proj/lib/foo/test/test_app.rb
-         proj/packs/a/tests/x_test.rb other/test/a_test.rb].each do |rel|
+         proj/packs/a/tests/x_test.rb proj/c[1]/tests/a_test.rb proj/c1/tests/a_test.rb proj/c{x}/tests/a_test.rb
+         proj/c*/tests/a_test.rb proj/c?/tests/a_test.rb other/test/a_test.rb].each do |rel|
         FileUtils.mkdir_p(File.dirname(File.join(dir, rel)))
         FileUtils.touch(File.join(dir, rel))
       end
@@ -1183,6 +1184,12 @@ class PairingTest < Minitest::Test
         ["tests/**/*_test.rb"] => ["tests"],
         ["packs/*/tests/**/*_test.rb"] => ["packs/a/tests"],
         ["**/*_test.rb"] => [],
+        # A real folder whose name holds a glob character is that folder, not a glob.
+        ["c[1]/tests/a_test.rb"] => ["c[1]/tests"],
+        ["c{x}/tests"] => ["c{x}/tests"],
+        ["c*/tests"] => ["c*/tests"],
+        ["c?/tests/a_test.rb"] => ["c?/tests"],
+        ["c[12]/tests/**/*_test.rb"] => ["c1/tests"],
         ["lib/a_test.rb"] => [],
         ["lib"] => [],
         ["../other/test/a_test.rb"] => [],
