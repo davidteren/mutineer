@@ -61,7 +61,7 @@ module Mutineer
     # gets a new value on each load, so it is not kept ({rebuilt_names}); a
     # `const_set` with a computed name may write any constant, so then no
     # builder constant that reads a constant is kept, other than a core
-    # constant ({rebuilt_constant?}). A builder with literal arguments only
+    # constant outside a class or module body ({rebuilt_constant?}). A builder with literal arguments only
     # (`Row = Struct.new(:a)`) reads no constant and is still kept. Discovery
     # ({SubjectVisitor}), {rebuilt_names} and the reload text
     # ({JobPlan.keep_live_superclasses}) all read this Set from the original
@@ -73,19 +73,21 @@ module Mutineer
       unkept = repeated_constant_names(program) | reshaped_constant_names(program) | rerun_constant_names(program)
       builder_writes = []
       set_names = Set.new
-      nodes = [program]
-      while (node = nodes.pop)
-        nodes.concat(node.compact_child_nodes)
-        builder_writes << node if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value)
+      nodes = [[program, false]]
+      while ((node, nested) = nodes.pop)
+        nodes.concat(nested_children(node, nested))
+        builder_writes << [node, nested] if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value)
         set_names << set_constant_name(node) if node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
       end
       unkept |= set_names.delete(nil)
       loop do
         rebuilt = rebuilt_names(program, unkept).last
-        stale = builder_writes.select { |write| kept_constant_write?(write, unkept) && builder_reads?(write.value, rebuilt) }
+        stale = builder_writes.select do |write, nested|
+          kept_constant_write?(write, unkept) && builder_reads?(write.value, rebuilt, nested)
+        end
         break if stale.empty?
 
-        unkept |= stale.map { |write| defined_constant_name(write) }
+        unkept |= stale.map { |write, _| defined_constant_name(write) }
       end
       unkept
     end
@@ -109,35 +111,63 @@ module Mutineer
     private_class_method :set_constant_name
 
     # Whether an argument of a builder call, without its splat, is a constant
-    # with a name in `names`, on any part of its path (`NS::Error` reads `NS`
-    # too, #575).
+    # that {rebuilt_constant?} counts, on any part of its path (`NS::Error`
+    # reads `NS` too, #575).
     #
     # @param call [Prism::CallNode] a {builder_call?}.
     # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
+    # @param nested [Boolean] whether the call is inside a class or module body.
     # @return [Boolean]
-    def self.builder_reads?(call, names)
+    def self.builder_reads?(call, names, nested)
       (call.arguments&.arguments || []).any? do |argument|
         argument = argument.expression if argument.is_a?(Prism::SplatNode) && argument.expression
-        path_names(argument).any? { |name| rebuilt_constant?(name, names) }
+        reads = false
+        while !reads && constant_reference?(argument)
+          reads = rebuilt_constant?(argument, names, nested)
+          argument = argument.is_a?(Prism::ConstantPathNode) ? argument.parent : nil
+        end
+        reads
       end
     end
     private_class_method :builder_reads?
 
-    # Whether a load of the file can build the constant `name` again: it is
-    # in `names`, or `names` holds `nil` (a computed `const_set`, which may
-    # write any constant) and `name` is not a core constant. A core constant
-    # (`StandardError`, `Struct`) is one that C code defines, so its
-    # `const_source_location` is empty; a `const_set` in Ruby code does not
-    # write it (#575).
+    # Whether a load of the file can build again the constant that `node`
+    # reads: its name is in `names`, or `names` holds `nil` (a computed
+    # `const_set`, which may write any constant) and the read is not of a
+    # core constant. A core constant (`StandardError`, `Struct`) is one that
+    # C code defines on `Object`, so its `const_source_location` is empty.
+    # The read counts as one of it only as `::X`, `A::X` with a constant
+    # `A` (which is checked on its own), or a bare `X` outside any class or
+    # module body: inside one, `X` finds a constant that the body's own
+    # `const_set` wrote first, and `self::X` may name one too (#575).
     #
-    # @param name [Symbol] a constant name.
+    # @param node [Prism::ConstantReadNode, Prism::ConstantPathNode]
     # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
+    # @param nested [Boolean] whether `node` is inside a class or module body.
     # @return [Boolean]
-    def self.rebuilt_constant?(name, names)
-      return true if names.include?(name)
+    def self.rebuilt_constant?(node, names, nested)
+      return true if names.include?(node.name)
+      return false unless names.include?(nil)
 
-      names.include?(nil) && !(Object.const_defined?(name, false) && Object.const_source_location(name, false) == [])
+      core_read = node.is_a?(Prism::ConstantPathNode) ? node.parent.nil? || constant_reference?(node.parent) : !nested
+      !(core_read && Object.const_defined?(node.name, false) && Object.const_source_location(node.name, false) == [])
     end
+
+    # The children of `node`, each with whether it is inside a class, module
+    # or singleton class body, for {rebuilt_constant?}. The superclass of a
+    # class statement is outside its body.
+    #
+    # @param node [Prism::Node]
+    # @param nested [Boolean] whether `node` is inside such a body.
+    # @return [Array<Array(Prism::Node, Boolean)>]
+    def self.nested_children(node, nested)
+      inner = nested || SCOPE_BODIES.any? { |type| node.is_a?(type) }
+      superclass = node.superclass if node.is_a?(Prism::ClassNode)
+      node.compact_child_nodes.map { |child| [child, child.equal?(superclass) ? nested : inner] }
+    end
+
+    # The nodes whose body opens a new scope for a bare constant read.
+    SCOPE_BODIES = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the

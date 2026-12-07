@@ -2051,7 +2051,10 @@ class ProjectTest < Minitest::Test
     "const_set(:Other, make)\nRow = Class.new(Base)\n" => [],
     "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[Row],
     "const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => [],
-    "const_set(name, make)\nE = Class.new(StandardError)\nN = Struct.new(*Struct.members)\n" => [],
+    "const_set(name, make)\nE = Class.new(StandardError)\nN = Class.new(Object::StandardError)\n" => [],
+    "module Errs\n%w[StandardError].each { |n| const_set(n, Class.new) }\nE = Class.new(StandardError)\n" \
+    "N = Class.new(::StandardError)\nend\n" => %i[E],
+    "const_set(name, make)\nA = Class.new(self::Comparable)\n" => %i[A],
     "const_set(name, make)\nA = Struct.new(*FIELDS)\nB = Class.new(NS::Error)\nZ = Class.new(::Set)\n" => %i[A B Z],
     "method(:const_set).call(:Base, make)\nRow = Class.new(Base)\n" => %i[Row],
     "const_set(\"\\xff\", make)\nRow = Class.new(Base)\n" => %i[Row]

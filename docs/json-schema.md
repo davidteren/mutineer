@@ -151,7 +151,7 @@ bare variable read such as `class Q < base`, keeps its text and still errors on 
 class (#527). A superclass call also keeps its text when it reads a local variable (other than a parameter of
 a block inside it), uses an instance, class or global variable, reads a constant that the same file builds
 again with a value reload does not keep or writes with `const_set` (any constant other than a core
-constant such as `StandardError`, when a `const_set` name is computed), or calls a method that the same file defines (with any receiver;
+constant such as `StandardError`, read as `::StandardError` or outside a class or module body, when a `const_set` name is computed), or calls a method that the same file defines (with any receiver;
 the `Struct.new`, `Data.define` or `Class.new` call itself does not count), such as
 `class Row < Class.new(base)` or `class Point < point_base`, also through `send(:point_base)` or
 `method(:point_base).call`, or a `send` or `method` call with a computed name in a file that defines a method (#533). A constant whose value holds only data,
@@ -190,7 +190,8 @@ the class again on each load (#699):
   a constant that `const_set` writes, or a constant whose builder reads such a constant, along the whole chain
   (`Base = make_base; Row = Class.new(Base)` leaves `Row` as written). Each part of a path counts
   (`Class.new(NS::Error)` reads `NS`). A `const_set` with a computed name may write any constant, so then
-  a builder that reads a constant other than a core constant such as `StandardError` is not kept; a builder
+  a builder that reads a constant other than a core constant such as `StandardError` (read as `::StandardError` or outside a
+  class or module body, where the body's own `const_set` may write that name) is not kept; a builder
   with literal arguments only is still kept. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575);

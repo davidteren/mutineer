@@ -451,20 +451,20 @@ module Mutineer
       unkept ||= Project.unkept_constant_names(program)
       rebuilt = Project.rebuilt_names(program, unkept)
       splices = []
-      queue = [program]
-      while (node = queue.shift)
-        if node.is_a?(Prism::ClassNode) && (target = kept_target(node.superclass, rebuilt))
+      queue = [[program, false]]
+      while ((node, nested) = queue.shift)
+        if node.is_a?(Prism::ClassNode) && (target = kept_target(node.superclass, rebuilt, nested))
           splices << wrap_splice(target, "kept_superclass", superclass_scope(node.constant_path), node.constant_path.name)
           # The wrap skips the whole superclass expression, so a class inside it
           # is not wrapped again: two splices in one range would not parse.
-          queue.concat([node.constant_path, node.body].compact)
+          queue.concat(Project.nested_children(node, nested).reject { |child, _| child.equal?(node.superclass) })
         elsif (splice = kept_constant_splice(node, unkept))
           splices << splice
           # A reopened block runs again on the live class, so the walk goes on
           # inside it. Any other kept value does not run again.
-          queue << node.value.block if Project.reopened_write?(node, unkept)
+          queue << [node.value.block, nested] if Project.reopened_write?(node, unkept)
         else
-          queue.concat(node.compact_child_nodes)
+          queue.concat(Project.nested_children(node, nested))
         end
       end
       return code if splices.empty?
@@ -539,18 +539,19 @@ module Mutineer
     #
     # @param node [Prism::Node, nil] a class statement's superclass.
     # @param rebuilt [Array(Set<Symbol>, Set<Symbol, nil>)] {Project.rebuilt_names} of the file.
+    # @param nested [Boolean] whether the class statement is inside a class or module body.
     # @return [Prism::Node, nil]
-    def self.kept_target(node, rebuilt)
+    def self.kept_target(node, rebuilt, nested)
       return nil if node.nil?
 
       inner = node
       inner = inner.body.body.first while Project.sole_statement_parentheses?(inner)
       return nil if LEFT_AS_WRITTEN.any? { |type| inner.is_a?(type) }
       return nil if outer_block_parameter?(node)
-      return nil if reads_rebuilt?(node, rebuilt)
+      return nil if reads_rebuilt?(node, rebuilt, nested)
 
       write = plain_local_write(node)
-      return kept_target(write.value, rebuilt) if write
+      return kept_target(write.value, rebuilt, nested) if write
 
       writes_local?(node) ? nil : node
     end
@@ -565,7 +566,8 @@ module Mutineer
     #   read node;
     # - a read of a constant in the second Set of `rebuilt`, or, when that
     #   Set holds `nil` (a computed `const_set`), of any constant other than
-    #   a core constant such as `StandardError`
+    #   a builder's receiver or a core constant such as `StandardError`, read
+    #   as `::StandardError` or outside a class or module body
     #   ({Project.rebuilt_constant?});
     # - a call of a method named in the first Set of `rebuilt`, with any
     #   receiver, which fails closed, also through a literal `send(:name)` or
@@ -576,16 +578,17 @@ module Mutineer
     #
     # @param node [Prism::Node]
     # @param rebuilt [Array(Set<Symbol>, Set<Symbol, nil>)] {Project.rebuilt_names} of the file.
+    # @param nested [Boolean] whether `node` is inside a class or module body.
     # @param level [Integer] the blocks and lambdas between `node` and the superclass.
     # @return [Boolean]
-    def self.reads_rebuilt?(node, rebuilt, level = 0)
+    def self.reads_rebuilt?(node, rebuilt, nested, level = 0)
       return false if node.is_a?(Prism::DefNode)
       return node.depth >= level if node.is_a?(Prism::LocalVariableReadNode)
       return true if OUTER_VARIABLES.any? { |type| node.is_a?(type) }
 
       defs, constants = rebuilt
       return true if (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) &&
-                     Project.rebuilt_constant?(node.name, constants)
+                     Project.rebuilt_constant?(node, constants, nested)
       if node.is_a?(Prism::CallNode) && !Project.builder_call?(node)
         # `send(:build)` and `method(:build)` run `build`; a computed `send` or
         # `method` may run any method of the file.
@@ -594,7 +597,13 @@ module Mutineer
       end
 
       inner = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? level + 1 : level
-      node.compact_child_nodes.any? { |child| reads_rebuilt?(child, rebuilt, inner) }
+      children = Project.nested_children(node, nested)
+      # The builder's own `Struct` or `Class` counts only when the file writes
+      # that name, not for the `nil` of a computed `const_set`, also in a body.
+      if Project.builder_call?(node) && !constants.include?(node.receiver.name)
+        children.reject! { |child, _| child.equal?(node.receiver) }
+      end
+      children.any? { |child, within| reads_rebuilt?(child, rebuilt, within, inner) }
     end
 
     # The Prism nodes that read or write an instance, class or global

@@ -930,6 +930,8 @@ class CallSuperclassReloadTest < Minitest::Test
     "const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :wrapped,
     "const_set(name, make)\nclass Q < Struct.new(:a)\nend\n" => :wrapped,
     "const_set(name, make)\nclass Q < Class.new(NS::Error)\nend\n" => :as_written,
+    "module Errs\nconst_set(name, make)\nclass Q < Class.new(StandardError)\nend\nend\n" => :as_written,
+    "module Errs\nconst_set(name, make)\nclass Q < Class.new(::StandardError)\nend\nend\n" => :wrapped,
     "class Q < Struct.new(:a)\nend\ndef self.reg(n) = const_set(n, Class.new)\n" => :wrapped,
     "base = Struct.new(:v)\nclass Q < Class.new(base)\nend\n" => :as_written,
     "base = Struct.new(:v)\nclass Q < base.itself\nend\n" => :as_written,
