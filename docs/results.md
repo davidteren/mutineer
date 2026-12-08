@@ -245,6 +245,8 @@ mutineer matrix merge part1.json part2.json part3.json > matrix.json
 
 The merged matrix has the kill counts, blind tests and redundant tests that one `--matrix` run over all those mutants would report. It is JSON only, with no score or run totals: its `summary` holds only `id_format`. It is the same bytes in any argument order.
 
+Check that the merged `matrix.complete` is `true` before you delete a blind test. An incomplete row in any report leaves it `false`.
+
 | Rule | Detail |
 | --- | --- |
 | Same code | Every report must come from the same code and tests. A report does not record its commit, so Mutineer cannot check this. |
