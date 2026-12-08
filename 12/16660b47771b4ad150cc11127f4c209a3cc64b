@@ -1,0 +1,23 @@
+.expectation-fit/decisions/coverage-and-test-selection.md
+  s_7e32167d469d48::t_d8b2d1b973b46a 26
+CHANGELOG.md
+  s_7e32167d469d48::t_e3d3d0907195de 14
+docs/cli.md
+  s_7e32167d469d48::t_2fdc8adc0af0d0 13,301-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1216660b47771b4ad150cc11127f4c209a3cc64b",
+  "prompts": {},
+  "sessions": {
+    "s_7e32167d469d48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b76acab0-8d49-4232-8caf-fb59237e1aed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
