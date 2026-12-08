@@ -249,7 +249,7 @@ class MatrixMergeTest < Minitest::Test
   end
 
   # Schema 1.5 added the matrix, and later 1.x minors only add keys.
-  def test_every_1_x_schema_from_1_5_is_merged
+  def test_every_1_x_schema_from_1_5_is_read
     %w[1.5 1.9 1.10 1.13].each do |version|
       report = Mutineer::MatrixMerge::Report.from_doc("in.json", bad { |d| d["schema_version"] = version })
       assert_equal [["lib/m1.rb", "m1"]], report.rows.map { |row| [row[:file], row[:id]] }, version
