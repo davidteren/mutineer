@@ -655,13 +655,15 @@ For the same reports, the output is the same bytes in any argument order.
 The reports must come from runs of the same code and the same tests. A report does not record its commit,
 so Mutineer cannot check this: merging reports from different code gives a matrix that matches no run.
 
+A report whose matrix has no rows comes from a run in which no mutant ran, such as a `--since` run whose
+diff touches none of its sources. It adds nothing: the output is the same bytes as without it. Merging only
+such reports gives the matrix of a run over no mutants, with empty lists and `complete` set to `true`.
+
 `matrix merge` exits 0 on success. It exits 2, writes nothing on stdout, and names the problem when:
 
 - no report is given, or a report is missing, cannot be read or is not JSON.
 - a mutant `id` is in two reports, or twice in one. The message names the id and both files.
-- a report has no `matrix` block (run it with `--matrix --format json`), or its matrix has no rows. A
-  report with no rows comes from a run in which no mutant ran, so it adds nothing to the merge; it is
-  refused because a split CI job that ran nothing usually has the wrong sources or tests.
+- a report has no `matrix` block (run it with `--matrix --format json`).
 - a report is itself a merged document. Merge the reports it came from instead.
 - a report's `schema_version` is older than `1.5` or is not `1.x`, or its `summary.id_format` is not `2`.
 - a report's matrix is malformed: a field has the wrong type, a `killed_by` index is outside `tests[]` or

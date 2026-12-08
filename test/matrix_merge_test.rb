@@ -133,6 +133,21 @@ class MatrixMergeTest < Minitest::Test
                  matrix["mutants"].first)
   end
 
+  # A run in which no mutant ran (a --since run whose diff touches none of its
+  # sources, say) writes a matrix with no rows.
+  def test_a_report_whose_matrix_has_no_rows_adds_nothing
+    code, alone, err = merge("good.json" => good)
+    assert_equal 0, code, err
+    assert_equal [0, alone, ""], merge("empty.json" => report([]), "good.json" => good)
+  end
+
+  def test_merging_only_reports_with_no_rows_gives_the_matrix_of_a_run_over_no_mutants
+    out = StringIO.new
+    Mutineer::Reporter.new(Mutineer::AggregateResult.new([]), {}, matrix: Mutineer::KillMatrix.new([]))
+                      .report(out: out, err: StringIO.new, format: "json")
+    assert_equal JSON.parse(out.string)["matrix"], merged_matrix("one.json" => report([]), "two.json" => report([]))
+  end
+
   # --- refusals ------------------------------------------------------------
 
   # Asserts the merge exits 2, names the problem, and writes no matrix.
@@ -185,7 +200,7 @@ class MatrixMergeTest < Minitest::Test
   end
 
   def test_a_refused_report_stops_the_merge_with_exit_2_naming_its_file
-    assert_refused({ "good.json" => good, "empty.json" => report([]) }, "empty.json has an empty matrix")
+    assert_refused({ "good.json" => good, "plain.json" => bad { |d| d.delete("matrix") } }, "plain.json has no matrix block")
   end
 
   def test_a_file_that_is_not_json_is_refused
@@ -194,10 +209,6 @@ class MatrixMergeTest < Minitest::Test
 
   def test_a_report_without_a_matrix_block_is_refused
     assert_report_refused(bad { |d| d.delete("matrix") }, "in.json has no matrix block", "--matrix")
-  end
-
-  def test_a_report_whose_matrix_has_no_rows_is_refused
-    assert_report_refused(report([]), "in.json has an empty matrix: no mutant ran")
   end
 
   def test_a_merged_report_is_refused

@@ -185,7 +185,6 @@ module Mutineer
         rows = check.list(matrix["mutants"], "matrix.mutants").each_with_index.map do |row, i|
           check.row(row, "matrix.mutants[#{i}]", keys)
         end
-        check.refuse("has an empty matrix: no mutant ran, so there is nothing to merge") if rows.empty?
         known = keys.to_set
         # Checked only: the merge works out redundant[] again. A bad entry
         # still means the report is not what its run wrote.
