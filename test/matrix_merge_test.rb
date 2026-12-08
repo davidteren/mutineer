@@ -143,6 +143,12 @@ class MatrixMergeTest < Minitest::Test
     message.each { |part| assert_includes err, part }
   end
 
+  # Asserts the report check refuses `doc`, naming the problem.
+  def assert_report_refused(doc, *message, label: nil)
+    error = assert_raises(Mutineer::ConfigError, label) { Mutineer::MatrixMerge::Report.from_doc("in.json", doc) }
+    message.each { |part| assert_includes error.message, part, label }
+  end
+
   def good = report([["m1", [A], true]])
 
   # A good report, changed by the block.
@@ -178,20 +184,26 @@ class MatrixMergeTest < Minitest::Test
     end
   end
 
+  def test_a_refused_report_stops_the_merge_with_exit_2_naming_its_file
+    assert_refused({ "good.json" => good, "plain.json" => bad { |d| d.delete("matrix") } },
+                   "plain.json has no matrix block")
+  end
+
+  def test_a_file_that_is_not_json_is_refused
+    assert_refused({ "in.json" => "not json {" }, "in.json is not JSON")
+  end
+
   def test_a_report_without_a_matrix_block_is_refused
-    assert_refused({ "plain.json" => bad { |d| d.delete("matrix") } }, "plain.json has no matrix block",
-                   "--matrix")
+    assert_report_refused(bad { |d| d.delete("matrix") }, "in.json has no matrix block", "--matrix")
   end
 
   def test_a_report_whose_matrix_has_no_rows_is_refused
-    assert_refused({ "good.json" => good, "empty.json" => report([]) },
-                   "empty.json has an empty matrix: no mutant ran")
+    assert_report_refused(report([]), "in.json has an empty matrix: no mutant ran")
   end
 
   def test_a_merged_report_is_refused
-    _, merged, = merge("one.json" => good)
-    assert_refused({ "merged.json" => merged, "two.json" => report([["m2", [B], true]]) },
-                   "merged.json is a merged kill matrix")
+    merged = JSON.parse(JSON.generate(Mutineer::MatrixMerge.merge([Mutineer::MatrixMerge::Report.from_doc("one.json", good)])))
+    assert_report_refused(merged, "in.json is a merged kill matrix")
   end
 
   # Each case breaks one thing docs/json-schema.md promises about a report.
@@ -219,21 +231,17 @@ class MatrixMergeTest < Minitest::Test
       "a report older than the matrix" => [bad { |d| d["schema_version"] = "1.4" }, %(schema_version "1.4")],
       "a 2.0 report" => [bad { |d| d["schema_version"] = "2.0" }, %(schema_version "2.0")],
       "old-format ids" => [bad { |d| d["summary"].delete("id_format") }, "does not have summary.id_format 2"],
-      "a document that is not an object" => [[], "is not a Mutineer JSON report"],
-      "text that is not JSON" => ["not json {", "is not JSON"]
+      "a document that is not an object" => [[], "is not a Mutineer JSON report"]
     }.each do |label, (doc, message)|
-      code, out, err = merge("in.json" => doc)
-      assert_equal 2, code, "#{label} was merged"
-      assert_empty out, label
-      assert_includes err, message, label
+      assert_report_refused(doc, message, label: label)
     end
   end
 
   # Schema 1.5 added the matrix, and later 1.x minors only add keys.
   def test_every_1_x_schema_from_1_5_is_merged
     %w[1.5 1.9 1.10 1.13].each do |version|
-      code, _out, err = merge("in.json" => bad { |d| d["schema_version"] = version })
-      assert_equal 0, code, "#{version}: #{err}"
+      report = Mutineer::MatrixMerge::Report.from_doc("in.json", bad { |d| d["schema_version"] = version })
+      assert_equal [["lib/m1.rb", "m1"]], report.rows.map { |row| [row[:file], row[:id]] }, version
     end
   end
 
