@@ -407,12 +407,29 @@ module Mutineer
       end
       return code unless write
 
-      # full_name, not the source text: a path can span lines or hold a comment.
-      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : write.target.full_name
-      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : store.target.full_name
+      # From the path parts, not the source text: a path can span lines or hold a comment.
+      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : constant_path_text(write.target)
+      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
       at = store.location.start_offset
       guard = "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name})); "
       code.byteslice(0...at) + guard + code.byteslice(at..)
+    end
+
+    # The text of a constant path built from its parts, for the #655 guard:
+    # `::X` for a root path and `self::X` for a `self` parent. Not
+    # `ConstantPathNode#full_name`, which raises for a `self` parent.
+    #
+    # @param node [Prism::Node, nil] a path, a part of one, or nil for the root.
+    # @return [String, nil] nil when a part is not a constant or `self`, such as a local variable.
+    def self.constant_path_text(node)
+      case node
+      when nil then ""
+      when Prism::SelfNode then "self"
+      when Prism::ConstantReadNode then node.name.to_s
+      when Prism::ConstantPathNode
+        parent = constant_path_text(node.parent)
+        "#{parent}::#{node.name}" if parent
+      end
     end
 
     # A new empty file for {ReloadGuards.callback_growth_log} (#479). The

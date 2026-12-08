@@ -929,7 +929,13 @@ class CallSuperclassReloadTest < Minitest::Test
       "module M; end\nM::F = -> { M:: # c\n  X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
         '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
       "::F = -> { ::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("::X", "::F") if defined?(::X)); ::F =' }.each do |source, guard|
+        '(::Mutineer::ReloadGuards.raise_built("::X", "::F") if defined?(::X)); ::F =',
+      "module SelfX; F = -> { self::X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("self::X", "F") if defined?(self::X)); F =',
+      "module SelfF; self::F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("X", "self::F") if defined?(X)); self::F =',
+      "module LVar; end\nm = LVar; m::F = -> { LVar::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("LVar::X", "F") if defined?(LVar::X)); m::F =' }.each do |source, guard|
       at = source.index("v > 1") + 2
       mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
       mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
