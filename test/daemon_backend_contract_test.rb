@@ -429,6 +429,27 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # #722: a build that failed after a --since clean check that skipped tests
+  # stops the run. The fallback would run those tests with each mutant, so a
+  # red one would count as a kill. Without the flag the fallback stays.
+  def test_a_failed_build_after_a_narrowed_clean_check_stops_the_run
+    with_jobs do |_jobs, config, _source_map|
+      reply = { "map" => {}, "failed_test_files" => [], "clean_check_narrowed" => true,
+                "error" => "Errno::EACCES: Permission denied @ rb_sysopen - .mutineer/coverage.json.tmp" }
+      error = assert_raises(Mutineer::SmokeCheckError) do
+        Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {})
+      end
+      assert_includes error.message, "Errno::EACCES"
+      assert_includes error.message, "a failing test it skipped would count as a kill"
+
+      reply["clean_check_narrowed"] = false
+      capture_io do
+        assert_nil Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply),
+                                                config, {}), "a wide clean check keeps the fallback"
+      end
+    end
+  end
+
   # #496: with `since_paired_tests`, the coverage daemon gets only the tests
   # paired with the source that has a job, and still gets every source. With
   # `--baseline` (#552 item 3), it gets every test and nothing narrows.
