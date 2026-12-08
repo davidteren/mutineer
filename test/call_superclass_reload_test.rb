@@ -945,6 +945,8 @@ class CallSuperclassReloadTest < Minitest::Test
     "const_set(name, make)\nclass Q < Struct.new(:a)\nend\n" => :as_written,
     # A `const_set` in a builder block writes into the new class (PR #711).
     "Tags = Class.new do\nconst_set(name, 1)\nend\nclass Q < Struct.new(:a)\nend\n" => :wrapped,
+    # A `class Object` body in a builder block reopens the real `Object`.
+    "Tags = Class.new do\nclass Object\nconst_set(name, make)\nend\nend\nclass Q < Struct.new(:a)\nend\n" => :as_written,
     "const_set(name, make)\nclass Q < Class.new(NS::Error)\nend\n" => :as_written,
     "module Errs\nconst_set(name, make)\nclass Q < Class.new(StandardError)\nend\nend\n" => :as_written,
     "module Errs\nconst_set(name, make)\nclass Q < Class.new(::StandardError)\nend\nend\n" => :as_written,

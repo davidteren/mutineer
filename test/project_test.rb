@@ -2104,6 +2104,8 @@ class ProjectTest < Minitest::Test
     "Tags = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(StandardError)\n" => [],
     "Row = Module.new do\nconst_set(name, 1)\nend\n" => [],
     "Outer = Class.new do\nconst_set(name, 1)\nself::Row = Class.new(::StandardError)\nend\n" => %i[Row],
+    # Constant lookup in a builder block stays lexical: a bare core read there is exempt.
+    "Errs.const_set(name, make)\nOuter = Class.new do\nE = Class.new(StandardError)\nend\n" => [],
     "module Enum\ndef self.define(klass, names) = names.each { |n| klass.const_set(n, n.size) }\nend\n" \
     "Row = Struct.new(:v)\n" => [],
     "module Errs\nRow = Struct.new(:a)\nend\nOther.const_set(name, make)\n" => [],

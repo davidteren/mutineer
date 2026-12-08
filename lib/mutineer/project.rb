@@ -182,17 +182,13 @@ module Mutineer
     # body ({nested_children}), where the block of an {object_eval?} call and
     # the parameters and body of an {object_eval?} def count as outside: they
     # run with that receiver as `self`. The receiver and the arguments of the
-    # call run before, in the outer scope. The block of a {builder_call?}
-    # counts as inside: it runs with the new class as `self`, so a
-    # `const_set` with no receiver there writes into that class, not into
-    # `Object` (PR #711).
+    # call run before, in the outer scope.
     #
     # @param node [Prism::Node]
     # @param nested [Boolean] whether `node` is inside such a body.
     # @return [Array<Array(Prism::Node, Boolean)>]
     def self.write_children(node, nested)
       children = nested_children(node, nested)
-      return children.map { |child, inner| [child, inner || child.equal?(node.block)] } if builder_call?(node)
       return children unless object_eval?(node)
 
       children.map { |child, inner| [child, eval_part?(node, child) ? false : inner] }
@@ -412,18 +408,19 @@ module Mutineer
     # Whether a `const_set` call with a computed name may write a constant of
     # `Object`. A call with no receiver, or with `self`, may when it is outside
     # any class or module body (a `class Object` body, and the block or body
-    # of an {object_eval?} call or def, count as outside; the block of a
-    # {builder_call?} counts as inside, {write_children}). A call on
+    # of an {object_eval?} call or def, count as outside) and `self` is not
+    # the new class of a {builder_call?} block ({NEW_CLASS_SCOPE}). A call on
     # `Object`, or on a value that is not a constant (`klass.const_set`, `self.class.const_set`), may
     # anywhere. A call on another constant (`Errs.const_set`) writes only into
     # that constant.
     #
     # @param call [Prism::CallNode] a call whose {sent_name} is `:const_set`.
     # @param nested [Boolean] whether the call is inside a class or module body.
+    # @param self_scope [Symbol, nil] the `self` namespace of the call ({child_scopes}).
     # @return [Boolean]
-    def self.top_level_set?(call, nested)
+    def self.top_level_set?(call, nested, self_scope)
       receiver = call.receiver
-      return !nested if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+      return !nested && self_scope != NEW_CLASS_SCOPE if receiver.nil? || receiver.is_a?(Prism::SelfNode)
 
       !constant_reference?(receiver) || object_path?(receiver)
     end
@@ -1042,9 +1039,9 @@ module Mutineer
     def self.rebuilt_names(program, unkept = unkept_constant_names(program))
       defs = Set.new
       constants = Set.new
-      nodes = [[program, false]]
-      while ((node, nested) = nodes.pop)
-        nodes.concat(write_children(node, nested))
+      nodes = [[program, false, nil]]
+      while ((node, nested, receiver) = nodes.pop)
+        nodes.concat(write_children(node, nested).map { |child, inner| [child, inner, child_scopes(node, child, nil, receiver).last] })
         if node.is_a?(Prism::DefNode)
           defs << node.name
         elsif node.is_a?(Prism::ConstantTargetNode) || node.is_a?(Prism::ConstantPathTargetNode)
@@ -1052,7 +1049,7 @@ module Mutineer
         elsif node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
           name = set_constant_name(node)
           constants << name
-          constants << ANY_TOP_LEVEL if name.nil? && top_level_set?(node, nested)
+          constants << ANY_TOP_LEVEL if name.nil? && top_level_set?(node, nested, receiver)
         elsif CONSTANT_WRITES.any? { |type| node.is_a?(type) } && !data_literal?(node.value) &&
               !kept_constant_write?(node, unkept)
           constants << defined_constant_name(node)
