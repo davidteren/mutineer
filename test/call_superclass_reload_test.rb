@@ -883,6 +883,59 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_equal reload, fresh
   end
 
+  # #655: code outside the file called the stored lambda at boot, so `GRow`
+  # is set before the mutant loads and the `||=` would not build the mutated
+  # class (a false survivor). The guard before the store raises, and the
+  # mutant scores `error` with the #655 text. Redefine kills it.
+  def test_reload_scores_error_when_boot_code_called_the_stored_lambda
+    doc = run_report("reload", sources: %w[lambda_or_boot.rb], test: "lambda_or_boot_test.rb")
+    refute_empty doc["rows"]["GRow#big?"]
+    assert_equal ["error"], doc["rows"]["GRow#big?"].uniq
+    assert(doc["details"].all? { |detail| detail.match?(/GRow is already set.*G_BUILD.*#655/m) }, doc["details"].inspect)
+    redefine = run_strategy("redefine", sources: %w[lambda_or_boot.rb], test: "lambda_or_boot_test.rb")
+    assert_equal ["killed"], redefine["GRow#big?"].uniq
+  end
+
+  # #655: the mechanism. The reload text of a mutant in the stored lambda
+  # holds the guard directly before the store, and that of a mutant outside
+  # it does not, also with a reach probe. Each text parses and keeps the
+  # line count of the source.
+  def test_the_reload_text_guards_a_constant_the_stored_lambda_builds
+    source = File.binread(File.join(ROOT, "lambda_or_boot.rb"))
+    inside = [source.index("v > 1") + 2, ">="]
+    outside = [source.index("(:a)") + 2, "b"]
+    [[inside, true], [outside, false]].each do |(at, replacement), guarded|
+      mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: replacement, operator: "test")
+      mutated = source.byteslice(0...at) + replacement + source.byteslice((at + 1)..)
+      [nil, "/tmp/mutineer-reach"].each do |reach_path|
+        code, = Mutineer::JobPlan.reload_code(mutated, mutation, nil, source, reach_path: reach_path, reach_key: "k1")
+        assert_equal guarded, code.include?('raise_built("GRow", "G_BUILD") if defined?(GRow)); G_BUILD ='), code
+        assert_empty Prism.parse(code).errors, code
+        assert_equal source.lines.size, code.lines.size
+      end
+    end
+  end
+
+  # #655: test the rule, not the example. For every mutant of the stored-lambda
+  # fixtures, the reload text parses and keeps the line count of the source.
+  def test_every_stored_lambda_mutant_has_a_reload_text_that_parses
+    %w[lambda_or_builder.rb lambda_or_boot.rb].each do |file|
+      path = File.join(ROOT, file)
+      source = File.binread(path)
+      Mutineer::Project.discover([path]).each do |subject|
+        Mutineer::MutatorRegistry::ALL.each_value do |operator|
+          operator.new.mutations_for(subject, source).each do |mutation|
+            mutated = source.byteslice(0...mutation.start_offset) + mutation.replacement +
+                      source.byteslice(mutation.end_offset..)
+            code, = Mutineer::JobPlan.reload_code(mutated, mutation, subject, source)
+            assert_empty Prism.parse(code).errors, "#{file} #{mutation.inspect}"
+            assert_equal source.lines.size, code.lines.size, "#{file} #{mutation.inspect}"
+          end
+        end
+      end
+    end
+  end
+
   # #664: a constant written in `class << self` inside a def is built again on
   # each call, so reload does not keep it. A kept `Cell` made the second call
   # return the first class, and `refute_same` killed a mutant the weak test

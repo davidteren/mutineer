@@ -250,6 +250,21 @@ module Mutineer
             "(#585). Run this file with --strategy redefine or --test-command."
     end
 
+    # Raised by the guard that {JobPlan.reload_code} puts before a stored
+    # lambda when the mutant is in the value of a constant `||=` inside it,
+    # and the constant is already set (#655). The `||=` would not build the
+    # mutated class, so the mutant scores `error` instead of a false survivor.
+    #
+    # @param name [String] the constant the `||=` writes, as written.
+    # @param store [String] the constant that holds the lambda, as written.
+    # @raise [RuntimeError] always.
+    # @return [void]
+    def self.raise_built(name, store)
+      raise "[mutineer] #{name} is already set, most often because code outside this file called the lambda " \
+            "in #{store} before this mutant loaded. The lambda does not build #{name} again, so this mutant " \
+            "cannot run under reload (#655). Run this file with --strategy redefine or --test-command."
+    end
+
     # Each method of `mod` itself, by name: the real path of the file that
     # defines its code (nil for a method with no Ruby source, such as a
     # `Struct` member), its original name, which differs for an alias, and its

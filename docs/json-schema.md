@@ -294,10 +294,16 @@ mutant text there never runs. A `||=` inside a `->` lambda that the file stores 
 that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
 reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
 outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
-`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from
-boot code is not seen: that call sets the constant first, so the mutated class
-is never built, and a mutant there can score a false `survived`. Use `--strategy redefine` or
-`--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
+`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. When another file or
+boot code called the lambda before the mutant loads, the constant is already set and the mutated class
+is never built. The mutant text checks this where it stores the lambda, so such a mutant scores `error`
+with a message that names the constant and the lambda and says to run the file with `--strategy redefine`
+or `--test-command` (#655). Like the #585 `error`, it is listed in `no_verdict` and left out of the score.
+With a positive `--threshold`, the run exits 1 when more than one mutant has no verdict and they are more
+than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). The check sees the constant only at
+the scope of the lambda store, so a `||=` under a `class`, `module` or `class << x` statement in the
+lambda, or one whose target has a parent that is not a constant (`m::Cell ||=`), stays `unplaceable`, as
+does a store inside `begin ... rescue`. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 branch that runs once the name is defined. Any other guard is not marked, so a mutant there can still

@@ -1696,8 +1696,27 @@ class ProjectTest < Minitest::Test
     m59: "return if defined?(X)\nmodule M\n  class X\n    def m59; end\n  end\nend\n",
     m60: "class C\n  def self.row\n    @@row ||= begin\n      def m60; end\n    end\n  end\nend\n",
     m61: "$row ||= (def m61; end)\n",
-    m62: "unless Object.const_defined?(\"A::F8\")\n  F8 = Class.new do def m62; end end\nend\n"
+    m62: "unless Object.const_defined?(\"A::F8\")\n  F8 = Class.new do def m62; end end\nend\n",
+    # #655: the reload text checks `defined?` at the lambda store, and this
+    # constant has another scope there, so it stays marked.
+    m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",
+    # #655: a `rescue` around the store could catch the guard's raise. Such a
+    # store is not a placed lambda store, so its def stays marked.
+    m64: "begin\n  F = -> { X ||= Struct.new(:a) do def m64; end end }\nrescue StandardError\n  nil\nend\n"
   }.freeze
+
+  # #655: the same for a constant under `class << self` or with a parent
+  # that is not a constant scope. Redefine cannot place these defs either
+  # (an older limit), so only the reload mark is asserted.
+  def test_a_stored_lambda_write_the_store_cannot_see_stays_marked
+    ["G = ->(m) { m::GRow ||= Struct.new(:v) do def zz; end end }\n",
+     "F = -> { class << self\n  X ||= Struct.new(:a) do def zz; end end\nend }\n"].each do |src|
+      with_source(src) do |path|
+        subject = Mutineer::Project.discover([path]).find { |s| s.name == :zz }
+        assert subject.not_reloaded, src
+      end
+    end
+  end
 
   # The guard does not define the tested name, the def is in the `else`
   # branch, the guard is not negated, the write is `&&=`, or the predicate is

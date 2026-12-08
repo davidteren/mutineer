@@ -376,14 +376,42 @@ module Mutineer
     # @return [Array(String, Hash{Symbol => Object}, nil)] the text to load, and
     #   the hook-def values of {hook_mutant}, or nil.
     def self.reload_code(mutated, mutation, subject, source, reach_path: nil, reach_key: nil)
+      # The names come from the original text: a mutant inside a def can
+      # change a call there, and discovery read the original text.
+      program = Parser.parse_string(source).value
       if subject&.reload_hook_call
         code, hook_def = hook_mutant(mutated, mutation, subject, source, reach_path: reach_path, reach_key: reach_key)
       else
-        code = ReachProbe.wrap_mutation(mutated, mutation, reach_path, reach_key)
+        code = guard_built_constant(ReachProbe.wrap_mutation(mutated, mutation, reach_path, reach_key), mutation, program)
       end
-      # The names come from the original text: a mutant inside a def can
-      # change a call there, and discovery read the original text.
-      [keep_live_superclasses(code, Project.unkept_constant_names(Parser.parse_string(source).value)), hook_def]
+      [keep_live_superclasses(code, Project.unkept_constant_names(program)), hook_def]
+    end
+
+    # `code` with a guard before the stored lambda when the mutant is in the
+    # value of one of its {Project.deferred_or_writes}: the guard raises
+    # ({ReloadGuards.raise_built}) when the constant is already set, because
+    # code outside the file called the lambda before the mutant load, and the
+    # `||=` would not build the mutated class (#655). The guard goes at the
+    # start of the store, which comes before the mutant, so its offset in the
+    # original text holds in `code`. It adds no line. `defined?` there sees
+    # the constant as the `||=` does: the lambda has the scope of its store.
+    #
+    # @param code [String] the mutated text.
+    # @param mutation [Mutineer::Mutation]
+    # @param program [Prism::ProgramNode] the original file, parsed.
+    # @return [String]
+    def self.guard_built_constant(code, mutation, program)
+      write, store = Project.deferred_or_write_stores(program).find do |candidate, _|
+        value = candidate.value.location
+        mutation.start_offset >= value.start_offset && mutation.start_offset < value.end_offset
+      end
+      return code unless write
+
+      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : write.target.slice
+      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : store.target.slice
+      at = store.location.start_offset
+      guard = "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name})); "
+      code.byteslice(0...at) + guard + code.byteslice(at..)
     end
 
     # A new empty file for {ReloadGuards.callback_growth_log} (#479). The

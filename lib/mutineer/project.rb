@@ -332,12 +332,25 @@ module Mutineer
     # not skip them. Fail closed: any other call outside a stored lambda, a
     # `lambda` or `proc` block, and a lambda in a variable keep the `||=`
     # {Subject#not_reloaded}. A call from another file, or from boot code
-    # before the mutant load, is not seen here: that is the reload limit for
-    # state that other files set (docs/rails-setup.md).
+    # before the mutant load, is not seen here, so {JobPlan.reload_code}
+    # checks at the mutant load that the constant is not set yet, and the
+    # mutant scores `error` when it is ({ReloadGuards.raise_built}, #655).
+    # So a write must have the scope of its store: one inside a `class`,
+    # `module` or `class << x` statement in the lambda, or on a path whose
+    # parent is not a {constant_scope?} (`m::X ||=`), is left out (#655).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
     def self.deferred_or_writes(program)
+      deferred_or_write_stores(program).map(&:first)
+    end
+
+    # Each {deferred_or_writes} write with the constant write that stores
+    # its lambda (#655).
+    #
+    # @param program [Prism::ProgramNode] the parsed file.
+    # @return [Array<Array(Prism::Node, Prism::Node)>] each `||=` write and its store.
+    def self.deferred_or_write_stores(program)
       stores = []
       bodies = Set.new.compare_by_identity # the stored lambdas, whose calls run only when called
       named = Hash.new(0)
@@ -362,7 +375,7 @@ module Mutineer
       # every stored body, and a named one may run at load (`case 1 when G`).
       return [] if stores.any? { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
 
-      stores.flat_map { |store| or_writes(store.value) }
+      stores.flat_map { |store| or_writes(store.value).map { |write| [write, store] } }
     end
 
     # The nodes that read a constant by its name ({deferred_or_writes}).
@@ -412,12 +425,18 @@ module Mutineer
       end.map(&:first)
     end
 
-    # The constant `||=` writes in `node`, at any depth.
+    # The constant `||=` writes in `node`, at any depth, that have the
+    # constant scope of `node`: not inside a `class`, `module` or `class << x`
+    # statement, and not on a path whose parent is not a {constant_scope?}
+    # (#655).
     #
     # @param node [Prism::Node]
     # @return [Array<Prism::Node>]
     def self.or_writes(node)
-      own = node.is_a?(Prism::ConstantOrWriteNode) || node.is_a?(Prism::ConstantPathOrWriteNode) ? [node] : []
+      return [] if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::SingletonClassNode)
+
+      own = node.is_a?(Prism::ConstantOrWriteNode) ||
+            (node.is_a?(Prism::ConstantPathOrWriteNode) && constant_scope?(node.target.parent)) ? [node] : []
       own + node.compact_child_nodes.flat_map { |child| or_writes(child) }
     end
 
