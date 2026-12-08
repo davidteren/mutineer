@@ -2096,7 +2096,7 @@ class ProjectTest < Minitest::Test
     "Row = Module.new\nklass.const_set(name, make)\n" => %i[Row],
     "Row = Struct.new(:a)\nconst_set(name, make)\n" => [],
     "Row = Module.new\nconst_set(name, make)\n" => %i[Row],
-    # A computed write into `Object` may write the name of a `Module.new`.
+    # A computed write into `Object` may replace `Module`, which a `Module.new` calls.
     "module Errs\nRow = Struct.new(:a)\nend\nconst_set(name, make)\n" => [],
     "module Errs\nN = Module.new\nend\nconst_set(name, make)\n" => %i[N],
     # A `const_set` in a builder block writes into the new class (PR #711).
