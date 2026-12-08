@@ -838,7 +838,7 @@ module Mutineer
       ran = lambda do |lines|
         lines.any? { |l| l != def_line && body.cover?(l) && coverage_map.ran_at_load?(source_file, l) }
       end
-      return true if ran.call(StatementLines.for(subject.def_node, source, mutation.start_offset))
+      return true if ran.call(StatementLines.for(subject.def_node, source, mutation.start_offset, upto: mutation.end_offset))
 
       ran.call(StatementLines.stored_method_lines(subject.def_node, source, mutation.start_offset))
     end

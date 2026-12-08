@@ -368,6 +368,9 @@ A `define_method` or `define_singleton_method` whose line ran at load counts too
 stores (#435). `each` with an empty array can count the line without running
 its block. When that `each` shares the line with `define_method`, the call can still be `ran_at_load` (#286).
 Code that runs only sometimes, such as the body of `x if c`, does not.
+A mutant that replaces a whole conditional statement that ran at load, such as removing all of `x if c`, is
+marked, under both strategies (#589). A mutant inside a conditional branch of a method that ran at load, such as
+`x` in `x if c`, is still not marked (#589).
 
 After 1.9.0, an in-process or `--daemon` run also gives this status to a survivor in another block or lambda literal
 (#493). Two conditions apply: the call that holds the block ran at load, and the mutated expression did not return

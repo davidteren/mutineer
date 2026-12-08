@@ -313,6 +313,15 @@ class RunnerTest < Minitest::Test
     assert_equal :uncapturable, selection(source, "x * 2", {}, load_lines: [2], uncapturable: true)[1].status
   end
 
+  # #589: a mutant that replaces the whole `base *= 2 if double` changes a
+  # statement that ran when its line ran at load. A mutant inside the branch
+  # still is not ran_at_load.
+  def test_a_mutant_of_a_whole_conditional_statement_is_ran_at_load
+    source = "def f(base, double = true)\n  base *= 2 if double\n  base + 0\nend\n"
+    assert_equal :ran_at_load, selection(source, "base *= 2 if double", {}, load_lines: [2, 3])[1].status
+    assert_equal :no_coverage, selection(source, "base *= 2", {}, load_lines: [2, 3])[1].status
+  end
+
   # #187: `x if c` counts its line when `c` is checked, also when `x` never
   # runs, so a mutant in `x` did not run at load.
   def test_coverage_selection_does_not_count_code_that_runs_only_sometimes
