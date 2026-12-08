@@ -213,6 +213,7 @@ mutineer run <source...> [--test <test>...] [options]
 mutineer init [--rails] [--force]
 mutineer triage REPORT.json --reason TEXT (--id ID ... | --all)
 mutineer migrate <source...> [--dry-run] [--operators LIST]
+mutineer matrix merge REPORT.json...
 mutineer config cache_dir|baseline [run options]
 ```
 
@@ -220,6 +221,8 @@ mutineer config cache_dir|baseline [run options]
 `--id ID` selects one survivor. Repeat `--id` for several. `--all` selects every survivor.
 A copy id selects that survivor and every id in its `copies`.
 Paste every entry. An entry ignores only its own id.
+
+`mutineer matrix merge REPORT.json...` merges the `--format json` reports of `--matrix` runs over different sources, such as split CI jobs, into one kill matrix. It prints JSON with the kill counts, blind tests and redundant tests that one `--matrix` run over all those mutants would report, with no score or run totals: its `summary` holds only `id_format`. The reports must come from the same code and tests; Mutineer cannot check that yet ([#732](https://github.com/davidteren/mutineer/issues/732)). A report whose matrix has no rows, such as a `--since` run with nothing to test, adds nothing. It exits 2 when two reports share a mutant or one report lists a mutant twice, when a report has no matrix, or when a report is merged or malformed. See [Merged kill matrix](https://davidteren.github.io/mutineer/json-schema.html#merged-matrix).
 
 `migrate --dry-run` lists `ignore:` entries that match no mutant in the sources and operators you pass. It writes nothing and exits 1 when any entry matches nothing. Run it over every source. `run` warns once for each such entry in that run, lists the ids under `summary.unmatched_ignores`, and still exits 0. `--since` does not warn about an entry whose mutant sits outside the diff. A run of some files warns only about entries those files and operators do not match. A source you passed that has no paired test is skipped, but its mutants still count for ignore matching, so `run` and `run --dry-run` agree; they stay out of the score and cannot fail `--threshold` (see [unpaired counts](https://github.com/davidteren/mutineer/blob/main/docs/json-schema.md)). `--only` skips the check. See [Mutant ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids).
 

@@ -234,3 +234,26 @@ Every mutant with a covering test set runs that full set, costing as much as a s
 
 The matrix checks only this run's mutants. Blind tests may protect other behaviour.
 Do not delete a blind test until its rows are complete.
+
+### Merging split runs
+
+When CI splits the sources across jobs, each job's matrix covers only its own mutants. A test can then look blind in one job and kill a mutant in another. Merge the jobs' JSON reports to get the labels over every mutant:
+
+```sh
+mutineer matrix merge part1.json part2.json part3.json > matrix.json
+```
+
+The merged matrix has the kill counts, blind tests and redundant tests that one `--matrix` run over all those mutants would report. It is JSON only, with no score or run totals: its `summary` holds only `id_format`. It is the same bytes in any argument order.
+
+Check that the merged `matrix.complete` is `true` before you delete a blind test. An incomplete row in any report leaves it `false`.
+
+| Rule | Detail |
+| --- | --- |
+| Same code | Every report must come from the same code and tests. A report does not record its commit, so Mutineer cannot check this yet ([#732](https://github.com/davidteren/mutineer/issues/732)). |
+| Different mutants | A mutant in two reports exits 2 and names the id and both files. A mutant twice in one report exits 2 and names the id and that file. |
+| Empty reports | A report whose matrix has no rows, such as a `--since` run with nothing to test, adds nothing |
+| Refused reports | A report without `--matrix`, already merged, older than schema `1.5`, or malformed exits 2 |
+| Test identity | File plus id. When reports name a test differently, the name that sorts first is kept. |
+| Baseline and triage | `--baseline` and `triage` refuse a merged report |
+
+See [Merged kill matrix](https://davidteren.github.io/mutineer/json-schema.html#merged-matrix) for the document and every refusal.
