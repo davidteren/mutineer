@@ -215,6 +215,17 @@ class BaselineTest < Minitest::Test
     end
   end
 
+  # A merged kill matrix lists no survivors, so it cannot stand for a run.
+  def test_load_refuses_a_merged_kill_matrix_as_baseline
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "merged.json")
+      File.write(path, JSON.generate({ "schema_version" => "1.13", "merged_matrix" => true,
+                                       "summary" => { "id_format" => 2 }, "matrix" => {} }))
+      err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+      assert_match(/is a merged kill matrix/, err.message)
+    end
+  end
+
   # --- rendering: the delta facts reach human stdout + the additive json block ---
 
   def render(results, delta, format:)
