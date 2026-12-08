@@ -185,8 +185,7 @@ class MatrixMergeTest < Minitest::Test
   end
 
   def test_a_refused_report_stops_the_merge_with_exit_2_naming_its_file
-    assert_refused({ "good.json" => good, "plain.json" => bad { |d| d.delete("matrix") } },
-                   "plain.json has no matrix block")
+    assert_refused({ "good.json" => good, "empty.json" => report([]) }, "empty.json has an empty matrix")
   end
 
   def test_a_file_that_is_not_json_is_refused
