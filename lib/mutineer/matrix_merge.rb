@@ -77,10 +77,10 @@ module Mutineer
         summary: { id_format: Reporter::ID_FORMAT },
         matrix: {
           complete: rows.all? { |row| row[:complete] },
-          tests: tests.each_with_index.map { |test, i| test_json(test).merge(kills: kills[i]) },
+          tests: tests.each_with_index.map { |test, i| Reporter.test_json(test).merge(kills: kills[i]) },
           mutants: rows,
-          blind: blind.map { |i| test_json(tests[i]) },
-          redundant: redundant.map { |i| test_json(tests[i]) }
+          blind: blind.map { |i| Reporter.test_json(tests[i]) },
+          redundant: redundant.map { |i| Reporter.test_json(tests[i]) }
         }
       }
     end
@@ -93,9 +93,9 @@ module Mutineer
     # @param index [Hash{Array(String, String) => Integer}] `[file, id]` => its index in the merged tests.
     # @return [Array<Hash>] the merged `matrix.mutants`.
     def self.merged_rows(reports, index)
-      reports.flat_map(&:rows)
-             .map { |row| row.merge(killed_by: row[:killed_by].map { |key| index.fetch(key) }.sort) }
-             .sort_by { |row| [row[:file].to_s, row[:line].to_i, row[:operator].to_s, row[:id]] }
+      Reporter.sort_matrix_rows(reports.flat_map(&:rows).map do |row|
+        row.merge(killed_by: row[:killed_by].map { |key| index.fetch(key) }.sort)
+      end)
     end
 
     # Refuses a mutant id that two reports share, or that one report path lists
@@ -133,16 +133,6 @@ module Mutineer
         names[key] = name if !names.key?(key) || name < names[key]
       end
       names.map { |(file, id), name| [file, name, id] }.sort
-    end
-
-    # One test as JSON, as {Reporter} writes it: its file, name and id.
-    #
-    # @api private
-    # @param test [Array(String, String, String)] a `[file, name, id]` test.
-    # @return [Hash]
-    def self.test_json(test)
-      file, name, id = test
-      { file: file, name: name, id: id }
     end
 
     # One input report's matrix, checked against docs/json-schema.md. Tests
