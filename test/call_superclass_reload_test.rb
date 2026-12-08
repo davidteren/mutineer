@@ -946,6 +946,36 @@ class CallSuperclassReloadTest < Minitest::Test
     end
   end
 
+  # #655: the hook-def path ({JobPlan.hook_mutant}) gets the guard too, at
+  # the store, whether the hook call comes after the store or before it (then
+  # the added def text moves the store). Discovery gives no such subject:
+  # a file with a concern hook call has no deferred `||=` (#655). So the
+  # test sets the hook call by hand.
+  def test_the_reload_text_of_a_hook_def_guards_a_constant_the_stored_lambda_builds
+    guard = '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X)); F ='
+    { "module HookAfter\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" => "Struct.new(:v)",
+      "HookBefore = Struct.new(:a) do\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
+        "Struct.new(:a)" }.each do |source, hook_text|
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "hook.rb")
+        File.write(path, source)
+        subject = Mutineer::Project.discover([path]).find { |s| s.name == :big? }
+        hook_at = source.index(hook_text)
+        nodes = [Prism.parse(source).value]
+        nodes.concat(nodes.shift.compact_child_nodes) until nodes.first.is_a?(Prism::CallNode) && nodes.first.location.start_offset == hook_at
+        subject.reload_hook_call = nodes.first
+        at = source.index("v > 1") + 2
+        mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
+        mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
+        code, hook_def = Mutineer::JobPlan.reload_code(mutated, mutation, subject, source)
+        refute_nil hook_def
+        assert_includes code, guard
+        assert_includes code, "::Mutineer::ConcernBlocks.store_hook_def do"
+        assert_empty Prism.parse(code).errors, code
+      end
+    end
+  end
+
   # #655: test the rule, not the example. For every mutant of the stored-lambda
   # fixtures, the reload text parses and keeps the line count of the source.
   def test_every_stored_lambda_mutant_has_a_reload_text_that_parses
