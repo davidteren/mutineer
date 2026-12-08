@@ -233,6 +233,8 @@ class MatrixMergeTest < Minitest::Test
       "a report older than the matrix" => [bad { |d| d["schema_version"] = "1.4" }, %(schema_version "1.4")],
       "a 2.0 report" => [bad { |d| d["schema_version"] = "2.0" }, %(schema_version "2.0")],
       "old-format ids" => [bad { |d| d["summary"].delete("id_format") }, "does not have summary.id_format 2"],
+      "a summary that is a list" => [bad { |d| d["summary"] = [] }, "does not have summary.id_format 2"],
+      "a summary that is text" => [bad { |d| d["summary"] = "2" }, "does not have summary.id_format 2"],
       "a document that is not an object" => [[], "is not a Mutineer JSON report"]
     }.each do |label, (doc, message)|
       assert_report_refused(doc, message, label: label)

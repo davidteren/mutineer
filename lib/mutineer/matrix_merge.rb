@@ -219,7 +219,8 @@ module Mutineer
         unless version.is_a?(String) && (minor = version[/\A1\.(\d+)\z/, 1]) && minor.to_i >= FIRST_MATRIX_MINOR
           check.refuse("has schema_version #{version.inspect}. matrix merge reads schema 1.5 or a later 1.x")
         end
-        return if doc.dig("summary", "id_format") == Reporter::ID_FORMAT
+        summary = doc["summary"]
+        return if summary.is_a?(Hash) && summary["id_format"] == Reporter::ID_FORMAT
 
         check.refuse("does not have summary.id_format #{Reporter::ID_FORMAT}. " \
                      "Run it again with this version of Mutineer")
