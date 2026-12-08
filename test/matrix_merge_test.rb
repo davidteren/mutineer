@@ -226,6 +226,8 @@ class MatrixMergeTest < Minitest::Test
       "a string flag" => [bad { |d| d["matrix"]["complete"] = "true" }, "matrix.complete \"true\", which should be true or false"],
       "a row with no id" => [bad { |d| d["matrix"]["mutants"][0].delete("id") }, "matrix.mutants[0].id missing or null"],
       "a test with a number for a name" => [bad { |d| d["matrix"]["tests"][0]["name"] = 7 }, "matrix.tests[0].name 7"],
+      "a test with an empty id" => [bad { |d| d["matrix"]["tests"][0]["id"] = "" },
+                                    %(matrix.tests[0].id "", which should be a non-empty string)],
       "a row that is not an object" => [bad { |d| d["matrix"]["mutants"] = [1] }, "matrix.mutants[0] 1, which should be an object"],
       "tests that are not a list" => [bad { |d| d["matrix"]["tests"] = {} }, "matrix.tests {}, which should be a list"],
       "a report older than the matrix" => [bad { |d| d["schema_version"] = "1.4" }, %(schema_version "1.4")],
@@ -235,6 +237,14 @@ class MatrixMergeTest < Minitest::Test
     }.each do |label, (doc, message)|
       assert_report_refused(doc, message, label: label)
     end
+  end
+
+  # RSpec gives an example with no description and no matcher an empty name,
+  # and a run writes it as it is.
+  def test_a_test_with_an_empty_name_is_read
+    unnamed = ["s_spec.rb", "", "./s_spec.rb[1:1]"]
+    report = Mutineer::MatrixMerge::Report.from_doc("in.json", report([["m1", [unnamed], true]], blind: [A]))
+    assert_equal [A, unnamed], report.tests
   end
 
   # Schema 1.5 added the matrix, and later 1.x minors only add keys.

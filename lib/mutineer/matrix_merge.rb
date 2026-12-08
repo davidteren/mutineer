@@ -271,7 +271,9 @@ module Mutineer
       # @return [Array(String, String, String)] the `[file, name, id]` test.
       def test(test, field, kills: false)
         object(test, field)
-        file, name, id = %w[file name id].map { |key| string(test[key], "#{field}.#{key}") }
+        file = string(test["file"], "#{field}.file")
+        name = display_name(test["name"], "#{field}.name")
+        id = string(test["id"], "#{field}.id")
         count(test["kills"], "#{field}.kills") if kills
         [file, name, id]
       end
@@ -339,6 +341,16 @@ module Mutineer
       # @return [String]
       def string(value, field)
         value.is_a?(String) && !value.empty? ? value : wrong(field, "a non-empty string", value)
+      end
+
+      # A test's display name: a string, which may be empty. RSpec leaves it
+      # empty for an example with no description and no matcher.
+      #
+      # @param value [Object] the field's value.
+      # @param field [String] the field's path, for the message.
+      # @return [String]
+      def display_name(value, field)
+        value.is_a?(String) ? value : wrong(field, "a string", value)
       end
 
       # A string field that may be null.
