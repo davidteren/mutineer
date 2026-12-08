@@ -1,0 +1,29 @@
+.expectation-fit/decisions/coverage-and-test-selection.md
+  s_7e32167d469d48::t_b60af1bd7acf88 26
+CHANGELOG.md
+  s_7e32167d469d48::t_554de1f640840d 11-12
+README.md
+  s_7e32167d469d48::t_94b0a75a755c74 180
+docs/cli.md
+  s_7e32167d469d48::t_370f7984210e15 191-205,274-276
+lib/mutineer/coverage_map/cache.rb
+  s_7e32167d469d48::t_5661e9702d952d 106-107,172
+test/partial_recapture_rule_test.rb
+  s_7e32167d469d48::t_c5674486d325cd 112-120,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fa578c3049a35dc4b418b22e7fa2738d76937fb",
+  "prompts": {},
+  "sessions": {
+    "s_7e32167d469d48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b76acab0-8d49-4232-8caf-fb59237e1aed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
