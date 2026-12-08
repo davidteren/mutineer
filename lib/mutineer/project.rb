@@ -348,8 +348,8 @@ module Mutineer
     # So a write must have the scope of its store: one inside a `class`,
     # `module` or `class << x` statement in the lambda, or on a path whose
     # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is
-    # a store under any `rescue` clause or `rescue` modifier, which would
-    # swallow that check (#655).
+    # a store under a `rescue` clause, a `rescue` modifier or an `ensure`,
+    # which could swallow that check (#655).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
@@ -376,20 +376,22 @@ module Mutineer
           return [] if DISPATCH_NODES.any? { |type| node.is_a?(type) }
           return [] if node.is_a?(Prism::CallNode) && !load_safe_call?(node)
         end
-        # A `rescue` around the store would swallow the {JobPlan.guard_built_constant} raise (#655).
-        rescued ||= (node.is_a?(Prism::BeginNode) && !node.rescue_clause.nil?) || node.is_a?(Prism::RescueModifierNode)
-        if node.is_a?(Prism::StatementsNode) && !rescued
+        # A `rescue`, or an `ensure` that can `break` or `return`, around the
+        # store would swallow the {JobPlan.guard_built_constant} raise (#655).
+        rescued ||= (node.is_a?(Prism::BeginNode) && (node.rescue_clause || node.ensure_clause)) ||
+                    node.is_a?(Prism::RescueModifierNode)
+        if node.is_a?(Prism::StatementsNode)
           found = lambda_stores(node, node.equal?(program.statements))
-          stores.concat(found)
+          stores.concat(found.map { |store| [store, rescued] })
           found.each { |store| bodies << store.value }
         end
         node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child), rescued] }
       end
       # One named store fails the whole file: the walk skipped the calls in
       # every stored body, and a named one may run at load (`case 1 when G`).
-      return [] if stores.any? { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
+      return [] if stores.any? { |store, _| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
 
-      stores.flat_map { |store| or_writes(store.value).map { |write| [write, store] } }
+      stores.reject(&:last).flat_map { |store, _| or_writes(store.value).map { |write| [write, store] } }
     end
 
     # The nodes that read a constant by its name ({deferred_or_writes}).

@@ -1708,8 +1708,21 @@ class ProjectTest < Minitest::Test
     m65: "begin\n  F = -> { X ||= Struct.new(:a) do def m65; end end }\n  nil\nrescue StandardError\n  nil\nend\n",
     m66: "class C\n  F = -> { X ||= Struct.new(:a) do def m66; end end }\n  nil\nrescue StandardError\n  nil\nend\n",
     m67: "begin\n  F = -> { X ||= Struct.new(:a) do def m67; end end }\n  nil\nend rescue nil\n",
-    m68: "(F = -> { X ||= Struct.new(:a) do def m68; end end }; nil) rescue nil\n"
+    m68: "(F = -> { X ||= Struct.new(:a) do def m68; end end }; nil) rescue nil\n",
+    m69: "while true\n  begin\n    F = -> { X ||= Struct.new(:a) do def m69; end end }\n    nil\n  ensure\n    break\n  end\nend\n"
   }.freeze
+
+  # #655: a store under a `rescue` is left out alone. Its lambda's calls
+  # still run only when called, so a plain store in the same file is placed.
+  def test_a_rescued_store_leaves_the_other_stores_placed
+    src = "G = -> { X ||= Struct.new(:a) do def kept; end end }\n" \
+          "begin\n  F = -> { Y ||= Struct.new(:b) do def held; end end; puts 1 }\n  nil\nrescue StandardError\n  nil\nend\n"
+    with_source(src) do |path|
+      subjects = Mutineer::Project.discover([path])
+      refute subjects.find { |s| s.name == :kept }.not_reloaded
+      assert subjects.find { |s| s.name == :held }.not_reloaded
+    end
+  end
 
   # #655: the same for a constant under `class << self` or with a parent
   # that is not a constant scope. Redefine cannot place these defs either
