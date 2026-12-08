@@ -103,6 +103,8 @@ module Mutineer
       # and a change to which tests pair with a source (#421). A body edit
       # that adds or removes lines moves the saved load lines of that source
       # to their new place (#597), in a copy of `cached` under `"cached"`.
+      # A kept test that reads a line number at run time can keep an old
+      # entry (#723).
       #
       # @api private
       # @param cached [Hash, nil] parsed coverage.json.
@@ -167,7 +169,7 @@ module Mutineer
       # with its saved and current line tables. Nil when a saved table is
       # missing or malformed, or the row count changed: the run then captures
       # every test, with no message. Also nil, with a message, when a moved
-      # source reads `__LINE__` outside a method body (#597).
+      # source reads `__LINE__` outside a method body (#597, limit #724).
       #
       # @api private
       # @param saved [Object] the `"def_lines"` entry of a parsed coverage.json.

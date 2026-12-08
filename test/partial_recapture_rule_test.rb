@@ -109,8 +109,17 @@ class PartialRecaptureRuleTest < Minitest::Test
   # The saved keys that must equal a full capture.
   KEYS = %w[map load_lines load_methods load_method_bodies def_lines load_line_pairs].freeze
 
+  # Seeds for each mode (seeds 2 to 6 take the partial path in both). The full
+  # run (40 each, about 5 minutes) is too slow
+  # for every suite run, so it runs when MUTINEER_FULL_RULE_TEST is set.
+  SEEDS = if ENV["MUTINEER_FULL_RULE_TEST"]
+            { "standalone" => 40, "boot" => 40 }
+          else
+            { "standalone" => 6, "boot" => 10 }
+          end.freeze
+
   def test_partial_recapture_after_a_body_edit_equals_a_full_capture
-    { "standalone" => 40, "boot" => 12 }.each do |mode, seeds|
+    SEEDS.each do |mode, seeds|
       partial = 0
       seeds.times do |seed|
         partial += 1 if assert_seed_equals_full_capture(mode, seed)
