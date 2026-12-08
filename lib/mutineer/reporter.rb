@@ -39,7 +39,7 @@ module Mutineer
     UNRUN_SHARE_LIMIT = 0.10
 
     # The JSON report's `schema_version` (see docs/json-schema.md).
-    SCHEMA_VERSION = "1.12"
+    SCHEMA_VERSION = "1.13"
 
     # The `summary.id_format` of every JSON document: how mutant ids are made
     # (see docs/json-schema.md). A report without the key has old-format ids.

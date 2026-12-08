@@ -15,7 +15,7 @@ wall-clock values `timing` and each entry's `seconds` change from run to run (sc
 
 ## Versioning contract
 
-The top-level `schema_version` (a string, e.g. `"1.12"`) follows these rules:
+The top-level `schema_version` (a string, e.g. `"1.13"`) follows these rules:
 
 - **Additive changes** (new keys on existing objects, new top-level keys) bump the **minor** version
   (`1.0` → `1.1`). Existing keys keep their meaning. Consumers MUST ignore unknown keys.
@@ -40,7 +40,7 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 
 ```jsonc
 {
-  "schema_version": "1.12",
+  "schema_version": "1.13",
   "summary":      { /* run totals, see below */ },
   "survivors":    [ /* mutants the suite failed to catch; review for test gaps or equivalent behaviour */ ],
   "killed":       [ /* mutants a test caught; ids for joining runs (#361) and the diff (#498) */ ],
@@ -538,11 +538,12 @@ still stops the run, even in a suite that also has a parallel class. The databas
 queued tests follows the queue order, not the order the threads finish (#347).
 
 Each redundant test is judged on its own. Two redundant tests can be the only killers of one mutant, so
-delete them one at a time and re-run after each. Every answer covers this run's mutants only.
+delete them one at a time and re-run after each. Every answer covers this run's mutants only. To get the
+answers for several runs over different sources, merge their reports (see "Merged kill matrix" below).
 
 ### `baseline` (object, only with `--baseline`)
 
-The delta versus the prior `--format json` report, matched by `id`. A baseline without `summary.id_format` also matches on old-format ids (counted in `summary.legacy_id_matches.baseline`):
+The delta versus the prior `--format json` report, matched by `id`. A merged kill matrix (see below) is refused with exit 2: it lists no survivors. A baseline without `summary.id_format` also matches on old-format ids (counted in `summary.legacy_id_matches.baseline`):
 
 | Key | Type | Meaning |
 |-----|------|---------|
@@ -584,14 +585,14 @@ completeness is the one worth retrying rather than blaming on the tests.
 
 ## Dry-run JSON (`--dry-run --format json`)
 
-Additive (schema `1.10`, #362). The dry-run document reports schema `1.12` and gained no key in it. It has no `callback_growth`.
+Additive (schema `1.10`, #362). The dry-run document reports schema `1.13` and gained no key in it. It has no `callback_growth`.
 `mutineer run … --dry-run --format json` prints a candidate list
 instead of the human breakdown. `--output` writes that document the same way a completed run's
 report does. `--format html` under `--dry-run` stays human and warns that the format is unused.
 
 ```jsonc
 {
-  "schema_version": "1.12",
+  "schema_version": "1.13",
   "summary": {
     "id_format": 2,
     "total": 0,
@@ -617,3 +618,54 @@ report carries, so a consumer that joins by id does not treat a missing key as t
 `mutants[].copies` lists the ids for a candidate this document prints. The count also includes a
 repeat of an ignored mutant, which has no row here. A finished run lists that id on `ignored[].copies`.
 A candidate that did not re-parse has no row, and its repeats are not in the count.
+
+## Merged kill matrix (`mutineer matrix merge`)
+
+Added in schema `1.13` (#690). `mutineer matrix merge REPORT.json...` reads the `--format json` reports of
+`--matrix` runs over different sources, such as CI jobs that each mutate part of the project, and prints
+one document on stdout. It writes no file.
+
+```jsonc
+{
+  "schema_version": "1.13",
+  "merged_matrix": true,
+  "summary": { "id_format": 2 },
+  "matrix": { /* complete, tests[], mutants[], blind[], redundant[], as in `matrix` above */ }
+}
+```
+
+These four keys are the whole document. `merged_matrix` is `true` only in a merged document. `summary`
+holds only `id_format`: the document has no counts, no score and no survivor lists, so read those in each
+run's own report.
+
+`matrix` has the keys, sort orders and meanings of a run's `matrix` block, over the mutants of every
+report. It gives the tests, kill counts, killers, `blind[]`, `redundant[]` and `complete` that one
+`--matrix` run over all those mutants would give:
+
+- `tests[]` lists each test once, by `file` and `id`. When the reports name one test differently (an RSpec
+  example worded from its matcher, say), the merge keeps the name that sorts first.
+- `mutants[]` holds every report's rows. `killed_by` holds indexes into the merged `tests[]`, and `kills`
+  and `redundant[]` are worked out again from those rows. A test that is redundant in one report can be the
+  only killer of a mutant in another, and then it is not redundant.
+- `blind[]` lists the tests that are blind in at least one report and kill no mutant in any report.
+- `complete` is `true` only when every row is complete. Kills in an incomplete row still count.
+
+For the same reports, the output is the same bytes in any argument order.
+
+The reports must come from runs of the same code and the same tests. A report does not record its commit,
+so Mutineer cannot check this: merging reports from different code gives a matrix that matches no run.
+
+`matrix merge` exits 0 on success. It exits 2, writes nothing on stdout, and names the problem when:
+
+- no report is given, or a report is missing, cannot be read or is not JSON.
+- a mutant `id` is in two reports, or twice in one. The message names the id and both files.
+- a report has no `matrix` block (run it with `--matrix --format json`), or its matrix has no rows. A
+  report with no rows comes from a run in which no mutant ran, so it adds nothing to the merge; it is
+  refused because a split CI job that ran nothing usually has the wrong sources or tests.
+- a report is itself a merged document. Merge the reports it came from instead.
+- a report's `schema_version` is older than `1.5` or is not `1.x`, or its `summary.id_format` is not `2`.
+- a report's matrix is malformed: a field has the wrong type, a `killed_by` index is outside `tests[]` or
+  names one killer twice, a test is listed twice in `tests[]`, or a `blind[]` or `redundant[]` entry is not
+  in `tests[]`.
+
+`--baseline` and `mutineer triage` refuse a merged document with exit 2: it lists no survivors.
