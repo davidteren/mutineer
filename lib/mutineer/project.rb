@@ -376,8 +376,8 @@ module Mutineer
           return [] if DISPATCH_NODES.any? { |type| node.is_a?(type) }
           return [] if node.is_a?(Prism::CallNode) && !load_safe_call?(node)
         end
-        # A `rescue`, or an `ensure` that can `break` or `return`, around the
-        # store would swallow the {JobPlan.guard_built_constant} raise (#655).
+        # A `rescue` or any `ensure` (it can `break`, `return` or raise) around
+        # the store could swallow the {JobPlan.guard_built_constant} raise (#655).
         rescued ||= (node.is_a?(Prism::BeginNode) && (node.rescue_clause || node.ensure_clause)) ||
                     node.is_a?(Prism::RescueModifierNode)
         if node.is_a?(Prism::StatementsNode)
