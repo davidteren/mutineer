@@ -1,0 +1,41 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_7e32167d469d48::t_cd2353554f3c38 21
+CHANGELOG.md
+  s_7e32167d469d48::t_413f0ae913769f 20-22
+docs/json-schema.md
+  s_7e32167d469d48::t_5a7b8a9f24a75d 172-175,303-307
+lib/mutineer/project.rb
+  s_7e32167d469d48::t_17f6e75f7701e1 21,556,851-856,858,860-862,864-879,881-903,905-906,908-915,917-927,929-930,935-976,1327-1330,1332,1532-1538,1540,1543-1544,1549,1557-1579,1616
+lib/mutineer/subject.rb
+  s_7e32167d469d48::t_680e93e986a800 36-44,83
+test/call_superclass_reload_test.rb
+  s_7e32167d469d48::t_e1bc1992e11273 572-599,604,615
+test/daemon_backend_contract_test.rb
+  s_7e32167d469d48::t_67005b6a80a838 604,606-620
+test/fixtures/guard_forms.rb
+  s_7e32167d469d48::t_c0efca2655b8c6 1-29
+test/fixtures/guard_forms_test.rb
+  s_7e32167d469d48::t_5a308f17e9d8d0 1-19
+test/fixtures/guard_return.rb
+  s_7e32167d469d48::t_f361b4d073e539 1-9
+test/fixtures/guard_return_test.rb
+  s_7e32167d469d48::t_d6f660eb2943d3 1-11
+test/project_test.rb
+  s_7e32167d469d48::t_17ee976a48e46e 1685-1699,1721-1729,1752-1787
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e17108d80248cd2cf5a890c3028907a281643ce",
+  "prompts": {},
+  "sessions": {
+    "s_7e32167d469d48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b76acab0-8d49-4232-8caf-fb59237e1aed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
