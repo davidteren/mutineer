@@ -61,8 +61,10 @@ module Mutineer
     # gets a new value on each load, so it is not kept ({rebuilt_names}); a
     # `const_set` with a computed name may write any constant, so then no
     # builder constant that reads a constant is kept, other than a core
-    # constant outside a class or module body ({rebuilt_constant?}). A builder with literal arguments only
-    # (`Row = Struct.new(:a)`) reads no constant and is still kept. Discovery
+    # constant outside a class or module body ({rebuilt_constant?}), and none
+    # when that `const_set` may write into `Object` ({top_level_set?}). A
+    # builder with literal arguments only (`Row = Struct.new(:a)`) reads no
+    # constant and is still kept. Discovery
     # ({SubjectVisitor}), {rebuilt_names} and the reload text
     # ({JobPlan.keep_live_superclasses}) all read this Set from the original
     # text, so a mutant cannot change which constants are kept.
@@ -158,13 +160,19 @@ module Mutineer
 
     # The children of `node`, each with whether it is inside a class, module
     # or singleton class body, for {rebuilt_constant?}. The superclass of a
-    # class statement is outside its body.
+    # class statement is outside its body. A `class Object` body is outside
+    # any body at top level, and a `class ::Object` body is outside at any
+    # depth: it opens the real `Object` (#575).
     #
     # @param node [Prism::Node]
     # @param nested [Boolean] whether `node` is inside such a body.
     # @return [Array<Array(Prism::Node, Boolean)>]
     def self.nested_children(node, nested)
-      inner = nested || (SCOPE_BODIES.any? { |type| node.is_a?(type) } && !object_body?(node))
+      inner = if object_body?(node)
+                nested && node.constant_path.is_a?(Prism::ConstantReadNode)
+              else
+                nested || SCOPE_BODIES.any? { |type| node.is_a?(type) }
+              end
       superclass = node.superclass if node.is_a?(Prism::ClassNode)
       node.compact_child_nodes.map { |child| [child, child.equal?(superclass) ? nested : inner] }
     end
@@ -190,9 +198,9 @@ module Mutineer
 
     # Whether a `const_set` call with a computed name may write a constant of
     # `Object`. A call with no receiver, or with `self`, may when it is outside
-    # any class or module body (a `class Object` body and the block of an
-    # {object_eval?} call count as outside). A call on `Object`, or on a value
-    # that is not a constant (`klass.const_set`, `self.class.const_set`), may
+    # any class or module body (a `class Object` body, and the block or body
+    # of an {object_eval?} call or def, count as outside). A call on
+    # `Object`, or on a value that is not a constant (`klass.const_set`, `self.class.const_set`), may
     # anywhere. A call on another constant (`Errs.const_set`) writes only into
     # that constant.
     #
@@ -210,15 +218,17 @@ module Mutineer
     # The calls whose block runs with the receiver as `self`.
     SELF_EVALS = %i[class_eval module_eval class_exec module_exec instance_eval instance_exec].freeze
 
-    # Whether `node` is a {SELF_EVALS} call whose receiver may be `Object`:
-    # `Object` itself or a value that is not a constant. A `const_set` with
-    # no receiver in its block may write a constant of `Object`, also inside
-    # a class or module body.
+    # Whether `node` is a {SELF_EVALS} call, or a def with a receiver
+    # (`def Object.make`), whose receiver may be `Object`: `Object` itself or
+    # a value that is not a constant. A `const_set` with no receiver in its
+    # block or body may write a constant of `Object`, also inside a class or
+    # module body.
     #
     # @param node [Prism::Node]
     # @return [Boolean]
     def self.object_eval?(node)
-      return false unless node.is_a?(Prism::CallNode) && SELF_EVALS.include?(sent_name(node))
+      return false unless node.is_a?(Prism::DefNode) ||
+                          (node.is_a?(Prism::CallNode) && SELF_EVALS.include?(sent_name(node)))
 
       receiver = node.receiver
       !receiver.nil? && !receiver.is_a?(Prism::SelfNode) && (!constant_reference?(receiver) || receiver.name == :Object)
