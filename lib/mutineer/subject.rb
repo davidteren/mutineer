@@ -33,10 +33,15 @@ module Mutineer
   # keeps ({Project.kept_constant_write?}) and whose block it does not run again
   # ({Project.reopened_write?}), such as `Point = Struct.new(:x) do ... end`
   # with an `alias_method` in the block (#503, #528); for a def inside the
-  # value of a constant `||=` write; and for a def inside the statements of
-  # `unless defined?(X)` or `if !defined?(X)` that write or open `X`
-  # ({Project.guarded_definition?}). The first load set the constant, so the
-  # second load skips that code (#529).
+  # value of a constant `||=` write; for a def in the code a guard skips once
+  # `X` is defined, when that code writes or opens `X` ({Project.guard_skipped}):
+  # the statements of `unless defined?(X)`, `if !defined?(X)` or
+  # `unless Object.const_defined?(:X)`, the `else` of `if defined?(X)`, the
+  # right side of `defined?(X) || ...`; for a def after a top-level
+  # `return if defined?(X)` when a later statement defines `X`
+  # ({Project.guard_return_offset}); and for a def in the value of an
+  # instance, class or global variable `||=`. The first load set the constant
+  # or the variable, so the second load skips that code (#529, #573).
   # `calls_define_callbacks` is true for a def that calls `define_callbacks`
   # or `define_model_callbacks` anywhere in its body (a nested def or block
   # too), or calls another such def of the same file by name or through
@@ -75,7 +80,7 @@ module Mutineer
     # cannot place a def inside a superclass expression ({#in_superclass_block},
     # #492), a def that a second load does not define again ({#not_reloaded}:
     # a kept builder block that does not run again, #528, or a `||=` value or
-    # a `defined?` guard, #529), a def that calls `define_callbacks`
+    # a `defined?` or `const_defined?` guard, #529, #573), a def that calls `define_callbacks`
     # ({#calls_define_callbacks}, #504), or a def that feeds a skip the file runs
     # while it loads ({#makes_load_time_skip}, #543).
     #

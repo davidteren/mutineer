@@ -569,11 +569,39 @@ class CallSuperclassReloadTest < Minitest::Test
   # #529: the JSON report counts each such mutant in `summary.unplaceable` and
   # lists it in `unplaceable[]`, so it has its place in the unrun share.
   def test_the_report_counts_a_definition_a_second_load_skips
+    doc, count = reload_json_report("or_constant.rb", "or_constant_test.rb")
+    assert_operator count, :>=, 5
+      assert_equal count, doc["summary"]["unplaceable"]
+      assert_equal count, doc["unplaceable"].size
+    assert_equal %w[BlockedCell#three? GuardedCell#two? NegatedCell#five? OrCell#one? StatedCell#four?],
+                 doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
+  end
+
+  # #573: the other guard forms. Under reload each method a second load skips
+  # is `unplaceable`, and the report counts it. A platform guard reloads as
+  # usual. Redefine places and kills every method.
+  def test_reload_marks_the_other_guard_forms_unplaceable
+    [["guard_forms.rb", "guard_forms_test.rb", %w[GuardFive#five? GuardOne#one? GuardThree#three? GuardTwo#two?]],
+     ["guard_return.rb", "guard_return_test.rb", %w[GuardFour#four?]]].each do |source, test, skipped|
+      doc, count = reload_json_report(source, test)
+      assert_operator count, :>=, skipped.size
+      assert_equal count, doc["summary"]["unplaceable"]
+      assert_equal skipped, doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
+      redefine = run_strategy("redefine", sources: [source], test: test)
+      assert_equal ["killed"], redefine.values.flatten.uniq, source
+    end
+    reload = run_strategy("reload", sources: %w[guard_forms.rb], test: "guard_forms_test.rb")
+    assert_equal ["killed"], reload.fetch("GuardSix#six?").uniq
+  end
+
+  # @return [Array(Hash, Integer)] the JSON report of a reload run of one
+  #   source, and the number of its `unplaceable` results.
+  def reload_json_report(source, test)
     Dir.mktmpdir("mutineer-or-constant") do |cache|
       script = <<~RUBY
         require "mutineer"
         require "stringio"
-        config = Mutineer::Config.new(sources: ["or_constant.rb"], tests: ["or_constant_test.rb"],
+        config = Mutineer::Config.new(sources: [#{source.inspect}], tests: [#{test.inspect}],
                                       strategy: "reload", project_root: #{ROOT.inspect},
                                       cache_dir: #{cache.inspect}, jobs: 1)
         agg, source_map = Mutineer::Runner.execute(config)
@@ -584,13 +612,7 @@ class CallSuperclassReloadTest < Minitest::Test
       RUBY
       out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", script, chdir: ROOT)
       assert status.success?, err
-      doc = JSON.parse(out.lines[-2])
-      count = Integer(out.lines.last)
-      assert_operator count, :>=, 5
-      assert_equal count, doc["summary"]["unplaceable"]
-      assert_equal count, doc["unplaceable"].size
-      assert_equal %w[BlockedCell#three? GuardedCell#two? NegatedCell#five? OrCell#one? StatedCell#four?],
-                   doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
+      [JSON.parse(out.lines[-2]), Integer(out.lines.last)]
     end
   end
 

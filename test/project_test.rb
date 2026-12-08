@@ -1682,7 +1682,21 @@ class ProjectTest < Minitest::Test
          "Y = G\ncase 1\nin Y\nend\n",
     m47: "F = ->(_) { X ||= Struct.new(:a) do def m47; end end }\ncase 1\nwhen F ||= nil\nend\n",
     m48: "F = ->(_) { X ||= Struct.new(:a) do def m48; end end }\ncase 1\nwhen F &&= nil\nend\n",
-    m49: "F = ->(_) { X ||= Struct.new(:a) do def m49; end end }\ncase 1\nwhen F >>= ->(x) { x }\nend\n"
+    m49: "F = ->(_) { X ||= Struct.new(:a) do def m49; end end }\ncase 1\nwhen F >>= ->(x) { x }\nend\n",
+    # #573: the other guards that skip a definition once `X` is defined.
+    m50: "F1 = Struct.new(:v) do def m50; end end if !Object.const_defined?(:F1)\n",
+    m51: "defined?(F2) || (F2 = Struct.new(:v) do def m51; end end)\n",
+    m52: "if defined?(F3)\n  nil\nelse\n  class F3\n    def m52; end\n  end\nend\n",
+    m53: "return if defined?(F4)\nclass F4\n  def m53; end\nend\n",
+    m54: "class F5\n  @row ||= begin\n    def m54; end\n  end\nend\n",
+    m55: "unless Object.const_defined?(:F7)\n  class F7\n    def m55; end\n  end\nend\n",
+    m56: "defined?(T) ? nil : (T = Struct.new(:v) do def m56; end end)\n",
+    m57: "!defined?(T) && (T = Struct.new(:v) do def m57; end end)\n",
+    m58: "unless defined?(X)\n  Object.const_set(:X, 1)\n  def m58; end\nend\n",
+    m59: "return if defined?(X)\nmodule M\n  class X\n    def m59; end\n  end\nend\n",
+    m60: "class C\n  def self.row\n    @@row ||= begin\n      def m60; end\n    end\n  end\nend\n",
+    m61: "$row ||= (def m61; end)\n",
+    m62: "unless Object.const_defined?(\"A::F8\")\n  F8 = Class.new do def m62; end end\nend\n"
   }.freeze
 
   # The guard does not define the tested name, the def is in the `else`
@@ -1704,7 +1718,15 @@ class ProjectTest < Minitest::Test
     # The allow list: `require`, `attr_*`, visibility calls and class builders.
     n12: "require \"set\"\nmodule M\n  F = -> { X ||= Struct.new(:a) do def n12; end end }\n" \
          "  Y = Data.define(:b)\n  attr_reader :z\n  private_constant :Y\nend\n",
-    n13: "F = -> { X ||= Struct.new(:a) do def n13; end end }\nNAME = \"public_send\"\n"
+    n13: "F = -> { X ||= Struct.new(:a) do def n13; end end }\nNAME = \"public_send\"\n",
+    # #573: a guard that gives the same answer on each load, the branch that
+    # runs once `X` is defined, a hash `||=`, and a def before the `return`.
+    n14: "if defined?(JRUBY_VERSION)\n  def n14; end\nelse\n  def n14; end\nend\n",
+    n15: "if defined?(X)\n  def n15; end\nelse\n  X = 1\nend\n",
+    n16: "F6 = {}\nF6[:row] ||= Struct.new(:v) do def n16; end end\n",
+    n17: "def n17; end\nreturn if defined?(X)\nX = 1\n",
+    n18: "return if defined?(X)\ndef n18; end\n",
+    n19: "x ||= Struct.new(:v) do def n19; end end\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only
@@ -1725,6 +1747,42 @@ class ProjectTest < Minitest::Test
         refute subject.unplaceable?("reload"), src
       end
     end
+  end
+
+  # #573: what a guard predicate tests, `[name, flag]` with the flag true
+  # when the predicate is true once the name is defined, or nil.
+  GUARD_TESTS = {
+    "defined?(X)" => [:X, true],
+    "defined?(A::X)" => [:X, true],
+    "!defined?(X)" => [:X, false],
+    "not defined?(X)" => [:X, false],
+    "(defined?(X))" => [:X, true],
+    "!(!defined?(X))" => [:X, true],
+    "Object.const_defined?(:X)" => [:X, true],
+    "const_defined?(\"A::X\")" => [:X, true],
+    "!Object.const_defined?(:X)" => [:X, false],
+    "Object.const_defined?(name)" => nil,
+    "defined?(@x)" => nil,
+    "defined?(x)" => nil,
+    "x.nil?" => nil,
+    "defined?(X) && y" => nil,
+    "method_defined?(:x)" => nil
+  }.freeze
+
+  def test_guard_test_reads_each_predicate_form
+    GUARD_TESTS.each do |text, expected|
+      predicate = Mutineer::Parser.parse_string(text).value.statements.body.first
+      expected.nil? ? assert_nil(Mutineer::Project.guard_test(predicate), text) : assert_equal(expected, Mutineer::Project.guard_test(predicate), text)
+    end
+  end
+
+  # #573: a `const_set` counts as a definition for a guard only, so the
+  # constants reload keeps do not change.
+  def test_a_guarded_const_set_leaves_the_kept_constants_alone
+    bare = "X = Struct.new(:a)\nObject.const_set(:Y, 1)\n"
+    guarded = "X = Struct.new(:a)\nunless defined?(Y)\n  Object.const_set(:Y, 1)\nend\n"
+    assert_equal Mutineer::Project.unkept_constant_names(Mutineer::Parser.parse_string(bare).value),
+                 Mutineer::Project.unkept_constant_names(Mutineer::Parser.parse_string(guarded).value)
   end
 
   # #504: during a reload the guard skips a chain the class already has, with

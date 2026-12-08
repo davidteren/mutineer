@@ -18,7 +18,7 @@ module Mutineer
       subjects = Array(paths).flat_map do |path|
         result = Parser.parse_file(path)
         visitor = SubjectVisitor.new(path, plain_path_calls(result.value), unkept_constant_names(result.value),
-                                     deferred_or_writes(result.value))
+                                     deferred_or_writes(result.value), guard_return_offset(result.value))
         visitor.visit(result.value)
         visitor.promote_module_functions!
         exclude_ambiguous_hook_defs!(visitor.subjects, result.value)
@@ -553,7 +553,7 @@ module Mutineer
     end
 
     # Whether `node` is one pair of parentheses around one statement. Discovery
-    # ({guarded_definition?}) and the reload text ({JobPlan.kept_target}) look
+    # ({guard_test}) and the reload text ({JobPlan.kept_target}) look
     # through such parentheses with this one test.
     #
     # @param node [Prism::Node, nil]
@@ -848,38 +848,131 @@ module Mutineer
                        Prism::ConstantOperatorWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantPathOrWriteNode,
                        Prism::ConstantPathAndWriteNode, Prism::ConstantPathOperatorWriteNode].freeze
 
-    # Whether `node` is `unless defined?(X)` or `if !defined?(X)` (also
-    # `if not defined?(X)`, and inside one pair of parentheses), as a statement
-    # or as a modifier, whose statements define `X`: a constant write of any
-    # kind, a multiple-assignment target, or a `class X` or `module X`
-    # statement, at any depth (#529). The first load defined `X`, so a second
-    # load skips those statements. Names match by their last segment, so
+    # What a guard predicate tests (#573): `[X, true]` when the predicate is
+    # true once the constant `X` is defined, `[X, false]` when it is false
+    # then, and nil for any other predicate. It knows `defined?(X)`, a
+    # `const_defined?` call with any receiver whose first argument is a
+    # literal name (the last part of `"A::X"`), `!test`, `not test`, and one
+    # pair of parentheses around one statement. Names are last names, so
     # `defined?(A::X)` matches a write of `B::X`: that fails closed, to a
-    # counted `unplaceable`. A guard whose statements do not define `X`
-    # (`unless defined?(Rails)`) runs again on each load, so it does not match.
+    # counted `unplaceable`.
     #
-    # @param node [Prism::UnlessNode, Prism::IfNode]
-    # @return [Boolean]
-    def self.guarded_definition?(node)
-      predicate = node.predicate
+    # @param predicate [Prism::Node, nil]
+    # @return [Array(Symbol, Boolean), nil]
+    def self.guard_test(predicate)
       predicate = predicate.body.body.first while sole_statement_parentheses?(predicate)
-      if node.is_a?(Prism::IfNode)
-        return false unless predicate.is_a?(Prism::CallNode) && predicate.name == :! && predicate.receiver
-
-        predicate = predicate.receiver
-        predicate = predicate.body.body.first while sole_statement_parentheses?(predicate)
+      case predicate
+      when Prism::DefinedNode
+        [predicate.value.name, true] if constant_reference?(predicate.value)
+      when Prism::CallNode
+        if predicate.name == :! && predicate.receiver && predicate.arguments.nil?
+          name, defined = guard_test(predicate.receiver)
+          [name, !defined] if name
+        elsif predicate.name == :const_defined?
+          first = predicate.arguments&.arguments&.first
+          if (first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)) && first.unescaped.valid_encoding?
+            last = first.unescaped.split("::").last
+            [last.to_sym, true] if last
+          end
+        end
       end
-      return false unless predicate.is_a?(Prism::DefinedNode) && node.statements
+    end
 
-      guarded = predicate.value
-      return false unless guarded.is_a?(Prism::ConstantReadNode) || guarded.is_a?(Prism::ConstantPathNode)
+    # The code `node` skips once the constant `X` is defined, when that code
+    # defines `X` at any depth ({guard_defines?}), or nil (#529, #573). The
+    # first load defined `X`, so a second load skips that code. For an `if`
+    # or `unless` (a statement, a modifier or a ternary) whose predicate
+    # passes {guard_test}, it is the branch that runs while `X` is not
+    # defined: the statements of `unless defined?(X)` or
+    # `if !Object.const_defined?(:X)`, or the `else` of `if defined?(X)`. For
+    # `defined?(X) || ...` and `!defined?(X) && ...` it is the right side. A
+    # guard whose skipped code does not define `X` (`if defined?(JRUBY_VERSION)`)
+    # gives the same answer on each load, so it gives nil. The code names no
+    # Prism field that differs between Prism 1 and Prism 2.
+    #
+    # @param node [Prism::Node]
+    # @return [Prism::Node, nil] a direct child of `node`.
+    def self.guard_skipped(node)
+      name, defined = guard_test(node.left) if node.is_a?(Prism::OrNode) || node.is_a?(Prism::AndNode)
+      if name
+        branch = node.right if defined == node.is_a?(Prism::OrNode)
+      elsif node.is_a?(Prism::IfNode) || node.is_a?(Prism::UnlessNode)
+        name, defined = guard_test(node.predicate)
+        return nil unless name
 
-      nodes = [node.statements]
+        branch = taken_branch(node, node.is_a?(Prism::IfNode) ? !defined : defined)
+      end
+      branch if branch && guard_defines_in?(branch, name)
+    end
+
+    # One branch of an `if` or `unless`: its statements when `then_runs`,
+    # else its `else` or `elsif` node. Nil when it has none.
+    #
+    # @param node [Prism::IfNode, Prism::UnlessNode]
+    # @param then_runs [Boolean] whether the statements are the branch.
+    # @return [Prism::Node, nil]
+    def self.taken_branch(node, then_runs)
+      return node.statements if then_runs
+
+      node.compact_child_nodes.find { |child| !child.equal?(node.predicate) && !child.equal?(node.statements) }
+    end
+    private_class_method :taken_branch
+
+    # Whether `node` holds, at any depth, a node that {guard_defines?} accepts for `name`.
+    #
+    # @param node [Prism::Node]
+    # @param name [Symbol]
+    # @return [Boolean]
+    def self.guard_defines_in?(node, name)
+      nodes = [node]
       while (inner = nodes.pop)
+        return true if guard_defines?(inner, name)
+
         nodes.concat(inner.compact_child_nodes)
-        return true if defined_constant_name(inner) == guarded.name
       end
       false
+    end
+    private_class_method :guard_defines_in?
+
+    # Whether `node` defines the constant `name` for a guard: a node whose
+    # {defined_constant_name} is `name`, or a `const_set` call whose literal
+    # first argument is `name` (#573). Only the guard checks use it, so the
+    # kept constants ({unkept_constant_names}) do not change.
+    #
+    # @param node [Prism::Node]
+    # @param name [Symbol]
+    # @return [Boolean]
+    def self.guard_defines?(node, name)
+      return true if defined_constant_name(node) == name
+
+      node.is_a?(Prism::CallNode) && sent_name(node) == :const_set && set_constant_name(node) == name
+    end
+    private_class_method :guard_defines?
+
+    # The end offset of the first top-level `if` or `unless` that returns from
+    # the file once the constant `X` is defined (`return if defined?(X)`),
+    # when a later top-level statement defines `X` at any depth
+    # ({guard_defines?}), or nil (#573). The first load defined `X`, so a
+    # second load returns there and skips every def after it.
+    #
+    # @param program [Prism::ProgramNode]
+    # @return [Integer, nil]
+    def self.guard_return_offset(program)
+      statements = program.statements.body
+      statements.each_with_index do |statement, index|
+        next unless statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
+
+        name, defined = guard_test(statement.predicate)
+        next unless name
+
+        branch = taken_branch(statement, statement.is_a?(Prism::IfNode) ? defined : !defined)
+        branch = branch.statements if branch.is_a?(Prism::ElseNode)
+        next unless branch.is_a?(Prism::StatementsNode) && branch.body.any?(Prism::ReturnNode)
+        next unless statements[(index + 1)..].any? { |later| guard_defines_in?(later, name) }
+
+        return statement.location.end_offset
+      end
+      nil
     end
 
     # The last name of the constant `node` defines: a class or module
@@ -1231,8 +1324,12 @@ module Mutineer
       # @param after_load [Array<Prism::Node>] the constant `||=` writes the
       #   load does not run (see {Project.deferred_or_writes}); their values
       #   are not {Subject#not_reloaded} for being a `||=` (#615).
-      def initialize(file, plain_calls = Set.new, unkept = Set.new, after_load = [])
+      # @param return_offset [Integer, nil] the end of a top-level
+      #   `return if defined?(X)` ({Project.guard_return_offset}); each def
+      #   after it is {Subject#not_reloaded} (#573).
+      def initialize(file, plain_calls = Set.new, unkept = Set.new, after_load = [], return_offset = nil)
         @file = file
+        @return_offset = return_offset
         @plain_calls = plain_calls
         @unkept = unkept
         @after_load = Set.new.compare_by_identity.merge(after_load)
@@ -1432,22 +1529,24 @@ module Mutineer
       alias visit_constant_path_or_write_node visit_constant_write_node
       alias visit_constant_path_and_write_node visit_constant_write_node
 
-      # Marks each def in the statements of `unless defined?(X)` or
-      # `if !defined?(X)` that write or open `X` {Subject#not_reloaded}
-      # ({Project.guarded_definition?}): the first load defined `X`, so a second
-      # load skips those statements (#529). The predicate and an `else` branch
-      # are visited as usual. The walk names no Prism field that differs between
-      # Prism 1 and Prism 2.
+      # Marks each def in the code a guard skips once `X` is defined
+      # {Subject#not_reloaded} ({Project.guard_skipped}): the statements of
+      # `unless defined?(X)`, the `else` of `if defined?(X)`, the right side
+      # of `defined?(X) || ...`, when that code writes or opens `X` (#529,
+      # #573). The first load defined `X`, so a second load skips that code.
+      # The predicate and the other branch are visited as usual. The walk names
+      # no Prism field that differs between Prism 1 and Prism 2.
       #
-      # @param node [Prism::UnlessNode, Prism::IfNode] the conditional.
+      # @param node [Prism::UnlessNode, Prism::IfNode, Prism::OrNode, Prism::AndNode] the guard.
       # @return [void]
       def visit_unless_node(node)
-        return super unless Project.guarded_definition?(node)
+        skipped = Project.guard_skipped(node)
+        return super unless skipped
 
         saved = @not_reloaded
         begin
           node.compact_child_nodes.each do |child|
-            @not_reloaded = saved || child.equal?(node.statements)
+            @not_reloaded = saved || child.equal?(skipped)
             visit(child)
           end
         ensure
@@ -1455,6 +1554,29 @@ module Mutineer
         end
       end
       alias visit_if_node visit_unless_node
+      alias visit_or_node visit_unless_node
+      alias visit_and_node visit_unless_node
+
+      # Marks each def in the value of an instance, class or global variable
+      # `||=` {Subject#not_reloaded}, at any depth, inside a def body too
+      # (#573): the variable can live across the load, and reload cannot know
+      # whether code set it before the mutant load, so a second load may skip
+      # the value. `H[:k] ||=`, `x.y ||=` and a local variable are not marked.
+      #
+      # @param node [Prism::InstanceVariableOrWriteNode, Prism::ClassVariableOrWriteNode,
+      #   Prism::GlobalVariableOrWriteNode] the write.
+      # @return [void]
+      def visit_instance_variable_or_write_node(node)
+        saved = @not_reloaded
+        @not_reloaded = true
+        begin
+          super
+        ensure
+          @not_reloaded = saved
+        end
+      end
+      alias visit_class_variable_or_write_node visit_instance_variable_or_write_node
+      alias visit_global_variable_or_write_node visit_instance_variable_or_write_node
 
       # Methods inside `class << self` are class methods of the enclosing
       # namespace, but their def nodes have no receiver — track the singleton
@@ -1491,7 +1613,7 @@ module Mutineer
           hook_block: @hook_block,
           reload_hook_call: reload_hook_call_for(node),
           in_superclass_block: @in_superclass_block,
-          not_reloaded: @not_reloaded,
+          not_reloaded: @not_reloaded || (!@return_offset.nil? && node.location.start_offset >= @return_offset),
           calls_define_callbacks: false, # set by Project.mark_callback_definers!
           makes_load_time_skip: false,   # set by Project.mark_callback_definers!
           name: node.name,

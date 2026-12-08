@@ -169,7 +169,10 @@ explained below.
 | Under `--strategy reload` and `--daemon`, a method is `unplaceable` when it is | Why reload cannot place it | What runs it |
 |---|---|---|
 | in the block of a class statement's superclass call, such as `class X < Struct.new(:a) do ... end` (#492) | Reload keeps the live superclass, so that block does not run again (#576). Redefine has no named owner for it. | `--test-command` |
-| in the value of a constant set with `\|\|=`, or in code under `unless defined?(X)` or `if !defined?(X)` that defines `X` (#529) | The first load set the constant, so a second load skips the code. Other guards are not marked (#573). | `--strategy redefine`, `--test-command` |
+| in the value of a constant set with `\|\|=` (#529) | The first load set the constant, so a second load skips the code. | `--strategy redefine`, `--test-command` |
+| in the value of an instance, class or global variable set with `\|\|=`, such as `@row \|\|= begin def x; end end`, inside a method body too (#573) | Reload cannot know if code set the variable before the mutant load. When it did, the load skips the code. | `--strategy redefine`, `--test-command` |
+| in code that a guard skips once `X` is defined, when that code defines `X` (#529, #573). The guard is `unless defined?(X)`, `if !defined?(X)`, the `else` branch of `if defined?(X)` (a ternary too), `defined?(X) \|\| ...`, `!defined?(X) && ...`, or the same forms with `const_defined?(:X)` or `const_defined?("A::X")`. The code defines `X` with a class, module or constant write, or with `const_set(:X, ...)` | The first load defined `X`, so a second load skips the code. | `--strategy redefine`, `--test-command` |
+| after a top-level `if` or `unless` statement that runs a `return` once `X` is defined, such as `return if defined?(X)`, when a later statement of the file defines `X` (#573) | The first load defined `X`, so a second load stops at the `return`. | `--strategy redefine`, `--test-command` |
 | in the block of `X = Struct.new(...) do`, `Data.define(...) do`, `Class.new do` or `Module.new do` that reload keeps (see below), when the block has a statement that reload does not run twice (#528) | Reload keeps the class. It runs the block again only when the block has no parameter and each statement is a method definition on the class or `self` other than a hook such as `method_added` or `inherited`, a constant assignment whose value is a builder with literal arguments only or reads nothing of the class and builds no new object, `attr_reader`, `attr_writer`, `attr_accessor`, a visibility call, or a `class`, `module` or `class << self` statement with such a body. One other statement, such as `alias_method`, `include` or `delegate`, keeps the whole block from running again (#576). | `--strategy redefine`, `--test-command` |
 | a method that calls `skip_callback` or a `skip_*_action` when the file calls such a method outside every method, or that gives a skip that runs at load its filter or condition (#543) | The reload drops a conditional skip that the first load already applied, so the mutated call would not reach Rails (#578). | `--strategy redefine`, `--test-command` |
 | a method that calls `define_callbacks` or `define_model_callbacks` (#504) | Reload skips a chain the class already has, with the options the call gives. | `--strategy redefine`, `--test-command` |
@@ -297,8 +300,11 @@ is never built, and a mutant there can score a false `survived`. Use `--strategy
 `--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
-`else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not
-marked, so a mutant there can still survive falsely (#573). `--strategy redefine` runs these methods.
+branch that runs once the name is defined. Any other guard is not marked, so a mutant there can still
+survive falsely. The known forms are `unless defined?(X)` that defines `X` only through `require`,
+`H[:k] ||=` and `x.y ||=`, a `const_defined?` call whose name is not a literal, a method guard such as
+`unless method_defined?(:m)` or `respond_to?`, a compound predicate such as `unless defined?(X) && y`,
+`defined?(@x)`, and a local variable `||=` (#712). `--strategy redefine` runs these methods.
 
 One constant shape can still give a false survivor. A constant whose value reload does not keep, such as
 `Config = Class.new(base) do ... end` or `Row = Struct.new(*build_fields)`, is built again on each load, so a
