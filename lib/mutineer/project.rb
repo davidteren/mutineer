@@ -76,7 +76,8 @@ module Mutineer
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Set<Symbol>]
     def self.unkept_constant_names(program)
-      unkept = repeated_constant_names(program) | reshaped_constant_names(program) | rerun_constant_names(program)
+      reshaped = reshaped_constant_names(program)
+      unkept = repeated_constant_names(program) | reshaped | rerun_constant_names(program)
       builder_writes = []
       set_names = Set.new
       scoped = Set.new
@@ -88,7 +89,9 @@ module Mutineer
         if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
           opened << node.constant_path.name
           # A body with only defs (or none) resets nothing an `inherited` hook fills.
-          reset << node.constant_path.name if node.body&.body&.any? { |statement| !statement.is_a?(Prism::DefNode) }
+          # Any other body (a BeginNode for `rescue`) counts, fail closed.
+          body = node.body
+          reset << node.constant_path.name unless body.nil? || (body.is_a?(Prism::StatementsNode) && body.body.all?(Prism::DefNode))
         end
         if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value)
           builder_writes << [node, nested]
@@ -107,8 +110,9 @@ module Mutineer
       loop do
         rebuilt = rebuilt_names(program, unkept).last
         stale = builder_writes.select do |write, nested|
+          # A reshaped name counts for an argument (`FIELDS << :c` changes the fields), not the receiver.
           kept_constant_write?(write, unkept) &&
-            (builder_reads?(write.value, rebuilt, nested) || shadowed_builder?(write.value, rebuilt, opened))
+            (builder_reads?(write.value, rebuilt | reshaped, nested) || shadowed_builder?(write.value, rebuilt, opened))
         end
         break if stale.empty?
 
@@ -190,7 +194,8 @@ module Mutineer
     # the lexical one that a `X = v` writes into, and the `self` that a
     # receiverless `const_set` writes into. A class or module body sets both
     # to its last name (`nil` for `Object`); an {object_eval?} part sets
-    # `self` to `nil` for `Object` and `:any` for another receiver.
+    # `self` to `nil` for `Object` and `:any` for another receiver, and a
+    # {named_eval?} part sets it to the receiver's last name.
     #
     # @param node [Prism::Node]
     # @param child [Prism::Node]
@@ -204,6 +209,8 @@ module Mutineer
         [name, name]
       elsif object_eval?(node) && eval_part?(node, child)
         [lexical, object_path?(node.receiver) ? nil : :any]
+      elsif named_eval?(node) && eval_part?(node, child)
+        [lexical, node.receiver.name]
       else
         [lexical, receiver]
       end
@@ -409,6 +416,20 @@ module Mutineer
       !receiver.nil? && !receiver.is_a?(Prism::SelfNode) && (!constant_reference?(receiver) || object_path?(receiver))
     end
     private_class_method :object_eval?
+
+    # Whether `node` is a {SELF_EVALS} call or a def whose receiver is a
+    # constant other than `Object` (`def Foo.make`, `Foo.class_exec`): its
+    # block or body runs with that constant as `self` ({child_scopes}).
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.named_eval?(node)
+      return false unless node.is_a?(Prism::DefNode) ||
+                          (node.is_a?(Prism::CallNode) && SELF_EVALS.include?(sent_name(node)))
+
+      !node.receiver.nil? && constant_reference?(node.receiver) && !object_path?(node.receiver)
+    end
+    private_class_method :named_eval?
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
@@ -972,8 +993,6 @@ module Mutineer
     # What a load of the file can build again (#533): the names of the file's
     # defs, and the last names of the constants it writes with a value that is
     # neither a {data_literal?} nor kept by reload ({kept_constant_write?}). A
-    # data literal counts too when its name is in `unkept`: the file changes
-    # it (`FIELDS << :c`), so a load builds a new value. A
     # multiple-assignment target and a literal `const_set` name always count.
     # A `const_set` with a computed name may write any constant, so it adds
     # `nil`, which stands for every constant name, and {ANY_TOP_LEVEL} when
@@ -1002,8 +1021,7 @@ module Mutineer
           name = set_constant_name(node)
           constants << name
           constants << ANY_TOP_LEVEL if name.nil? && top_level_set?(node, nested)
-        elsif CONSTANT_WRITES.any? { |type| node.is_a?(type) } &&
-              (!data_literal?(node.value) || unkept.include?(defined_constant_name(node))) &&
+        elsif CONSTANT_WRITES.any? { |type| node.is_a?(type) } && !data_literal?(node.value) &&
               !kept_constant_write?(node, unkept)
           constants << defined_constant_name(node)
         end

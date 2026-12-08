@@ -2080,6 +2080,10 @@ class ProjectTest < Minitest::Test
     # A data literal the file changes before a builder splats it (PR #711).
     "FIELDS = [:a]\nFIELDS << :b\nRow = Struct.new(*FIELDS)\n" => %i[Row],
     "FIELDS = [:a]\nRow = Struct.new(*FIELDS)\n" => [],
+    # A class body with a `rescue` still opens the parent (a body that runs more than defs).
+    "class Base\n@x = []\nrescue\nend\nRow = Class.new(Base)\n" => %i[Row],
+    # A `def Foo.make` body writes into `Foo`, whatever module holds it.
+    "module Foo\nRow = Struct.new(:a)\nend\nmodule Bar\ndef Foo.make(n) = const_set(n, 1)\nend\n" => %i[Row],
     # `A::X` reads `A`'s own `X`, not the core `X`; `Object::X` reads the core one.
     "IO.const_set(name, make)\nRow = Class.new(IO::EOFError)\n" => %i[Row],
     "Errs.const_set(name, make)\nRow = Class.new(Object::StandardError)\n" => [],
