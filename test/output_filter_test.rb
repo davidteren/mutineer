@@ -286,7 +286,8 @@ class OutputFilterTest < Minitest::Test
 
   # A fork child's copier runs late. Before #579 it wrote a line from the
   # real descriptor into whatever `$stderr` held then, such as a later
-  # test's capture, which failed that test: a false kill.
+  # test's capture, which failed that test: a false kill. The child drops
+  # those bytes instead.
   def test_a_fork_child_does_not_copy_into_a_stream_it_replaced
     report_r, report_w = IO.pipe
     out, err = captured do
@@ -307,33 +308,31 @@ class OutputFilterTest < Minitest::Test
     end
 
     assert_equal "|", report_r.read
-    assert_includes out, "late out"
-    assert_includes err, "late err"
+    refute_includes out, "late out"
+    refute_includes err, "late err"
   ensure
     [report_r, report_w].each { |io| io.close unless io.closed? }
   end
 
-  # A child that inherits a replaced `$stderr` sends its descriptor bytes to
-  # the parent's pipe, so the parent's capture receives them (#579).
-  def test_a_parent_capture_receives_a_fork_childs_descriptor_bytes
-    capture = StringIO.new
-    captured do
+  # A child that replaced `$stderr` drops its descriptor bytes, so a
+  # password it set and removed before the copier read the line never
+  # reaches the parent. The child's copier can no longer hide it.
+  def test_a_fork_child_with_a_replaced_stderr_does_not_forward_a_password
+    out, err = captured do
       Mutineer::OutputFilter.install(streams: [:stderr])
-      previous = $stderr
-      begin
-        $stderr = capture
-        pid = fork do
-          STDERR.puts "child line"
-          exit!(0)
-        end
-        Process.waitpid(pid)
+      pid = fork do
+        $stderr = StringIO.new
+        ENV["DATABASE_URL"] = "postgres://u:Zq7xK9wPlm@h/db"
+        STDERR.puts "diag Zq7xK9wPlm end"
+        ENV.delete("DATABASE_URL")
         Mutineer::OutputFilter.uninstall
-      ensure
-        $stderr = previous
+        exit!(0)
       end
+      Process.waitpid(pid)
+      Mutineer::OutputFilter.uninstall
     end
 
-    assert_includes capture.string, "child line"
+    refute_includes out + err, "Zq7xK9wPlm"
   end
 
   # The fixture of #579: a test writes to the real descriptor, then captures
