@@ -110,8 +110,8 @@ class MatrixMergeTest < Minitest::Test
     assert_equal forward, backward
   end
 
-  # The merged document holds no summary of the runs (#690): their counts do
-  # not add up.
+  # The merged document holds no run totals (#690): they do not add up across
+  # runs.
   def test_the_merged_document_holds_only_the_version_the_marker_the_id_format_and_the_matrix
     code, out, err = merge("one.json" => report([["m1", [A], true]]), "two.json" => report([["m2", [B], true]]))
     assert_equal 0, code, err

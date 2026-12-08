@@ -243,7 +243,7 @@ When CI splits the sources across jobs, each job's matrix covers only its own mu
 mutineer matrix merge part1.json part2.json part3.json > matrix.json
 ```
 
-The merged matrix has the kill counts, blind tests and redundant tests that one `--matrix` run over all those mutants would report. It is JSON only, with no score or summary, and the same bytes in any argument order.
+The merged matrix has the kill counts, blind tests and redundant tests that one `--matrix` run over all those mutants would report. It is JSON only, with no score or run totals: its `summary` holds only `id_format`. It is the same bytes in any argument order.
 
 | Rule | Detail |
 | --- | --- |

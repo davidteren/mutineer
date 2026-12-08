@@ -24,7 +24,7 @@ module Mutineer
   # the merge keeps the name that sorts first, so the output is the same bytes
   # whatever order the reports come in.
   #
-  # The output holds no summary of the runs, since their counts do not add up.
+  # The output holds no run totals, since they do not add up across runs.
   # Every input it cannot merge soundly is refused with exit 2.
   module MatrixMerge
     # Usage line for a bad invocation.

@@ -635,7 +635,7 @@ one document on stdout. It writes no file.
 ```
 
 These four keys are the whole document. `merged_matrix` is `true` only in a merged document. `summary`
-holds only `id_format`: the document has no counts, no score and no survivor lists, so read those in each
+holds only `id_format`: the document has no run totals, no score and no survivor lists, so read those in each
 run's own report.
 
 `matrix` has the keys, sort orders and meanings of a run's `matrix` block, over the mutants of every
