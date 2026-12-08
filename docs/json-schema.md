@@ -194,8 +194,8 @@ the class again on each load (#699):
   a builder that reads a constant other than a core constant such as `StandardError` (read as `::StandardError` or outside a
   class or module body, where the body's own `const_set` may write that name) is not kept. No core constant
   counts as safe when that `const_set` may write into `Object`: it has no receiver or `self` outside a class
-  or module body (a `class Object` body or an `Object.class_eval`
-  block counts as outside), or its receiver is `Object` or not a constant
+  or module body (a top-level `class Object` body, a `class ::Object` body, a `class_eval`, `module_eval`, `class_exec`, `module_exec`, `instance_eval` or `instance_exec` block on `Object` or on a value that is not a constant,
+  and the body of a `def` on such a receiver count as outside), or its receiver is `Object` or not a constant
   (`klass.const_set`). A builder
   with literal arguments only is still kept. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant

@@ -2069,6 +2069,13 @@ class ProjectTest < Minitest::Test
     "class Object\nconst_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
     "Object.class_eval { const_set(name, make) }\nE = Class.new(StandardError)\n" => %i[E],
     "module Errs\nObject.module_eval { const_set(name, make) }\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\nclass ::Object\nconst_set(name, make)\nend\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\ndef Object.make(n) = const_set(n, Class.new)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\ndef klass.make(n) = const_set(n, Class.new)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\ndef self.make(n) = const_set(n, Class.new)\nend\nE = Class.new(StandardError)\n" => [],
+    # A top-level `class Object` body reads the top-level constants, so a
+    # core read there is still exempt.
+    "Errs.const_set(name, make)\nclass Object\nE = Class.new(StandardError)\nend\n" => [],
     "const_set(\"\\xff\", make)\nRow = Class.new(Base)\n" => %i[Row]
   }.freeze
 
