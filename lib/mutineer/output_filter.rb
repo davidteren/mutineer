@@ -11,8 +11,9 @@ module Mutineer
   # a DATABASE_URL the parent does not know writes to the null device. A
   # `--test-command` Ruby process restores the captured descriptors before
   # exec, and the next Ruby loads its own copier (#457). A fork child's
-  # copier always writes to the parent's pipe, never into a `$stdout` or
-  # `$stderr` the child replaced (#579).
+  # copier always writes to the descriptor it inherited at fork (normally
+  # the parent's pipe), never into a `$stdout` or `$stderr` the child
+  # replaced (#579).
   #
   # Stdlib only, so the app-side daemon can load this file. A chunk with no
   # password is copied unchanged, including its bytes.
@@ -175,8 +176,9 @@ module Mutineer
 
     # Start a copier in a fork child. The parent's thread was not copied.
     # This process redacts with its own environment, then writes to the
-    # parent's pipe. The parent's read ends are closed so this process does
-    # not steal the parent's bytes.
+    # descriptor it inherited at fork, normally the parent's pipe. The
+    # parent's read ends are closed so this process does not steal the
+    # parent's bytes.
     #
     # @return [void]
     def after_fork!
@@ -200,12 +202,13 @@ module Mutineer
       silence_stdio
     end
 
-    # In a fork child, put the parent's pipe back on stdout and stderr and
-    # flush this copier. When the program would run with a DATABASE_URL the
-    # parent does not know, its output goes to the null device instead: the
-    # parent could not hide that password. A `--test-command` Ruby process
-    # also puts the captured descriptors back, so the program that replaces
-    # it does not write to a pipe whose reader died. The next Ruby loads its
+    # In a fork child, put the inherited descriptor (normally the parent's
+    # pipe) back on stdout and stderr and flush this copier. When the
+    # program would run with a DATABASE_URL the parent does not know, its
+    # output goes to the null device instead: the parent could not hide that
+    # password. A `--test-command` Ruby process also puts the captured
+    # descriptors back, so the program that replaces it does not write to a
+    # pipe whose reader died. The next Ruby loads its
     # own copier from RUBYOPT (#457). The same null-device rule holds there
     # when the program would run with a URL the tool did not know at start:
     # a program that is not Ruby has no copier.
@@ -423,8 +426,10 @@ module Mutineer
     # (a test capture). Otherwise write to the descriptor saved before
     # {install}, never back into the pipe.
     #
-    # A fork child always writes to the descriptor saved before {install},
-    # which is the parent's pipe (#579). The copier runs late, so a line a
+    # A fork child always writes to the descriptor saved before {install}:
+    # the descriptor it inherited at fork, normally the parent's pipe
+    # (a tempfile when the fork happened inside `capture_subprocess_io`)
+    # (#579). The copier runs late, so a line a
     # test wrote to the real descriptor could land in a later test's capture
     # and fail it: a false kill. Two side effects: a child that inherits a
     # replaced variable sends its bytes to the parent, whose copier writes
@@ -439,7 +444,7 @@ module Mutineer
     def write_out(stream, data)
       current = stream == :stdout ? $stdout : $stderr
       pipe = @stdio[stream]
-      target = @fork_child || current.equal?(pipe) ? @saved[stream] : current
+      target = (@fork_child || current.equal?(pipe)) ? @saved[stream] : current
       target&.write(data)
     rescue Errno::EPIPE, IOError
       nil
