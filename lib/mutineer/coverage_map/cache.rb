@@ -103,8 +103,9 @@ module Mutineer
       # and a change to which tests pair with a source (#421). A body edit
       # that adds or removes lines moves the saved load lines of that source
       # to their new place (#597), in a copy of `cached` under `"cached"`.
-      # A kept test that reads a line number at run time can keep an old
-      # entry (#723).
+      # A project file that calls `caller`, `caller_locations` or
+      # `source_location` refuses moved lines. A line number read outside the
+      # project can still keep an old entry (#723).
       #
       # @api private
       # @param cached [Hash, nil] parsed coverage.json.
@@ -137,6 +138,12 @@ module Mutineer
         end
         moved = moved_sources(cached["def_lines"], changed_sources)
         return nil unless moved
+        reader = run_time_line_reader(cached, moved)
+        if reader
+          warn "[mutineer] coverage cache: lines moved in #{printable_path(moved.keys.first)} and #{printable_path(reader)} " \
+               "reads a line number at run time; capturing every test."
+          return nil
+        end
 
         cached = remap_moved_lines(cached, moved)
         return nil unless cached

@@ -1882,6 +1882,43 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # A kept test can read a line of a moved source at run time with no line
+  # of that source running, here through `source_location` in another
+  # source. Its map entry could then go stale, so moved lines capture every
+  # test and say why (#597, review of #726).
+  def test_run_time_line_read_refuses_moved_lines
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      shelf = <<~RUBY
+        require_relative "price"
+        class StandaloneShelf
+          def self.bump(n)
+            if StandalonePrice.method(:both).source_location[1] > #{price_line("def self.both")}
+              n + 1
+            else
+              n + 1
+            end
+          end
+
+          MARK = 1
+        end
+      RUBY
+      File.write(File.join(dir, "lib/shelf.rb"), shelf)
+      capture_io { partial_map(dir, cache) }
+      src = File.join(dir, "lib/price.rb")
+      File.write(src, File.read(src).sub("n * 2", "_ = 0\n    n * 2"))
+      partial = nil
+      err = nil
+      events = with_sentinel(dir) { _out, err = capture_io { partial = partial_map(dir, cache) } }
+      full = nil
+      capture_io { full = partial_map(dir, File.join(dir, "fresh")) }
+      assert_same_map(partial, full)
+      assert_equal ALL_PARTIAL_FILES, captured_files(events)
+      assert_includes err, "lines moved in lib/price.rb and lib/shelf.rb reads a line number at run time; capturing every test."
+    end
+  end
+
   # A method that ran while the file loaded and gained a line captures every
   # test and says why (#597).
   def test_added_line_in_a_load_method_refuses_moved_lines
