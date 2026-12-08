@@ -284,10 +284,11 @@ runs to keep both maps (#552). A run with `--baseline` does not narrow, so it us
 Before the mutants run, Mutineer checks that the unchanged tests pass:
 
 <a id="clean-check-since"></a>Under `--since`, "the test files that cover a source line" below means the test files that cover a
-line of a source that holds a mutant of the run (#594). On a cache hit or with `--coverage-from`, a red test
-outside that set does not stop the run, because no mutant runs it. A test that is captured (a fresh capture,
-a retried failed capture, or a test of a changed source in a partial recapture) still runs alone, and a
-failure still stops the run. When no test covers any of those sources, the set is the same as without
+line of a source that holds a mutant of the run (#594). On a reused map (a cache hit, a partial recapture, or
+`--coverage-from`), a red test outside that set does not stop the run, because no mutant runs it. A test
+that is captured still runs alone, and a failure still stops the run: every test on a fresh capture, a test
+whose last capture failed, and each test a partial recapture runs again (a new or edited test file, or a
+test of a changed source). When no test covers any of those sources, the set is the same as without
 `--since` (#718). A run without `--since`, also with `--only`, keeps the wider set (#719).
 
 - **Fresh capture.** Every test file runs alone. A failure stops the run. The test files that cover a
