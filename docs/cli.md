@@ -197,12 +197,13 @@ move to their new place. The map matches a full capture, except for a kept test 
 - a change outside a method body, such as a class-body line or a `def` line. A blank or comment line added before
   the first statement or after the last statement of a method body is outside the body for this check, so it
   captures every test too. In a `def` with `rescue` or `ensure`, such a line is inside the body;
-- added or removed lines in a method body that holds a line that ran while the file loaded, such as the body of a method
-  that ran while the file loaded, or a one-line body, whose line also holds the `def` line. The run prints
+- added or removed lines in a method body that holds a line that ran while the file loaded after its first line, such as
+  the body of a method that ran while the file loaded, or on the line of a one-line body, which also holds the `def` line.
+  The run prints
   `[mutineer] coverage cache: lines moved in <file> and a line that ran while the file loaded holds part of a method body that gained or lost lines; capturing every test.`;
 - any other change to a method that ran while the file loaded. After moved lines, the run prints
   `[mutineer] coverage cache: lines moved in <file> and a method that ran while the file loaded changed; capturing every test.`;
-- added or removed lines in a source that reads `__LINE__`, inside or outside a method body. The run prints
+- added or removed lines inside a method body in a source that reads `__LINE__`. The run prints
   `[mutineer] coverage cache: lines moved in <file> and it reads __LINE__; capturing every test.`
   ([#724](https://github.com/davidteren/mutineer/issues/724));
 - a change to which test pairs with a source, a `--require` file, or another project file the tests load.
