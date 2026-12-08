@@ -94,8 +94,8 @@ module Mutineer
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
       begin
         # Under --since the clean check runs only the tests of the sources
-        # that hold a mutant, as in-process (#594).
-        mutant_sources = config.since && jobs.map { |subject,| subject.file }.uniq
+        # that hold a mutant, as in-process (#594). --only keeps the wide check.
+        mutant_sources = jobs.map { |subject,| subject.file }.uniq if config.since && !config.only
         coverage_map, worker_count, prepare_client = prepare_run(config, abs_tests, worker_count, timing,
                                                                  narrowed: narrowed, mutant_sources: mutant_sources)
 

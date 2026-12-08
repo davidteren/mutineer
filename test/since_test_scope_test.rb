@@ -175,18 +175,19 @@ class SinceTestScopeTest < Minitest::Test
   end
 
   # #594: under --since the Runner gives the map the sources that hold a
-  # mutant, so the clean check can narrow to their tests. Without --since,
-  # also with --only, it gives nil and the check keeps the tests of every
-  # source. coverage_map_test.rb tests the narrowing itself.
+  # mutant, so the clean check can narrow to their tests. With --only, or
+  # without --since, it gives nil and the check keeps the tests of every
+  # source (#722). coverage_map_test.rb tests the narrowing itself.
   def test_only_a_since_run_gives_the_map_the_sources_that_hold_a_mutant
     with_repo do |dir, a_src, b_src, a_test, b_test|
       _aggregate, maps, = run_and_capture_map(run_config(dir, [a_src, b_src], [a_test, b_test], paired: false))
       assert_equal [File.realpath(a_src)], maps.last.instance_variable_get(:@mutant_sources).map { File.realpath(_1) }
 
-      { "no --since" => {}, "--only, no --since" => { only: "ScopeA" } }.each do |label, extra|
-        config = run_config(dir, [a_src, b_src], [a_test, b_test], paired: false, cache: "cache-#{label}",
-                                                                    since: nil, **extra)
+      { "no --since" => { since: nil }, "--only, no --since" => { since: nil, only: "ScopeA#add" },
+        "--since and --only" => { only: "ScopeA#add" } }.each do |label, extra|
+        config = run_config(dir, [a_src, b_src], [a_test, b_test], paired: false, cache: "cache-#{label}", **extra)
         _aggregate, maps, = run_and_capture_map(config)
+        refute_empty maps, label
         assert_nil maps.last.instance_variable_get(:@mutant_sources), label
       end
     end

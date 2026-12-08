@@ -241,7 +241,8 @@ module Mutineer
       coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       # Under --since the mutants are known first, so the clean check runs only
       # the tests of the sources that hold one (#594); nil keeps the wide check.
-      mutant_sources = since_scope && since_scope[0].map { |subject,| subject.file }.uniq
+      # --only keeps it too: it narrows the mutants, not the run's code (#722).
+      mutant_sources = since_scope[0].map { |subject,| subject.file }.uniq if since_scope && !config.only
       if config.boot
         # Rails/Minitest test files do `require "test_helper"`, which needs the
         # test root on $LOAD_PATH (`bin/rails test` adds it). Prepend each test

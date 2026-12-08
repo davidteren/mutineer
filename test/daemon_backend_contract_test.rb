@@ -432,12 +432,14 @@ class DaemonBackendContractTest < Minitest::Test
   # #496: with `since_paired_tests`, the coverage daemon gets only the tests
   # paired with the source that has a job, and still gets every source. With
   # `--baseline` (#552 item 3), it gets every test and nothing narrows.
+  # With `--only`, the clean check keeps the tests of every source (#722).
   def test_since_paired_tests_narrows_the_tests_sent_to_the_daemon
     [nil, "base.json"].each { |baseline| assert_daemon_since_tests(baseline) }
+    assert_daemon_since_tests(nil, only: "ScopeA#t")
   end
 
   # One `--daemon` run of {test_since_paired_tests_narrows_the_tests_sent_to_the_daemon}.
-  def assert_daemon_since_tests(baseline)
+  def assert_daemon_since_tests(baseline, only: nil)
     Dir.mktmpdir("mutineer-daemon-since") do |root|
       FileUtils.mkdir_p(File.join(root, "app"))
       %w[a b].each { |n| File.write(File.join(root, "app/#{n}.rb"), "class Scope#{n.upcase}\n  def t(x) = x + 1\nend\n") }
@@ -445,7 +447,7 @@ class DaemonBackendContractTest < Minitest::Test
       tests = %w[test/a_test.rb test/b_test.rb]
       config = Mutineer::Config.new(sources: sources, tests: tests, project_root: root, framework: "minitest",
                                     since: "HEAD", since_paired_tests: true, rails: true, daemon: true,
-                                    baseline: baseline, tests_by_source: sources.zip(tests.map { |t| [t] }).to_h)
+                                    baseline: baseline, only: only, tests_by_source: sources.zip(tests.map { |t| [t] }).to_h)
       stop = Class.new(StandardError)
       boots = []
       narrowed_flags = []
@@ -472,8 +474,13 @@ class DaemonBackendContractTest < Minitest::Test
       end
 
       assert_equal sources, boots.first[:sources]
-      # #594: the daemon's clean check gets the source that holds a mutant.
-      assert_equal [File.join(root, "app/a.rb")], boots.first[:mutant_sources]
+      # #594: the daemon's clean check gets the source that holds a mutant,
+      # and nil under --only, so the check keeps every source (#722).
+      if only
+        assert_nil boots.first[:mutant_sources]
+      else
+        assert_equal [File.join(root, "app/a.rb")], boots.first[:mutant_sources]
+      end
       assert_equal tests, config.tests, "the caller's config keeps the full list"
       if baseline
         assert_equal tests.map { |t| File.join(root, t) }, boots.first[:tests]
