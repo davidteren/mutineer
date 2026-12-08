@@ -1768,7 +1768,9 @@ class ProjectTest < Minitest::Test
     n17: "def n17; end\nreturn if defined?(X)\nX = 1\n",
     n18: "return if defined?(X)\ndef n18; end\n",
     n19: "x ||= Struct.new(:v) do def n19; end end\n",
-    n20: "defined?(X) or return\nclass Y\n  def n20; end\nend\nX = 1\n"
+    n20: "defined?(X) or return\nclass Y\n  def n20; end\nend\nX = 1\n",
+    # A const_set in a def runs only when called, so the load does not define X.
+    n21: "unless defined?(X)\n  def self.n21_build = const_set(:X, 1)\n  def n21; end\nend\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only

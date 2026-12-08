@@ -923,7 +923,9 @@ class CallSuperclassReloadTest < Minitest::Test
     { "module M; end\nM::F = -> { M::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
         '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
       "module M\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X)); F =' }.each do |source, guard|
+        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X)); F =',
+      "module M; end\nM::F = -> { M::\n  X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =' }.each do |source, guard|
       at = source.index("v > 1") + 2
       mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
       mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
