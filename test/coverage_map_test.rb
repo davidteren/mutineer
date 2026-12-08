@@ -1928,7 +1928,18 @@ class CoverageMapTest < Minitest::Test
   # of that source running, here through `source_location` in another
   # source. Its map entry could then go stale, so moved lines capture every
   # test and say why (#597, review of #726).
+  # A symbol that names the reader (`&:source_location`, `send(:...)`) counts too.
   def test_run_time_line_read_refuses_moved_lines
+    ["StandalonePrice.method(:both).source_location[1]",
+     "[StandalonePrice.method(:both)].map(&:source_location).first[1]",
+     "StandalonePrice.method(:both).public_send(:source_location)[1]"].each do |read|
+      assert_run_time_read_refuses(read)
+    end
+  end
+
+  # Writes a shelf whose branch compares `read` with the line of
+  # `def self.both`, adds a line above it, and checks that every test is captured.
+  def assert_run_time_read_refuses(read)
     Dir.mktmpdir do |dir|
       cache = File.join(dir, "cache")
       write_partial_app(dir)
@@ -1936,7 +1947,7 @@ class CoverageMapTest < Minitest::Test
         require_relative "price"
         class StandaloneShelf
           def self.bump(n)
-            if StandalonePrice.method(:both).source_location[1] > #{price_line("def self.both")}
+            if #{read} > #{price_line("def self.both")}
               n + 1
             else
               n + 1

@@ -207,7 +207,7 @@ move to their new place. The map matches a full capture, except when a kept test
   `[mutineer] coverage cache: lines moved in <file> and it reads __LINE__; capturing every test.`
   ([#724](https://github.com/davidteren/mutineer/issues/724));
 - added or removed lines inside a method body, when a run source, a test, or a project file the tests loaded calls
-  `caller`, `caller_locations` or `source_location`. The run prints
+  `caller`, `caller_locations`, `source_location` or `const_source_location`. The run prints
   `[mutineer] coverage cache: lines moved in <file> and <reader> reads a line number at run time; capturing every test.`;
 - a change to which test pairs with a source, a `--require` file, or another project file the tests load.
 

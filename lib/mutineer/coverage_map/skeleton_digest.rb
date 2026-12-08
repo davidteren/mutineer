@@ -92,7 +92,7 @@ module Mutineer
 
       # Methods that read a line number at run time. A kept test can call one
       # on a moved source with no line of that source running (#597).
-      RUN_TIME_LINE_READERS = %i[caller caller_locations source_location].freeze
+      RUN_TIME_LINE_READERS = %i[caller caller_locations source_location const_source_location].freeze
 
       # True when `abs` reads `__LINE__` anywhere. That value changes when a
       # body above it gains or loses a line, also inside a method that runs
@@ -108,7 +108,8 @@ module Mutineer
 
       # The first project file, among the run's sources and tests and the
       # project files the last capture loaded, that calls a method in
-      # {RUN_TIME_LINE_READERS}. Nil when nothing moved or none does.
+      # {RUN_TIME_LINE_READERS}, or names one as a symbol (`&:source_location`,
+      # `send(:caller)`). Nil when nothing moved or none does.
       #
       # @api private
       # @param cached [Hash] parsed coverage.json.
@@ -120,7 +121,13 @@ module Mutineer
         deps = cached["dependencies"]
         rels = source_rels.to_a + test_fingerprints.keys + (deps.is_a?(Hash) ? deps.keys : [])
         rels.uniq.sort.find do |rel|
-          any_node?(absolute(rel)) { |node| node.is_a?(Prism::CallNode) && RUN_TIME_LINE_READERS.include?(node.name) }
+          any_node?(absolute(rel)) do |node|
+            name = case node
+                   when Prism::CallNode then node.name
+                   when Prism::SymbolNode then node.unescaped.to_sym
+                   end
+            RUN_TIME_LINE_READERS.include?(name)
+          end
         end
       end
 

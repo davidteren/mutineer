@@ -103,8 +103,8 @@ module Mutineer
       # and a change to which tests pair with a source (#421). A body edit
       # that adds or removes lines moves the saved load lines of that source
       # to their new place (#597), in a copy of `cached` under `"cached"`.
-      # A project file that calls `caller`, `caller_locations` or
-      # `source_location` refuses moved lines. A line number read outside the
+      # A project file that calls `caller`, `caller_locations`, `source_location`
+      # or `const_source_location` refuses moved lines. A line number read outside the
       # project can still keep an old entry (#723).
       #
       # @api private
