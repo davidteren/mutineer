@@ -85,7 +85,10 @@ module Mutineer
       end
 
       # The tests the clean check runs: the tests that cover a line of this run's
-      # sources (#398). A mutant runs only tests from the map
+      # sources (#398). Under --since, when the run knows the sources that hold
+      # a mutant, only the tests that cover a line of those sources (#594); when
+      # no test covers them, the wider set (#718). Without --since the run does
+      # not know them, so the wider set runs (#719). A mutant runs only tests from the map
       # ({JobPlan.coverage_selection}), so a test outside this set never runs
       # with a mutant and cannot change a verdict. Mutants exist only in the
       # sources, so only source keys count: standalone capture also maps the
@@ -103,7 +106,25 @@ module Mutineer
         end
         return @test_paths if covering.empty?
 
+        covering = narrow_clean_check_tests || covering
         @test_paths.select { |t| covering.include?(relativize(t)) }
+      end
+
+      # The tests that cover a line of a source that holds a mutant of this run
+      # (#594). Not memoized: {#apply_partial} changes the map between calls.
+      #
+      # @api private
+      # @return [Set<String>, nil] the relative test paths, or nil when the
+      #   sources that hold a mutant are not known (no --since) or no test
+      #   covers them.
+      def narrow_clean_check_tests
+        return nil unless @mutant_sources
+
+        held = @mutant_sources.to_set { |p| relativize(absolute(p)) }
+        narrow = @map.each_with_object(Set.new) do |(key, tests), set|
+          set.merge(tests) if held.include?(key_source(key))
+        end
+        narrow.empty? ? nil : narrow
       end
 
       # Tells the user on stderr how many test files the clean check left out
@@ -129,7 +150,8 @@ module Mutineer
             ["the clean check ran the #{covering}",
              "never #{one ? 'runs' : 'run'} with a mutant and #{one ? 'was' : 'were'} not checked"]
           end
-        warn "[mutineer] #{label}: #{head} the sources; #{others} other #{one ? 'test file' : 'test files'} #{tail}."
+        sources = narrow_clean_check_tests ? "the sources that hold a mutant" : "the sources"
+        warn "[mutineer] #{label}: #{head} #{sources}; #{others} other #{one ? 'test file' : 'test files'} #{tail}."
       end
 
       # Takes the map from the `--coverage-from` capture instead of capturing,

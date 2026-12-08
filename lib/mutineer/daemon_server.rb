@@ -40,7 +40,9 @@ module Mutineer
   #               load_path directories; boot! unshifts each in turn, #491;
   #               "extra_load_paths" repeats those directories in order for
   #               the coverage cache key; "own_paths" holds the report and the
-  #               baseline, which the cache does not count as changed files, #595)
+  #               baseline, which the cache does not count as changed files, #595;
+  #               "mutant_sources" holds the sources that hold a mutant under
+  #               --since, or null, and narrows the clean check, #594)
   #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","hash_route":false},"active_record":true}
   #              ("databases" is null with no worker-DB adapter, {"error":"...","primary":"primary"|null} when the lookup fails)
   #              ("active_record" is true when the booted app defines ActiveRecord::Base, #640, #625)
@@ -345,6 +347,7 @@ module Mutineer
           load_paths: Array(@cfg["load_paths"]), project_root: root,
           extra_load_paths: Array(@cfg["extra_load_paths"]),
           own_paths: Array(@cfg["own_paths"]), work_tree: @work_tree, # #595
+          mutant_sources: @cfg["mutant_sources"], # nil stays nil: not known (#594)
           boot_path: @cfg["boot"], require_paths: Array(@cfg["require_paths"]),
           framework: @framework, cache_dir: @cfg["cache_dir"] || File.join(root, ".mutineer"),
           capture_timeout: @cfg["capture_timeout"] || CoverageMap::DEFAULT_CAPTURE_TIMEOUT,

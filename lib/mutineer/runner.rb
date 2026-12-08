@@ -239,6 +239,9 @@ module Mutineer
       timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
 
       coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      # Under --since the mutants are known first, so the clean check runs only
+      # the tests of the sources that hold one (#594); nil keeps the wide check.
+      mutant_sources = since_scope && since_scope[0].map { |subject,| subject.file }.uniq
       if config.boot
         # Rails/Minitest test files do `require "test_helper"`, which needs the
         # test root on $LOAD_PATH (`bin/rails test` adds it). Prepend each test
@@ -258,7 +261,7 @@ module Mutineer
           require_paths: config.require_paths, # loaded above; here only for the cache digest
           verbose: config.verbose,
           coverage_from: config.coverage_from && File.expand_path(config.coverage_from, config.project_root),
-          own_paths: JobPlan.own_paths(config), work_tree: work_tree,
+          own_paths: JobPlan.own_paths(config), work_tree: work_tree, mutant_sources: mutant_sources,
           preloaded_owners: config.strategy == "redefine", # see preload_owners above (#596)
           capture_timeout: config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT
         ).build_via_fork(after_fork: (config.rails ? -> { reconnect_active_record } : nil))
@@ -279,7 +282,7 @@ module Mutineer
           load_paths: config.load_paths + rel_roots + config.extra_load_paths, framework: config.framework,
           extra_load_paths: config.extra_load_paths, # cache key only (#536, #539, #544)
           require_paths: config.require_paths, verbose: config.verbose,
-          own_paths: JobPlan.own_paths(config), work_tree: work_tree,
+          own_paths: JobPlan.own_paths(config), work_tree: work_tree, mutant_sources: mutant_sources,
           capture_timeout: config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT
         ).build_or_load
       end

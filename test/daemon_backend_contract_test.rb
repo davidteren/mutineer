@@ -188,6 +188,20 @@ class DaemonBackendContractTest < Minitest::Test
     JSON.generate(boot)
   end
 
+  # #594: only a --since run sends the sources that hold a mutant; a run
+  # without it sends nil, so the daemon's clean check keeps every source.
+  # A name that is not UTF-8 sends nil too: the wide check is the safe side.
+  def test_boot_config_sends_the_sources_that_hold_a_mutant_only_when_given
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest")
+    assert_nil Mutineer::DaemonBackend.boot_config(config, [], coverage: true)[:mutant_sources]
+    assert_equal [File.expand_path("app/a.rb")],
+                 Mutineer::DaemonBackend.boot_config(config, [], coverage: true, mutant_sources: ["app/a.rb"])[:mutant_sources]
+    odd = (+"/abs/a-\xFF.rb").force_encoding(Encoding::UTF_8)
+    boot = Mutineer::DaemonBackend.boot_config(config, [], coverage: true, mutant_sources: ["/abs/b.rb", odd])
+    assert_nil boot[:mutant_sources]
+    JSON.generate(boot)
+  end
+
   # The daemon's database report, as RailsWorkerDb.database_names gives it.
   TWO_DATABASES = { "names" => %w[primary cable], "primary" => "primary" }.freeze
 
@@ -447,9 +461,9 @@ class DaemonBackendContractTest < Minitest::Test
             boots << boot
             raise stop
           }) do
-            Mutineer::DaemonBackend.stub(:prepare_run, lambda { |*args, narrowed: false|
+            Mutineer::DaemonBackend.stub(:prepare_run, lambda { |*args, narrowed: false, **kw|
               narrowed_flags << narrowed
-              real_prepare.call(*args, narrowed: narrowed)
+              real_prepare.call(*args, narrowed: narrowed, **kw)
             }) do
               assert_raises(stop) { Mutineer::DaemonBackend.execute(config, [Mutineer::Mutators::Arithmetic]) }
             end
@@ -458,6 +472,8 @@ class DaemonBackendContractTest < Minitest::Test
       end
 
       assert_equal sources, boots.first[:sources]
+      # #594: the daemon's clean check gets the source that holds a mutant.
+      assert_equal [File.join(root, "app/a.rb")], boots.first[:mutant_sources]
       assert_equal tests, config.tests, "the caller's config keeps the full list"
       if baseline
         assert_equal tests.map { |t| File.join(root, t) }, boots.first[:tests]

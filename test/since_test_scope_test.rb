@@ -174,6 +174,24 @@ class SinceTestScopeTest < Minitest::Test
     end
   end
 
+  # #594: under --since the Runner gives the map the sources that hold a
+  # mutant, so the clean check can narrow to their tests. Without --since,
+  # also with --only, it gives nil and the check keeps the tests of every
+  # source. coverage_map_test.rb tests the narrowing itself.
+  def test_only_a_since_run_gives_the_map_the_sources_that_hold_a_mutant
+    with_repo do |dir, a_src, b_src, a_test, b_test|
+      _aggregate, maps, = run_and_capture_map(run_config(dir, [a_src, b_src], [a_test, b_test], paired: false))
+      assert_equal [File.realpath(a_src)], maps.last.instance_variable_get(:@mutant_sources).map { File.realpath(_1) }
+
+      { "no --since" => {}, "--only, no --since" => { only: "ScopeA" } }.each do |label, extra|
+        config = run_config(dir, [a_src, b_src], [a_test, b_test], paired: false, cache: "cache-#{label}",
+                                                                    since: nil, **extra)
+        _aggregate, maps, = run_and_capture_map(config)
+        assert_nil maps.last.instance_variable_get(:@mutant_sources), label
+      end
+    end
+  end
+
   # AE2: the setting off keeps 1.9.0: both tests load and no line prints.
   def test_without_the_setting_every_test_is_captured
     with_repo do |dir, a_src, b_src, a_test, b_test|
@@ -275,10 +293,11 @@ class SinceTestScopeTest < Minitest::Test
     [aggregate, maps, err]
   end
 
-  def run_config(dir, sources, tests, strategy: "reload", boot: nil, cache: "cache", paired: true)
+  def run_config(dir, sources, tests, strategy: "reload", boot: nil, cache: "cache", paired: true, since: "HEAD",
+                 only: nil)
     rows = sources.zip(tests).to_h { |src, test| [src, [test]] }
     Mutineer::Config.new(
-      sources: sources, tests: tests, tests_by_source: rows, project_root: dir, since: "HEAD",
+      sources: sources, tests: tests, tests_by_source: rows, project_root: dir, since: since, only: only,
       since_paired_tests: paired, operators: OPS, strategy: strategy, boot: boot, jobs: 1,
       cache_dir: File.join(dir, cache), framework: "minitest"
     )
