@@ -421,6 +421,25 @@ module Mutineer
       write_out(stream, Redaction::FAILED.b)
     end
 
+    # Write one of Mutineer's own diagnostic lines to standard error, flushed.
+    # With the copier on, the line skips the pipe and goes to the saved
+    # descriptor, so a `$stderr` a test left replaced cannot drop it in a
+    # fork child (see {write_out}).
+    #
+    # @param line [String]
+    # @return [void]
+    def diagnostic(line)
+      target = installed? ? @saved[:stderr] : nil
+      if target
+        target.puts(Redaction.text(line))
+      else
+        STDERR.puts(line)
+        STDERR.flush
+      end
+    rescue Errno::EPIPE, IOError
+      nil
+    end
+
     # Write to `$stdout` or `$stderr` when the caller replaced that variable
     # (a test capture). Otherwise write to the descriptor saved before
     # {install}, never back into the pipe.

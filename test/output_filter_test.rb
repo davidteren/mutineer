@@ -314,6 +314,22 @@ class OutputFilterTest < Minitest::Test
     [report_r, report_w].each { |io| io.close unless io.closed? }
   end
 
+  # The fork child drops bytes from a `$stderr` it replaced, but Mutineer's
+  # own error line must still reach the parent (cubic review of #579).
+  def test_a_child_error_line_reaches_the_parent_after_the_block_swaps_stderr
+    result = nil
+    _, err = captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      result = Mutineer::Isolation.run do
+        $stderr = StringIO.new
+        raise "boom"
+      end
+      Mutineer::OutputFilter.uninstall
+    end
+    assert_predicate result, :error?
+    assert_includes err, "[mutineer-child] RuntimeError: boom"
+  end
+
   # A child that replaced `$stderr` drops its descriptor bytes, so a
   # password it set and removed before the copier read the line never
   # reaches the parent. The child's copier can no longer hide it.
