@@ -147,12 +147,18 @@ module Mutineer
         return if ok
 
         wide = combined_clean_paths(narrow: false)
-        if !timeout && wide.size > runnable.size && combined_clean_pass(wide, after_fork).first
-          @wide_combined_passed = true
-          warn "[mutineer] clean check: the #{runnable.size} test files of the sources that hold a mutant " \
-               "failed together, but the #{wide.size} test files of every source passed together; the run goes on. " \
-               "A mutant that runs several of those #{runnable.size} files together can count as killed by mistake."
-        elsif timeout
+        if !timeout && wide.size > runnable.size
+          # A timeout of the wide retry is reported as a timeout, not as the narrow failure.
+          wide_ok, _wide_detail, timeout = combined_clean_pass(wide, after_fork)
+          if wide_ok
+            @wide_combined_passed = true
+            warn "[mutineer] clean check: the #{runnable.size} test files of the sources that hold a mutant " \
+                 "failed together, but the #{wide.size} test files of every source passed together; the run goes on. " \
+                 "A mutant that runs several of those #{runnable.size} files together can count as killed by mistake."
+            return
+          end
+        end
+        if timeout
           record_clean_timeout("combined suite", timeout)
         else
           record_failed_clean("combined suite", detail)
@@ -173,7 +179,7 @@ module Mutineer
       # @api private
       # @param paths [Array<String>] the `--test` paths to run.
       # @param after_fork [Proc, nil] boot-mode fork hook.
-      # @return [Array(Boolean, String, Numeric)] passed, the failure detail,
+      # @return [Array(Boolean, String, Numeric, nil)] passed, the failure detail,
       #   and the deadline in seconds when the run timed out, else nil.
       def combined_clean_pass(paths, after_fork)
         timeout = combined_clean_timeout(paths)

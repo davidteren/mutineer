@@ -1222,6 +1222,23 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #722: when the narrowed set fails and the wide retry times out, the run
+  # reports the wide retry's timeout, not the narrow failure as a red suite.
+  def test_a_wide_retry_timeout_is_reported_as_a_timeout
+    map = narrow_unit_map(%w[a.rb])
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) do |paths, timeout:|
+      runs << paths
+      paths.size == 3 ? [false, "", true] : [false, "narrow boom", false]
+    end
+    _, err = capture_io { map.send(:verify_combined_clean) }
+    assert_equal 2, runs.size
+    assert_equal ["combined suite"], map.failed_clean_tests
+    assert map.clean_timeouts.key?("combined suite"), "the wide retry timed out"
+    refute map.failed_clean_details.key?("combined suite"), "no narrow failure detail for a timeout"
+    assert_empty err
+  end
+
   # A timeout, or a wide set no larger than the narrow one, runs nothing again.
   def test_a_narrowed_combined_timeout_is_not_checked_again
     map = narrow_unit_map(%w[a.rb])
