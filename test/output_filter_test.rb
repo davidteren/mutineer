@@ -330,6 +330,25 @@ class OutputFilterTest < Minitest::Test
     assert_includes err, "[mutineer-child] RuntimeError: boom"
   end
 
+  # The error line skips the child's copier, so it must redact by itself: a
+  # password in a URL, and the password of the DATABASE_URL set at that time.
+  def test_a_child_error_line_is_redacted_without_the_copier
+    result = nil
+    _, err = captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      result = Mutineer::Isolation.run do
+        $stderr = StringIO.new
+        ENV["DATABASE_URL"] = "postgres://u:Qw3rTy9Zx@h/db"
+        raise "bad postgres://v:Pa55Wx7q@h/db and Qw3rTy9Zx"
+      end
+      Mutineer::OutputFilter.uninstall
+    end
+    assert_predicate result, :error?
+    assert_includes err, "[mutineer-child] RuntimeError: bad"
+    refute_includes err, "Pa55Wx7q"
+    refute_includes err, "Qw3rTy9Zx"
+  end
+
   # A child that replaced `$stderr` drops its descriptor bytes, so a
   # password it set and removed before the copier read the line never
   # reaches the parent. The child's copier can no longer hide it.
