@@ -444,6 +444,31 @@ class CliTest < Minitest::Test
     assert_includes err, "must contain %{files}"
   end
 
+  # #600: only a whole %{files} word is replaced, so a longer word would reach the command unchanged.
+  def test_test_command_with_files_inside_a_longer_word_exits_two
+    ["ruby args.rb --files=%{files}", "ruby args.rb %{files}x", "ruby args.rb '--f=%{files}'"].each do |cmd|
+      out, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--test-command", cmd)
+      assert_equal 2, status.exitstatus, cmd
+      assert_includes err, "inside a longer word", cmd
+      assert_includes err, "word of its own", cmd
+      assert_empty out, cmd
+    end
+  end
+
+  def test_test_command_with_files_as_a_quoted_word_still_runs_and_gets_the_test_path
+    with_test_expand_project do |proj|
+      log = File.join(proj, "args.txt")
+      File.write(File.join(proj, "record.rb"), "File.open(#{log.dump}, 'a') { |f| f.puts ARGV }\n")
+      command = %(#{RbConfig.ruby} record.rb "%{files}")
+
+      _, err, status = mutineer("run", "lib/calc.rb", "--test", "test", "--test-command", command, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "inside a longer word"
+      recorded = File.read(log).lines.map { |line| File.realpath(line.strip) }.uniq
+      assert_equal [File.realpath(File.join(proj, "test"))], recorded
+    end
+  end
+
   def test_test_command_with_redefine_exits_two
     _, err, status = mutineer("run", "x.rb", "--test", "t.rb",
                               "--test-command", "rake test %{files}", "--strategy", "redefine")
@@ -1025,13 +1050,46 @@ class CliTest < Minitest::Test
 
       _, err, status = mutineer(*args, "--allow-empty", chdir: proj)
       assert_equal 0, status.exitstatus, err
-      assert_empty err
+      # The project has no git, and this run reuses the map: the one line is
+      # the note of what the coverage cache cannot see (#595).
+      assert_equal "[mutineer] coverage cache: git gives no answer for this project (no repository, git is not " \
+                   "installed, or git ignores or refuses the folder), so an edit to a view, a fixture or a lock " \
+                   "file is not seen; after such an edit, delete .mutineer/coverage.json " \
+                   "(https://github.com/davidteren/mutineer/issues/602).\n", err
 
       File.write(File.join(proj, ".mutineer.yml"), "allow_empty: true\n")
       _, err, = mutineer(*args, chdir: proj)
       refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
       _, err, = mutineer(*args, "--no-allow-empty", chdir: proj)
       assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+    end
+  end
+
+  # #604: a reload run writes each mutant beside the source and restores it.
+  # The next run of the unchanged git project still reuses the map: no test
+  # file is captured again.
+  def test_a_reload_run_leaves_the_coverage_map_reusable
+    Dir.mktmpdir do |tmp|
+      proj = File.join(tmp, "proj")
+      FileUtils.mkdir_p(proj)
+      FileUtils.cp(File.join(FIXTURES, "calculator.rb"), proj)
+      sentinel = File.join(tmp, "sentinel")
+      File.write(File.join(proj, "calculator_strong_test.rb"),
+                 File.read(File.join(FIXTURES, "calculator_strong_test.rb")) +
+                 "\nFile.write(ENV[\"MUTINEER_SENTINEL\"], \"x\\n\", mode: \"a\") if ENV[\"MUTINEER_SENTINEL\"] && defined?(Coverage) && Coverage.running?\n")
+      [%w[init -q], %w[add -A], %w[commit -qm base]].each do |args|
+        assert system("git", "-C", proj, "-c", "user.email=t@t", "-c", "user.name=t", *args, out: File::NULL, err: File::NULL)
+      end
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--strategy", "reload"]
+      env = { "MUTINEER_SENTINEL" => sentinel }
+      _, err, status = mutineer(*args, chdir: proj, env: env)
+      assert_equal 0, status.exitstatus, err
+      refute_empty File.read(sentinel), "the first run captures"
+      File.write(sentinel, "")
+      _, err, status = mutineer(*args, chdir: proj, env: env)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, "coverage cache:"
+      assert_empty File.read(sentinel), "the second run reuses the map"
     end
   end
 
@@ -1734,7 +1792,7 @@ class CliTest < Minitest::Test
     out, _, status = mutineer("--help")
     assert_equal 0, status.exitstatus
     entry = out[/^  --load-path DIR, -I DIR.*?(?=^  --)/m].to_s
-    %w[$LOAD_PATH replaces --test-command].each { |word| assert_includes entry, word }
+    %w[$LOAD_PATH replaces --test-command RUBYLIB].each { |word| assert_includes entry, word }
   end
 
   # #8: --verbose is documented and both it and its --debug alias are accepted
@@ -3543,7 +3601,8 @@ class CliTest < Minitest::Test
       assert_equal 0, status.exitstatus, err
       refute_includes err, "--since: running"
       full = JSON.parse(out)
-      assert_equal full["summary"].except("seconds"), narrowed["summary"].except("seconds")
+      assert_equal [true, false], [narrowed, full].map { |doc| doc["summary"]["tests_narrowed"] }
+      assert_equal full["summary"].except("seconds", "tests_narrowed"), narrowed["summary"].except("seconds", "tests_narrowed")
       assert_equal full["per_source"].map { |r| r["file"] }, narrowed["per_source"].map { |r| r["file"] }
     end
   end
@@ -3698,6 +3757,7 @@ class CliTest < Minitest::Test
       refute_includes err, "--since: running"
       assert_path_exists cart_loaded, "the guarded run captures cart_test.rb"
       guarded = JSON.parse(out)
+      assert_equal [true, false], [hidden, guarded].map { |doc| doc["summary"]["tests_narrowed"] }
       assert_empty guarded["no_coverage"]
       ids = hidden["no_coverage"].map { |m| m["id"] }.sort
       assert_equal ids, guarded["survivors"].map { |m| m["id"] }.sort, "the hidden mutants now survive"
@@ -3806,18 +3866,339 @@ class CliTest < Minitest::Test
     end
   end
 
-  # A directory source of the whole `packs` folder lists the pack test file
-  # as a source too (1.9.0 Pairing.expand_sources behavior), so it is
-  # reported unpaired. The docs say to pass `packs/*/app` (#554).
-  def test_packs_directory_source_lists_the_pack_test_as_unpaired
+  LEFT_OUT_ITEM = "[mutineer] folder sources: left out 1 file, such as packs/catalog/test/models/item_test.rb"
+
+  # AE6 (#554): `run packs` leaves out the pack test folder and says so once.
+  # Only the pack source with no test is unpaired.
+  def test_packs_directory_source_leaves_out_the_pack_test_folder
     with_packs_project do |proj|
       out, err, status = mutineer("run", "packs", "--format", "json", "--operators", "arithmetic", chdir: proj)
       assert_equal 0, status.exitstatus, err
       doc = JSON.parse(out)
-      assert_equal %w[packs/billing/app/models/invoice.rb packs/catalog/test/models/item_test.rb],
-                   doc["unpaired_sources"].map { |row| row["file"] }
-      assert_equal 2, err.scan("no test found by convention").size, err
+      assert_equal %w[packs/billing/app/models/invoice.rb], doc["unpaired_sources"].map { |row| row["file"] }
+      assert_equal 1, err.scan("no test found by convention").size, err
+      assert_equal 1, err.scan(LEFT_OUT_ITEM).size, err
+      assert_includes err, "; type a test folder to keep its files)"
       assert_equal ["packs/catalog/app/models/item.rb"], doc["per_source"].map { |row| row["file"] }
+    end
+  end
+
+  # AE7 (P5): with --test, the pack test is no longer scored as a source, and
+  # stdout is one JSON document (no Minitest output after it).
+  def test_packs_directory_source_with_test_folder_reports_one_json_document
+    with_packs_project do |proj|
+      out, err, status = mutineer("run", "packs", "--test", "packs/catalog/test", "--format", "json",
+                                  "--operators", "arithmetic", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      doc = JSON.parse(out)
+      refute doc["per_source"].any? { |row| row["file"].start_with?("packs/catalog/test") }, doc["per_source"].inspect
+      item = doc["per_source"].find { |row| row["file"] == "packs/catalog/app/models/item.rb" }
+      assert item["killed"].positive?, item.inspect
+      assert_equal 0, item["survived"], item.inspect
+    end
+  end
+
+  # AE14, AE15: a typed test folder keeps its file; a typed pack folder does
+  # not; a run whose only source is in the --test list exits 2.
+  def test_typed_folders_and_the_test_list_decide_the_left_out_count
+    with_packs_project do |proj|
+      dry = ["--dry-run", "--operators", "arithmetic"]
+      _out, err, = mutineer("run", "packs", "packs/catalog/test", *dry, chdir: proj)
+      refute_includes err, "left out", err
+      _out, err, = mutineer("run", "packs", "packs/catalog", *dry, chdir: proj)
+      assert_equal 1, err.scan(LEFT_OUT_ITEM).size, err
+
+      _out, err, status = mutineer("run", "packs/catalog/test", "--test", "packs/catalog/test", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_operator err.index(LEFT_OUT_ITEM), :<, err.index("run requires at least one source file"), err
+    end
+  end
+
+  # AE9 (U4): a test_*.rb file typed as a source inside a pack test folder is
+  # caught by the guard.
+  def test_test_prefixed_file_in_a_pack_test_folder_is_refused_as_a_source
+    with_packs_project do |proj|
+      File.write(File.join(proj, "packs/catalog/test/models/test_item_extra.rb"), "# a test\n")
+      _out, err, status = mutineer("run", "packs/catalog/test/models/test_item_extra.rb",
+                                   "--test", "packs/catalog/test/models/item_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "looks like a test file, not a source"
+    end
+  end
+
+  # A gem-shaped project: lib/calc.rb, a killing test at <test_dir>/<test_name>.
+  def with_calc_gem(lib_dir, test_rel)
+    Dir.mktmpdir("mutineer-gem") do |proj|
+      FileUtils.mkdir_p(File.join(proj, lib_dir))
+      File.write(File.join(proj, lib_dir, "calc.rb"), "class Calc\n  def add(a, b) = a + b\nend\n")
+      test_abs = File.join(proj, test_rel)
+      FileUtils.mkdir_p(File.dirname(test_abs))
+      calc = Pathname(File.join(proj, lib_dir, "calc.rb")).relative_path_from(File.dirname(test_abs))
+      File.write(test_abs, <<~RUBY)
+        require "minitest/autorun"
+        require_relative "#{calc.to_s.delete_suffix('.rb')}"
+        class CalcTest < Minitest::Test
+          def test_add = assert_equal(5, Calc.new.add(2, 3))
+        end
+      RUBY
+      yield proj
+    end
+  end
+
+  # One JSON document on stdout, and the files of its per_source[].
+  def json_sources(*args, chdir:)
+    out, err, status = mutineer(*args, "--format", "json", "--operators", "arithmetic", chdir: chdir)
+    assert_equal 0, status.exitstatus, err
+    doc = JSON.parse(out)
+    assert doc["per_source"].all? { |row| row["survived"].zero? && row["killed"].positive? }, doc["per_source"].inspect
+    [doc["per_source"].map { |row| row["file"] }, err]
+  end
+
+  # AE11 (P6, P10): the same rule outside packs/, and at the project root.
+  def test_gem_and_root_folder_sources_leave_out_their_test_folder
+    with_calc_gem("gems/calc/lib", "gems/calc/test/calc_test.rb") do |proj|
+      files, = json_sources("run", "gems", "--test", "gems/calc/test", chdir: proj)
+      assert_equal ["gems/calc/lib/calc.rb"], files
+      files, = json_sources("run", ".", "--test", "test", chdir: File.join(proj, "gems/calc"))
+      assert_equal ["lib/calc.rb"], files
+    end
+  end
+
+  # AE12 (P9), AE13: a test beside its source leaves through the --test list,
+  # and a run with nothing to leave out prints no line.
+  def test_a_test_beside_its_source_leaves_through_the_test_list
+    with_calc_gem("lib", "lib/calc_test.rb") do |proj|
+      files, err = json_sources("run", "lib", "--test", "lib", chdir: proj)
+      assert_equal ["lib/calc.rb"], files
+      assert_equal 1, err.scan("[mutineer] folder sources: left out 1 file, such as lib/calc_test.rb").size, err
+      refute_includes err, "type a test folder", "typing a folder does not keep a --test list file"
+    end
+    # Another spelling of the test, and a symlink to its folder, still match (Devin on #601).
+    with_calc_gem("lib", "lib/calc_test.rb") do |proj|
+      File.symlink(File.join(proj, "lib"), File.join(proj, "link"))
+      ["./lib/calc_test.rb", "link/calc_test.rb"].each do |test|
+        files, = json_sources("run", "lib", "--test", test, chdir: proj)
+        assert_equal ["lib/calc.rb"], files, test
+      end
+    end
+    with_calc_gem("lib", "test/calc_test.rb") do |proj|
+      _files, err = json_sources("run", "lib", chdir: proj)
+      refute_includes err, "left out"
+    end
+  end
+
+  # --- #638: a written --jobs has no effect under --fail-fast -------------
+
+  FAIL_FAST_JOBS = "has no effect"
+
+  # Resolves the two layers as the CLI does, then prints the #638 line.
+  def fail_fast_jobs_warning(cli, file = {})
+    config = nil
+    _, resolve_err = capture_io { config = Mutineer::Config.resolve({ sources: ["a.rb"] }.merge(cli), file) }
+    _, err = capture_io { Mutineer::CLI.warn_fail_fast_jobs(config) }
+    resolve_err + err
+  end
+
+  def test_jobs_with_fail_fast_prints_one_line
+    err = fail_fast_jobs_warning({ jobs: 4, fail_fast: true })
+    assert_equal 1, err.scan(FAIL_FAST_JOBS).size
+    assert_includes err, "--jobs has no effect: --fail-fast stops at the first survivor"
+  end
+
+  def test_no_fail_fast_jobs_line_without_a_written_count_above_one
+    refute_includes fail_fast_jobs_warning({ fail_fast: true }), FAIL_FAST_JOBS
+    refute_includes fail_fast_jobs_warning({ jobs: 1, fail_fast: true }), FAIL_FAST_JOBS
+    refute_includes fail_fast_jobs_warning({ jobs: 4, fail_fast: true, dry_run: true }), FAIL_FAST_JOBS
+    refute_includes fail_fast_jobs_warning({ jobs: 4 }), FAIL_FAST_JOBS
+  end
+
+  def test_fail_fast_jobs_line_names_the_config_file
+    err = fail_fast_jobs_warning({ fail_fast: true }, { jobs: 4 })
+    assert_includes err, "jobs in .mutineer.yml has no effect: --fail-fast"
+    err = fail_fast_jobs_warning({ jobs: 4 }, { fail_fast: true })
+    assert_includes err, "--jobs has no effect: fail_fast in .mutineer.yml"
+  end
+
+  # --rails without --daemon already forces one worker and says so.
+  def test_rails_without_daemon_prints_only_its_own_forcing_line
+    err = fail_fast_jobs_warning({ rails: true, jobs: 4, fail_fast: true })
+    assert_equal 1, err.scan("forcing --jobs 1").size
+    refute_includes err, FAIL_FAST_JOBS
+  end
+
+  # The probe of #638, end to end: one line, and the exit code of the same
+  # run without --jobs.
+  def test_fail_fast_jobs_run_prints_the_line_once_and_keeps_its_exit_code
+    with_project do |proj|
+      run = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--fail-fast"]
+      _, plain_err, plain = mutineer(*run, chdir: proj)
+      _, err, status = mutineer(*run, "--jobs", "4", chdir: proj)
+      refute_includes plain_err, FAIL_FAST_JOBS
+      assert_equal 1, err.scan(FAIL_FAST_JOBS).size
+      assert_equal plain.exitstatus, status.exitstatus
+    end
+  end
+
+  # --- #599 a --test path names its test folders -----------------------------
+
+  # The project of #599: a tests/ folder with a helper that holds code.
+  def with_tests_folder_project(&)
+    with_calc_gem("lib", "tests/calc_test.rb") do |proj|
+      File.write(File.join(proj, "tests/test_helper.rb"), "module Support\n  def self.two = 1 + 1\nend\n")
+      yield proj
+    end
+  end
+
+  # A --test-command runner that takes files and folders, kept outside the
+  # project so a folder source does not read it.
+  def with_folder_runner
+    Dir.mktmpdir("mutineer-runner") do |dir|
+      runner = File.join(dir, "runner.rb")
+      File.write(runner, <<~RUBY)
+        files = ARGV.flat_map { |p| File.directory?(p) ? Dir[File.join(p, "**/*_test.rb")] : [p] }
+        files.each { |f| require File.expand_path(f) }
+      RUBY
+      yield %(#{RbConfig.ruby} #{runner} %{files})
+    end
+  end
+
+  def assert_tests_folder_left_out(files, err)
+    assert_equal ["lib/calc.rb"], files
+    assert_includes err, "[mutineer] folder sources: left out 2 files, such as tests/calc_test.rb"
+    assert_includes err, "tests folder that a --test path goes through"
+    assert_includes err, "type a test folder to keep its files"
+  end
+
+  def test_a_tests_folder_of_the_test_list_is_not_a_source
+    with_tests_folder_project do |proj|
+      files, err = json_sources("run", ".", "--test", "tests", chdir: proj)
+      assert_tests_folder_left_out(files, err)
+      files, err = json_sources("run", ".", "--test", "tests/calc_test.rb", chdir: proj)
+      assert_tests_folder_left_out(files, err)
+    end
+  end
+
+  def test_a_tests_folder_of_the_test_list_is_not_a_source_under_test_command
+    with_tests_folder_project do |proj|
+      with_folder_runner do |command|
+        files, err = json_sources("run", ".", "--test", "tests", "--test-command", command, chdir: proj)
+        assert_tests_folder_left_out(files, err)
+        files, err = json_sources("run", ".", "--test", "tests/calc_test.rb", "--test-command", command, chdir: proj)
+        assert_tests_folder_left_out(files, err)
+      end
+    end
+  end
+
+  # The sibling of test_a_test_beside_its_source_leaves_through_the_test_list.
+  def test_a_test_beside_its_source_leaves_through_a_test_folder_list_under_test_command
+    with_calc_gem("lib", "lib/calc_test.rb") do |proj|
+      with_folder_runner do |command|
+        files, err = json_sources("run", "lib", "--test", "lib", "--test-command", command, chdir: proj)
+        assert_equal ["lib/calc.rb"], files
+        assert_includes err, "left out 1 file, such as lib/calc_test.rb"
+      end
+    end
+  end
+
+  # --test lib names no folder: a test folder inside lib is not a test folder.
+  def test_a_source_in_a_test_folder_inside_lib_stays_when_the_list_names_lib
+    with_calc_gem("lib", "lib/calc_test.rb") do |proj|
+      FileUtils.mkdir_p(File.join(proj, "lib/foo/test"))
+      File.write(File.join(proj, "lib/foo/test/runner.rb"), "class Runner\n  def sum(a, b) = a + b\nend\n")
+      File.write(File.join(proj, "lib/foo/test/test_app.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "runner"
+        class AppTest < Minitest::Test
+          def test_sum = assert_equal(5, Runner.new.sum(2, 3))
+        end
+      RUBY
+      # The verdicts can differ between the modes: this test is about the source list.
+      sources = lambda do |*extra|
+        out, err, status = mutineer("run", "lib", "--test", "lib", *extra, "--format", "json",
+                                    "--operators", "arithmetic", chdir: proj)
+        assert_equal 0, status.exitstatus, err
+        JSON.parse(out)["per_source"].map { |row| row["file"] }
+      end
+      in_process = sources.call
+      with_folder_runner { |command| assert_equal in_process, sources.call("--test-command", command) }
+      assert_includes in_process, "lib/foo/test/runner.rb"
+    end
+  end
+
+  def test_a_typed_tests_folder_keeps_its_helper
+    with_tests_folder_project do |proj|
+      out, err, status = mutineer("run", "lib", "tests", "--test", "tests/calc_test.rb", "--format", "json",
+                                  "--operators", "arithmetic", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal %w[lib/calc.rb tests/test_helper.rb], JSON.parse(out)["per_source"].map { |row| row["file"] }.sort
+      assert_includes err, "left out 1 file, such as tests/calc_test.rb"
+    end
+  end
+
+  def test_a_missing_test_path_outside_the_root_is_still_a_usage_error
+    with_tests_folder_project do |proj|
+      _, err, status = mutineer("run", "lib", "--test", "../nope/test/a_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "no such file"
+    end
+  end
+
+  # --- #599 a loaded project file that requires minitest/autorun ------------
+
+  # A gem whose test/test_helper.rb requires minitest/autorun and holds code.
+  def with_autorun_helper_project(&)
+    with_calc_gem("lib", "test/calc_test.rb") do |proj|
+      File.write(File.join(proj, "test/test_helper.rb"),
+                 "require \"minitest/autorun\"\nmodule Support\n  def self.two = 1 + 1\nend\n")
+      yield proj
+    end
+  end
+
+  def assert_one_json_document(out, err, status)
+    assert_equal 0, status.exitstatus, err
+    JSON.parse(out)
+    refute_includes out, "Run options"
+  end
+
+  def test_a_typed_helper_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      assert_one_json_document(*mutineer("run", "lib/calc.rb", "test/test_helper.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  def test_a_require_file_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "require:\n  - test/test_helper.rb\n")
+      assert_one_json_document(*mutineer("run", "lib/calc.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  def test_a_boot_file_that_requires_autorun_keeps_stdout_one_json_document
+    skip "needs bundle exec" unless ENV["BUNDLE_GEMFILE"]
+    with_autorun_helper_project do |proj|
+      assert_one_json_document(*mutineer("run", "lib", "--boot", "test/test_helper.rb", "--test", "test/calc_test.rb",
+                                         "--format", "json", "--operators", "arithmetic", chdir: proj))
+    end
+  end
+
+  # With no Bundler the guard must not load Minitest: a later bundler/setup
+  # could then reject the version it picked. The tool process prints nil; a
+  # child that loads the file later prints "constant", so that is not refuted.
+  def test_the_autorun_guard_loads_no_minitest_in_a_run_without_bundler
+    skip "needs Bundler" unless defined?(::Bundler)
+    with_autorun_helper_project do |proj|
+      File.write(File.join(proj, "probe.rb"), "warn \"minitest-loaded=\#{defined?(::Minitest).inspect}\"\n")
+      File.write(File.join(proj, ".mutineer.yml"), "require:\n  - probe.rb\n")
+      _, err, status = Bundler.with_unbundled_env do
+        mutineer("run", "lib/calc.rb", "--test", "test/calc_test.rb", "--format", "json", "--operators", "arithmetic",
+                 chdir: proj)
+      end
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "minitest-loaded=nil"
     end
   end
 end

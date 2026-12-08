@@ -15,7 +15,7 @@ wall-clock values `timing` and each entry's `seconds` change from run to run (sc
 
 ## Versioning contract
 
-The top-level `schema_version` (a string, e.g. `"1.11"`) follows these rules:
+The top-level `schema_version` (a string, e.g. `"1.12"`) follows these rules:
 
 - **Additive changes** (new keys on existing objects, new top-level keys) bump the **minor** version
   (`1.0` → `1.1`). Existing keys keep their meaning. Consumers MUST ignore unknown keys.
@@ -40,7 +40,7 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 
 ```jsonc
 {
-  "schema_version": "1.11",
+  "schema_version": "1.12",
   "summary":      { /* run totals, see below */ },
   "survivors":    [ /* mutants the suite failed to catch; review for test gaps or equivalent behaviour */ ],
   "killed":       [ /* mutants a test caught; ids for joining runs (#361) and the diff (#498) */ ],
@@ -68,7 +68,7 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 | `survived` | int | Mutants no test caught. Review each for a missing test or equivalent behaviour. |
 | `no_coverage` | int | Mutants on a line no test exercises (excluded from score). Also a mutant on a later line of a multi-line statement (#254, #289) — the right side of `a &&` on its own line, or a call inside a one-line block — when the tests of that statement did not kill it and the probe did not see the mutated expression return during a test (#345). The probe is a sentinel the child writes the first time that expression returns during a test; a load-time call and a raise inside the expression do not write it. Mutineer ran the tests that ran the statement's other lines (for a one-line block, the first or last line, never the `def` line). A survivor the probe saw return is `survived` and counts in the score. The probe covers a trailing operator, a method chain, a multi-line argument, a hash entry, and a heredoc interpolation. |
 | `uncapturable` | int | Mutants whose covering test errored during capture — a broken harness, not a gap (excluded). |
-| `unplaceable` | int | Mutants the strategy cannot load where the tests call them, so they were not run (excluded): under `--strategy redefine`, a method whose class or module cannot be named statically, or any method in a concern's `included` or `prepended` block; under `--strategy reload`, some methods in such a block, a method inside the block of a class statement's superclass call (#492), a method inside the value of a superclass constant that the same file assigns (#503), and a method that calls `define_callbacks` or `define_model_callbacks` (#504). The causes are listed under `unplaceable[]` below. Not part of `no_verdict`, so they do not fail `--threshold`. Additive key (schema `1.7`). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
+| `unplaceable` | int | Mutants the strategy cannot load where the tests call them, so they were not run (excluded): under `--strategy redefine`, a method whose class or module cannot be named statically, or any method in a concern's `included` or `prepended` block; under `--strategy reload`, some methods in such a block, and the methods of the reload cause table under `unplaceable[]` below (#492, #504, #528, #529, #543). Not part of `no_verdict`, so they do not fail `--threshold`. Additive key (schema `1.7`). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
 | `ran_at_load` | int | Mutants on a method-body line that ran while the app booted or the class loaded, before the mutant was applied (excluded). A test can check a value the original code computed then, so a survivor there is not trusted, and a line that only ran at load is not a coverage gap. A kill stays a kill. After 1.9.0, an in-process or `--daemon` run also counts a survivor in a block or lambda literal here when the call that holds the block ran at load and the mutated expression did not return during a test. The line of such a mutant need not have run at load (#493). Not part of `no_verdict`, so they do not fail `--threshold`. `--test-command` re-runs the load and verifies them. Additive key (schema `1.7`). |
 | `skipped_invalid` | int | Mutants that didn't re-parse and were never run (excluded). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
 | `declined` | int | Candidates the operators found and did not mutate, so they are not in `total`: a heredoc the edit would split, a string with no quotes of its own (a heredoc line, a `%(...)` part, a `%w[]` element, a regex, backtick or interpolated-symbol part) that `literal_mutation` cannot empty (#469), or an equivalent skip listed on the [equivalent-skips page](equivalent-skips.md). Counted per operator, so a candidate two operators decline counts twice. Counted before `# mutineer:disable-line` and `ignore:` apply. `--only` narrows it; `--since` does not. Additive key (schema `1.9`, #291). |
@@ -83,6 +83,7 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 | `no_verdict` | int | Attempted mutants that produced no verdict: `errored + timeout + uncapturable`. The completeness gate is `no_verdict / attempted`. |
 | `score` | float \| null | `killed / (killed + survived) * 100`, rounded. **`null`** when the denominator is empty (no covered mutants) — never `0.0`. |
 | `scoped` | bool | `true` when the run was diff-scoped (`--since`): the score covers only the changed-line mutants, so it is not comparable to a full-run score. A scoped CURRENT run skips `--baseline`'s score-drop check (new-survivor detection still applies); a scoped report is REFUSED as a baseline (exit 2) because survivors outside its diff would read as new regressions. Additive key (absent in reports from older versions; treat absent as `false`). |
+| `tests_narrowed` | bool | `true` when `since_paired_tests` gave this run fewer test files than pairing found (see "Tests of the changed sources" in `cli.md`). A mutant that only a dropped test reaches shows as `survived` or `no_coverage`, so do not compare the score with a full run's. It marks only this cut of the test file list: an explicit `--test` list, a `--test-command` run, and the choice of covering tests for each mutant leave it `false`. It is `true` only in a run where `scoped` is also `true`. Absent in older reports: treat absent as unknown, because 1.10.0 (schema `1.11`) could narrow a run without this key. Additive key (schema `1.12`, #552). |
 | `id_format` | int | The mutant id format. `2` means ids include the project-relative file path (1.3 and later). **Read this key, not `schema_version`, to learn the id format.** Absent in older reports: treat absent as the old format, whose ids did not include the path and can collide across files. Additive key (schema `1.4`). |
 | `legacy_id_matches` | object | `{ ignore, baseline }`, two ints. `ignore` counts `.mutineer.yml` `ignore:` entries in the old id format that matched this run (replace them with the new ids the run prints). `baseline` counts survivors that matched an old-format `--baseline` only through their old id (regenerate the baseline). Both are `0` when nothing old matched. Old-format matching is removed in 2.0. Additive key (schema `1.4`). |
 | `unmatched_ignores` | array of string | `ignore:` ids that matched no mutant in this run's sources and operators, in file order, each id once. A dropped repeat of an edit counts as matched. An old-format id that still matches is not listed (`legacy_id_matches` counts it). Empty when every loaded entry matched, when `ignore:` is empty, or under `--only`. `--only` narrows methods before matching, so an empty list there does not mean every entry matched. `--since` does not add ids: matching happens before the diff narrows the run. A run of some files lists entries those files and operators do not match. A source that was passed and then skipped for lack of a paired test still counts, so `run` and `run --dry-run` agree. stderr says the list covers only that run. The exit code stays 0. `mutineer migrate --dry-run` over every source lists the same kind of entry and exits 1. Additive key (schema `1.10`, #377). |
@@ -102,9 +103,9 @@ Each surviving mutant — the records an agent or reviewer acts on:
 | `operator` | string | Operator name, e.g. `arithmetic`, `comparison`. |
 | `id` | string | **Offset-free id** (12 hex chars). Includes the file path relative to the project root (a source outside the root uses its absolute real path, so its ids differ between machines). Unrelated edits preserve it when the path, qualified method name, mutated token, and repeated-name/mutation order stay the same. File moves, renames, and root changes can change it. See [Mutant ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids). Paste into `.mutineer.yml` `ignore:`, or diff between runs (this is what `--baseline` matches on). |
 | `token` | string | The exact code being mutated (whitespace-collapsed), e.g. `a + b`. |
-| `diff` | string | A unified diff with no context lines: `-original` / `+mutant` lines under a hunk header that gives each side's start line and, when it is not 1, its line count (`@@ -3,2 +3 @@`). For a `file` given relative to the project root, `git apply --unidiff-zero` run from that root accepts it. An absolute or `../` path needs `git apply --directory`/`-p` or an edit. The diff is UTF-8. To apply the change of any entry, follow these steps: 1. If `git check-attr working-tree-encoding -- <file>` names an encoding, apply `diff` as it is: Git converts that file itself. When the changed line of such a file holds an invalid byte or a lossy character, no field gives a patch that applies (#532). 2. Else, if `diff_base64` is present, decode it and apply the bytes. 3. Else apply `diff` as it is. 4. `diff: null` means that the entry has no change to apply. `diff_encoding` is for a consumer that prefers to transcode the text. Ready to hand to an agent as "write a test that fails under this change." |
-| `diff_encoding` | string | Present only when the source file is valid in an encoding other than UTF-8 and ASCII, for example `EUC-JP`, `Shift_JIS` or `ISO-8859-1` (from its magic comment, such as `# encoding:`). It is the Ruby name of that encoding. JSON text is UTF-8, so `diff` is the UTF-8 form of the change, and `git apply` rejects it for a changed line with non-ASCII text. To apply it, transcode every line after the two `---` / `+++` header lines from UTF-8 to `diff_encoding` and write the result as bytes (in Ruby, `hunk.encode(diff_encoding)`). Leave the header lines as they are: they hold the path, which is UTF-8. `git apply --unidiff-zero` then accepts the patch for that file. The exception is a file with a `working-tree-encoding` Git attribute (`.gitattributes`): Git applies the UTF-8 form there, so use `diff` as it is (step 1 of the recipe in the `diff` row). Absent for a UTF-8 or ASCII source, whose `diff` applies as it is, for a `binary` source, whose bytes are read as UTF-8, and for a source whose bytes are not valid in its encoding, whose bad bytes print as `\xNN` in `diff` and cannot be restored. Also absent when the change may hold a credential (see `diff_base64`, #540). Also absent when a changed block does not convert back to its own bytes (Windows-31J byte pair `0xFA4A` reads as U+2160, which encodes back as `0x8754`), because the lines could not be restored. In those last three cases (invalid, binary-tagged with non-UTF-8 bytes, lossy), `git apply` rejects the diff when the changed lines hold the bytes that cannot be restored. Such an entry carries `diff_base64`, the exact patch. Bytes outside the changed lines are not in the diff, so a diff whose lines are all ASCII still applies. The same key is on a `killed[]`, `unplaceable[]`, `ran_at_load[]` or `no_verdict[]` entry, which carries `diff`, when its source qualifies. Additive key (schema `1.11`, #510). |
-| `diff_base64` | string | Present only when the bytes of `diff` are not the exact patch for the file's bytes: a non-ASCII changed line in a source whose magic encoding is not UTF-8 or binary (with or without `diff_encoding`), an invalid byte or a byte with no Unicode mapping (such as `0xA5` in ISO-8859-3) on a changed line, or a `binary` source whose changed line is not UTF-8. A UTF-8 source with an invalid byte stops the run before the report today (#538). Absent, together with `diff_encoding`, when the change may hold a credential: redaction would change `diff` or the patch bytes (a `DATABASE_URL` password or a URL password), or a credential is configured and the patch bytes are not valid UTF-8, so they cannot be checked. Both keys would carry the bytes past the stdout redaction. They are absent under `--output` too, where `diff` is not redacted. Such an entry has no exact patch (#540). It is standard base64, on one line, of that exact patch: the two header lines and the hunk header as in `diff`, and each `-` and `+` line in the file's own bytes. Decode it, write the bytes to a file, and run `git apply --unidiff-zero` (in Ruby, `row["diff_base64"].unpack1("m")`). Follow the recipe in the `diff` row: a file with a `working-tree-encoding` Git attribute takes `diff`, not these bytes. Limit: a source path that is not valid UTF-8 prints as `\xNN` in the header here too, so `git apply` cannot find the file, and the report has no workaround yet (#532). The same key is on a `killed[]`, `unplaceable[]`, `ran_at_load[]` or `no_verdict[]` entry, which carries `diff`. Additive key (schema `1.11`, #518). |
+| `diff` | string | A unified diff with no context lines: `-original` / `+mutant` lines under a hunk header that gives each side's start line and, when it is not 1, its line count (`@@ -3,2 +3 @@`). For a `file` given relative to the project root, `git apply --unidiff-zero` run from that root accepts it. An absolute or `../` path needs `git apply --directory`/`-p` or an edit. The diff is UTF-8. To apply the change of any entry, follow these steps: 1. If `git check-attr working-tree-encoding -- <file>` names an encoding, apply `diff` as it is: Git converts that file itself. When the changed line of such a file holds an invalid byte or a lossy character, no field gives a patch that applies (#532). The same holds when that file's path is not valid UTF-8: `diff` prints the path as `\xNN`, and Git wants `diff` there. 2. Else, if `diff_base64` is present, decode it and apply the bytes. 3. Else apply `diff` as it is. 4. `diff: null` means that the entry has no change to apply. `diff_encoding` is for a consumer that prefers to transcode the text. Ready to hand to an agent as "write a test that fails under this change." |
+| `diff_encoding` | string | Present only when the source file is valid in an encoding other than UTF-8 and ASCII, for example `EUC-JP`, `Shift_JIS` or `ISO-8859-1` (from its magic comment, such as `# encoding:`). It is the Ruby name of that encoding. JSON text is UTF-8, so `diff` is the UTF-8 form of the change, and `git apply` rejects it for a changed line with non-ASCII text. To apply it, transcode every line after the two `---` / `+++` header lines from UTF-8 to `diff_encoding` and write the result as bytes (in Ruby, `hunk.encode(diff_encoding)`). Leave the header lines as they are: they hold the path, which is UTF-8. A source path that is not valid UTF-8 is the exception: `diff` prints it as `\xNN`, so use `diff_base64` (step 2 of the recipe in the `diff` row). `git apply --unidiff-zero` then accepts the patch for that file. The exception is a file with a `working-tree-encoding` Git attribute (`.gitattributes`): Git applies the UTF-8 form there, so use `diff` as it is (step 1 of the recipe in the `diff` row). Absent for a UTF-8 or ASCII source, whose `diff` applies as it is, for a `binary` source, whose bytes are read as UTF-8, and for a source whose bytes are not valid in its encoding, whose bad bytes print as `\xNN` in `diff` and cannot be restored. Also absent when the change may hold a credential (see `diff_base64`, #540). Also absent when a changed block does not convert back to its own bytes (Windows-31J byte pair `0xFA4A` reads as U+2160, which encodes back as `0x8754`), because the lines could not be restored. In those last three cases (invalid, binary-tagged with non-UTF-8 bytes, lossy), `git apply` rejects the diff when the changed lines hold the bytes that cannot be restored. Such an entry carries `diff_base64`, the exact patch. Bytes outside the changed lines are not in the diff, so a diff whose lines are all ASCII still applies. The same key is on a `killed[]`, `unplaceable[]`, `ran_at_load[]` or `no_verdict[]` entry, which carries `diff`, when its source qualifies. Additive key (schema `1.11`, #510). |
+| `diff_base64` | string | Present only when the bytes of `diff` are not the exact patch for the file's bytes: a non-ASCII changed line in a source whose magic encoding is not UTF-8 or binary (with or without `diff_encoding`), an invalid byte or a byte with no Unicode mapping (such as `0xA5` in ISO-8859-3) on a changed line, or a `binary` source whose changed line is not UTF-8, or a source path that is not valid UTF-8 (#532). Absent, together with `diff_encoding`, when the change may hold a credential: redaction would change `diff` or the patch bytes (a `DATABASE_URL` password or a URL password), or a credential is configured and the patch bytes are not valid UTF-8, so they cannot be checked. Both keys would carry the bytes past the stdout redaction. They are absent under `--output` too, where `diff` is not redacted. Such an entry has no exact patch (#540). It is standard base64, on one line, of that exact patch: the two header lines (the path in its own bytes, see below) and the hunk header as in `diff`, and each `-` and `+` line in the file's own bytes. Decode it, write the bytes to a file, and run `git apply --unidiff-zero` (in Ruby, `row["diff_base64"].unpack1("m")`). Follow the recipe in the `diff` row: a file with a `working-tree-encoding` Git attribute takes `diff`, not these bytes. A source path that is not valid UTF-8 prints as `\xNN` in `diff`; the header of `diff_base64` names the file by the path's own bytes. The same key is on a `killed[]`, `unplaceable[]`, `ran_at_load[]` or `no_verdict[]` entry, which carries `diff`. Additive key (schema `1.11`, #518). |
 | `copies` | array of string | Present only when at least one other copy of this edit was dropped. Each string is that copy's id. The copies are the same change: same line, same mutated source, from this operator again or from another. Order is the order they were dropped, which follows `mutineer --list-operators` and then position in the method. An `ignore:` entry still ignores only its own id, so paste every id to ignore the edit. `mutineer triage` prints one entry per id. Absent when there are none. The same key appears on `killed[]`, `no_coverage[]`, `uncapturable[]`, `unplaceable[]`, `ran_at_load[]`, `no_verdict[]`, `ignored[]` and `baseline.new_survivors[]` when that row's mutant has a dropped copy. Additive key (schema `1.10`, #374). |
 | `seconds` | float \| null | Wall-clock seconds of this mutant's run step, rounded to 3 decimals. `null` when no time was measured: a verdict made without a run, or a worker that crashed before it reported. The run step differs by backend: in process, the fork, the load of the mutant and its tests; with `--daemon`, the request round trip, including a daemon respawn (an app boot) after a crash; with `--test-command`, the whole command, including its app boot. So values do not compare across backends. Under `--jobs` above 1 mutants run at the same time, so the sum of `seconds` can exceed `timing.mutants_seconds`. A timeout shows the time until the kill. The same key is on `killed[]` and `no_verdict[]` entries. Not byte-stable. Additive key (schema `1.11`, #495). |
 
@@ -147,25 +148,91 @@ superclass with no method in its block reloads as usual. So does a plain local w
 `class Q < (base = Struct.new(:a))`: the local is set to the live superclass (#512). A superclass that
 sets a local in another way (`||=`, multiple assignment, a write deeper in the expression), or that is a
 bare variable read such as `class Q < base`, keeps its text and still errors on reload when it builds a new
-class (#527). A superclass call that reads a class the file builds again, such as `Class.new(Fields)`, or
-that calls a builder method of the file, keeps the old class, so a mutant in that class can survive falsely
-(#533).
+class (#527). A superclass call also keeps its text when it reads a local variable (other than a parameter of
+a block inside it), uses an instance, class or global variable, reads a constant that the same file builds
+again with a value reload does not keep, or calls a method that the same file defines (with any receiver;
+the `Struct.new`, `Data.define` or `Class.new` call itself does not count), such as
+`class Row < Class.new(base)` or `class Point < point_base`, also through `send(:point_base)` or
+`method(:point_base).call`, or a `send` or `method` call with a computed name in a file that defines a method (#533). A constant whose value holds only data,
+such as `FIELDS = %i[a b].freeze`, does not count; a local variable counts even when it holds only
+literals. When that call builds a new class, every mutant of the file that loads scores `error` with
+`superclass mismatch` (#527), instead of keeping a stale parent and giving false survivors. Run that file
+with `--strategy redefine`, or assign the class to a constant with a literal builder
+(`Fields = Struct.new(:v)`), which reload keeps. A superclass that reaches a rebuilt class through another
+file or a registry keeps the old parent, so a mutant in that class can survive falsely (#574).
 
-Reload also cannot place a method inside the value of a constant assignment when a class statement in the
-same file inherits from that constant, such as the block of `BaseRow = Struct.new(:v) do ... end` with
-`class Row < BaseRow` (#503). Reload keeps the class that `BaseRow` already has, so `Row` reopens with the
-same parent, and the value and its block do not run again. `--strategy redefine` runs these methods.
-Reload keeps such a value only when all of these hold, and otherwise leaves the file as written, which
-errors on reload when it builds a new class (#527):
+Under `--strategy reload` and `--daemon`, a method is `unplaceable` for one of these causes. Each row is
+explained below.
+
+| Under `--strategy reload` and `--daemon`, a method is `unplaceable` when it is | Why reload cannot place it | What runs it |
+|---|---|---|
+| in the block of a class statement's superclass call, such as `class X < Struct.new(:a) do ... end` (#492) | Reload keeps the live superclass, so that block does not run again (#576). Redefine has no named owner for it. | `--test-command` |
+| in the value of a constant set with `\|\|=`, or in code under `unless defined?(X)` or `if !defined?(X)` that defines `X` (#529) | The first load set the constant, so a second load skips the code. Other guards are not marked (#573). | `--strategy redefine`, `--test-command` |
+| in the block of `X = Struct.new(...) do`, `Data.define(...) do` or `Class.new do` with literal arguments, when the block has a statement that reload does not run twice (#528) | Reload keeps the class. It runs the block again only when the block has no parameter and each statement is a method definition on the class or `self` other than a hook such as `method_added` or `inherited`, a constant assignment whose value is a literal builder or reads nothing of the class and builds no new object, `attr_reader`, `attr_writer`, `attr_accessor`, a visibility call, or a `class`, `module` or `class << self` statement with such a body. One other statement, such as `alias_method`, `include` or `delegate`, keeps the whole block from running again (#576). | `--strategy redefine`, `--test-command` |
+| a method that calls `skip_callback` or a `skip_*_action` when the file calls such a method outside every method, or that gives a skip that runs at load its filter or condition (#543) | The reload drops a conditional skip that the first load already applied, so the mutated call would not reach Rails (#578). | `--strategy redefine`, `--test-command` |
+| a method that calls `define_callbacks` or `define_model_callbacks` (#504) | Reload skips a chain the class already has, with the options the call gives. | `--strategy redefine`, `--test-command` |
+| some methods in a concern's `included` or `prepended` block (#256, #297) | The block runs only when a class first includes the concern. See the list below. | `--test-command` |
+
+Reload keeps the class of a constant that a literal class builder sets, such as
+`Point = Struct.new(:x) do ... end` (#503, #528). It no longer builds a new class on each mutant load, so a
+subclass, an instance and a constant in another file still point at the class the mutant reaches, and a class
+statement of the same file that inherits from it (`class Row < Point`) reopens with the same parent. Reload
+keeps such a value only when all of these hold, and otherwise leaves the text as written, so the file builds
+the class again on each load (#575):
 
 - the value is `Struct.new`, `Data.define` or `Class.new` with literal arguments only (symbols, strings,
   numbers, `true`, `false`, `nil` and keyword pairs of those), with or without a block. A constant, a
-  variable or a call in an argument (`Class.new(Fields)`), or a builder method of the file
-  (`BaseRow = build_base`), is left as written;
-- a bare assignment (`BaseRow = ...`) matches a bare superclass (`< BaseRow` or `< ::BaseRow`) in any
-  scope of the file, and a path assignment (`Billing::BaseRow = ...`) matches only a path superclass
-  spelled the same. So `Base = ...` beside `class User < ActiveRecord::Base` is not kept;
-- a path assignment has no parent (`::BaseRow = ...`), or its parent is a constant path or `self`.
+  variable or a call in an argument (`Class.new(Fields)`, `Class.new(StandardError)`), a builder method of
+  the file (`Point = build_point`), and `Module.new` are left as written;
+- the assignment is a plain `=` of a bare name (`Point = ...`) or of a path (`Billing::Point = ...`) with
+  no parent (`::Point = ...`), or a parent that is a constant path or `self`;
+- the file assigns that name only once, with any kind of assignment. A kept first assignment would get the
+  value of the last one;
+- no assignment of that name is in code that can run again, at any depth: a lambda, a block other than the
+  block of a `Struct.new`, `Data.define` or `Class.new` call (or such a block that its own `redo`
+  restarts, not a `redo` inside a def, block, lambda or loop in it, other than in a block's or lambda's
+  parameter default, a def's receiver, or a `for` collection or index, #643), the condition or body of a
+  `while` or `until` loop, the index or body of a `for` loop, or the body and rescue of a
+  `begin` or a `rescue` modifier whose own rescue has a `retry` (not its `else` or `ensure`). Such code can
+  run after the load, once on each call, or more than once in one load, and builds a new class each time,
+  so a kept class would make each run after the first return the first class (#614). A block that runs
+  once while the file loads, such as `tap`, counts too (#622);
+- the file names it nowhere else than in `Point.new`, `Point[...]`, `Point::NAME`, a class builder argument
+  (`Class.new(Point)`), a superclass (`class Row < Point`), or a `class Point`, `module Point` or
+  `class << Point` statement whose body passes the safe list below, anywhere in the file, defs included.
+  Any other use could change the class in a way that is not safe to repeat (`Point.freeze`,
+  `Point.class_eval`, `Alias = Point`, or `alias_method` in a `class Point` or `class Point::Inner`
+  statement). A file keeps none of its constants, because such code can reach the class without its name, when it
+  has any of these: a call of `alias_method`, `class_eval`, `class_exec`, `module_eval`, `module_exec`,
+  `instance_eval`, `instance_exec`, `define_method`, `const_get`, `include`, `prepend` or `extend` with a
+  receiver; a call of `eval`,
+  `instance_eval`, `class_eval` or `module_eval` with an argument, with or without a receiver; a `send`,
+  `public_send` or `__send__` whose literal method name is one of those, or whose method name is computed
+  (anywhere, since it may run `eval`); a `method`, `public_method` or `instance_method` call with a
+  receiver whose literal method name is one of those, or one with a computed method name (anywhere; `request.method` with no argument does not count); or a `class << expr` statement with an unsafe body
+  whose expression is not a constant or `self`. A kept class would get that change a
+  second time: an `alias_method` chain would make the method call itself, a false kill. Names match by their
+  last part. This rule reads only the same file. When the block of a kept class runs again and undoes a
+  change that another file made to the class, a class or module statement in the block, or the singleton
+  class of either (a method it defined or aliased, a visibility it set, or a method it removed), the mutant scores
+  `error`, because that change would be lost (#585). A constant that another file assigns again in such a
+  class is not checked (#585). When a class statement of
+  the same file inherits from a constant that this rule does not keep, every mutant of the file that loads
+  scores `error` with `superclass mismatch` (#527, #575).
+
+When the builder has a block, reload runs that block again on the kept class, so a mutant of a method in it
+gets a real verdict. It does that only when the block is safe to run twice: it has no block parameter
+(`|k|`, `_1` or `it`), and each statement is a method definition on the class or `self` (not
+`def Other.m`) other than a hook Ruby calls while a class body runs (`method_added`, `inherited`, `included` and similar); `attr_reader`, `attr_writer`,
+`attr_accessor`, `private`, `public`, `protected`, `private_class_method` or `public_class_method` with
+literal or method-definition arguments; a constant assignment whose value is such a builder or reads
+nothing of the class (no `self`, no call without a receiver, no instance or class variable, and no `new` or class
+builder call, so a second run gives the same value); or a `class`, `module` or `class << self`
+statement with such a body. Any other statement can read the state the first run left: `alias_method`
+renames a method the first run already wrapped, and Ruby runs a module's `included` hook again on each
+`include`. So a block with such a statement does not run again, and each method in it is `unplaceable`
+under reload (#576). In 744 gems, 303 of 330 such blocks run again. `--strategy redefine` runs these
+methods.
 
 Reload also does not place a method that calls `define_callbacks` or `define_model_callbacks` anywhere in
 its body (with any receiver), or that calls such a method of the same file by name (with any receiver) or
@@ -180,9 +247,43 @@ names or options (`define_callbacks :save, **opts`), a call through `send`, `pub
 `method`, and a caller in another file. `--strategy redefine` does not run the class body again, and its
 verdicts are unchanged. `--test-command` boots the app with the mutant file, so it applies these mutants.
 
-Two constant shapes can still give a false survivor. The value of a `||=` assignment does not run again on
-reload, and its methods are not marked (#529). A constant with no class statement for it in the same file
-is built again, so a subclass in another file keeps the old class (#528).
+A class body that skips a callback from a concern or a parent under a condition, such as
+`skip_callback :save, :before, :stamp, if: :quiet?` or `skip_before_action :check, only: :index`, runs that
+skip again on each mutant load. Rails adds the condition to the callback, so a repeat would add it a second
+time. During the mutant load, reload drops such a skip when the class, and each subclass that has the
+callback, still has the callback it had before the load (#543). A skip of a name with no callback in the
+class still reaches Rails, so a typo still raises. When a subclass in the reloaded file adds the callback
+again before the skip, Rails runs the skip, and a class that kept its callback gets the condition a second
+time (#578). Because the dropped call would not carry a mutant, reload does not place a method that calls
+`skip_callback`, `skip_before_action`, `skip_after_action` or `skip_around_action` (any receiver), or such a
+method of the same file, when the file calls one of those methods outside every method; nor a method whose
+name a skip call that runs at load has in its arguments, such as `quiet_condition` in
+`skip_callback :save, :before, :stamp, if: quiet_condition` (a block or a lambda there runs later and is not
+counted). A file that runs no such skip while it loads, such as a concern that only defines
+`allow_unauthenticated_access`, keeps its verdicts. Still not marked (#578): a skip made through `send`,
+`public_send`, `__send__` or `method`, and a method that only a caller in another file runs at load.
+
+Reload also does not place a method that a second load of its file does not define again (#529): a method
+inside the value of a constant set with `||=` (`Cell ||= Struct.new(:x) do ... end`), and a method inside
+the statements of `unless defined?(Cell)` or `if !defined?(Cell)` (also as a modifier) when those statements
+write the constant `Cell` or open `class Cell` or `module Cell`. The first load set the constant, so the
+mutant text there never runs. A `||=` inside a `->` lambda that the file stores in a constant, in a file
+that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
+reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
+outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
+`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from
+boot code is not seen: that call sets the constant first, so the mutated class
+is never built, and a mutant there can score a false `survived`. Use `--strategy redefine` or
+`--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
+`B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
+name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
+`else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not
+marked, so a mutant there can still survive falsely (#573). `--strategy redefine` runs these methods.
+
+One constant shape can still give a false survivor. A constant whose value is not a literal builder, such
+as `Config = Class.new(Base) do ... end`, `Row = Struct.new(*FIELDS)` or `Helpers = Module.new do ... end`,
+is built again on each load, so a subclass, an includer or an instance in another file keeps the old one
+(#575).
 
 Under `--strategy reload`, ActiveSupport runs a concern's `included` or `prepended` block only when a class first
 includes or prepends the concern, so loading the file again does not reach a class that already has it (#256).
@@ -190,7 +291,9 @@ For a method directly in the block, Mutineer loads the mutated method into each 
 host that includes the concern later gets it from the reloaded block (#297). Nothing else in the block runs
 again. Two methods in one block can therefore get different verdicts. `unplaceable` under reload means the
 mutant's method is inside the block of a class statement's superclass call (#492, see above), is inside
-the kept value of a superclass constant (#503, see above), calls `define_callbacks` (#504, see above), or is a
+a kept builder block that does not run again (#528, #492, see above), is not defined again by a second load (#529, see
+above), calls `define_callbacks` (#504, see above), makes or feeds a skip the file runs while it loads
+(#543, see above), or is a
 hook-block method that is one of these:
 
 - a method in a class, module, `Module.new`, `Struct.new`, `Class.new` or `Data.define` block inside the block;
@@ -264,8 +367,9 @@ score is `null`. `--threshold` passes a `null` score when no mutant broke. The r
   (`validate { ... } if strict`) or of `&.`. The fourth is a `def` that reload places from a concern's `included` or
   `prepended` block. The other kinds are a mutant whose tests are the tests of another line of its statement
   (#254, #289), and a block in a one-line or endless `def` (#389).
-- An in-process `redefine` run with a boot file loads the class of each method in the sources before the mutants. A
-  class that only calls the macro and defines no method still loads after the mutant. When the macro and
+- An in-process `redefine` run with a boot file loads the class of each method in the sources before the mutants,
+  also with `--only` (1.11.0, #596). A class that only calls the macro and defines no method still loads after
+  the mutant. When the macro and
   the class that calls it are both sources, a mutant that only the stored block runs is `ran_at_load` there.
   `--daemon` with lazy loading can kill it (#507).
 
@@ -480,14 +584,14 @@ completeness is the one worth retrying rather than blaming on the tests.
 
 ## Dry-run JSON (`--dry-run --format json`)
 
-Additive (schema `1.10`, #362). The dry-run document reports schema `1.11` and gained no key in it. It has no `callback_growth`.
+Additive (schema `1.10`, #362). The dry-run document reports schema `1.12` and gained no key in it. It has no `callback_growth`.
 `mutineer run … --dry-run --format json` prints a candidate list
 instead of the human breakdown. `--output` writes that document the same way a completed run's
 report does. `--format html` under `--dry-run` stays human and warns that the format is unused.
 
 ```jsonc
 {
-  "schema_version": "1.11",
+  "schema_version": "1.12",
   "summary": {
     "id_format": 2,
     "total": 0,

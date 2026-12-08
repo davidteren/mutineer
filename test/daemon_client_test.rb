@@ -107,6 +107,24 @@ class DaemonClientTest < Minitest::Test
     end
   end
 
+  # #640, #625: a boot with no ActiveRecord reports no databases and
+  # active_record false, so the backend can name that cause in its warning.
+  def test_a_boot_without_active_record_reports_active_record_false
+    Dir.mktmpdir("daemon-plain-boot-") do |dir|
+      boot = File.join(dir, "boot.rb")
+      File.write(boot, "# A plain boot, with no ActiveRecord.\n")
+      root = File.expand_path("..", __dir__)
+      client = Mutineer::DaemonClient.new(boot: { project_root: root, boot: boot, framework: "minitest" },
+                                          app_root: root).start
+      begin
+        assert_nil client.databases
+        assert_equal false, client.active_record
+      ensure
+        client.quit
+      end
+    end
+  end
+
   # #102: a boot file that prints to stdout must not break the JSON handshake.
   # Every route to fd 1 lands on stderr; mutants still run afterwards.
   def test_boot_stdout_goes_to_stderr_not_the_protocol

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "minitest/mock"
 require "tmpdir"
 # Pre-require so the runner's forked child does not reload the original fixture
 # over the mutated one (same R5/KTD4 rationale as runner_test.rb).
@@ -567,14 +568,44 @@ class CoverageMapTest < Minitest::Test
     assert_includes map.failed_test_files.map { |f| File.basename(f) }, "raising_test.rb"
   end
 
-  def test_build_via_fork_suppresses_error_without_verbose
+  # #537: without --verbose the warning names the error in one line, with
+  # no backtrace frame. With --verbose it adds the frame.
+  def test_build_via_fork_names_the_error_without_verbose
     ensure_coverage_running
-    rt = raising_test
-    map = fork_map(rt, verbose: false)
+    missing = File.join(Dir.mktmpdir, "missing_test.rb")
+    File.write(missing, %(require "nope_537"\n))
+    [false, true].each do |verbose|
+      map = fork_map(missing, verbose: verbose)
+      _, err = capture_subprocess_io { map.build_via_fork(after_fork: nil) }
+      line = err.lines.grep(/coverage skipped for/).first.to_s
+      assert_includes line, "fork capture failed: LoadError: cannot load such file -- nope_537"
+      verbose ? assert_includes(line, " @ ") : refute_includes(line, " @ ")
+      refute_includes line, "re-run with --verbose"
+      assert_includes map.failed_test_files.map { |f| File.basename(f) }, "missing_test.rb"
+    end
+  end
+
+  # #537: the line holds only the first line of a multi-line message.
+  def test_build_via_fork_shows_the_first_message_line_without_verbose
+    ensure_coverage_running
+    multi = File.join(Dir.mktmpdir, "multi_test.rb")
+    File.write(multi, %(raise "first\\nsecond"\n))
+    map = fork_map(multi, verbose: false)
     _, err = capture_subprocess_io { map.build_via_fork(after_fork: nil) }
-    assert_match(/re-run with --verbose/, err)
-    refute_match(/boom from child/, err)
-    assert_includes map.failed_test_files.map { |f| File.basename(f) }, "raising_test.rb"
+    line = err.lines.grep(/coverage skipped for/).first.to_s.chomp
+    assert line.end_with?("fork capture failed: RuntimeError: first"), line
+    refute_includes err, "second"
+  end
+
+  # #537: a child that dies without a result says how, without --verbose.
+  def test_build_via_fork_names_a_child_exit_without_verbose
+    ensure_coverage_running
+    dies = File.join(Dir.mktmpdir, "dies_test.rb")
+    File.write(dies, "exit!(3)\n")
+    map = fork_map(dies, verbose: false)
+    _, err = capture_subprocess_io { map.build_via_fork(after_fork: nil) }
+    assert_includes err, "fork capture failed: child wrote no result (exit status 3)"
+    assert_includes map.failed_test_files.map { |f| File.basename(f) }, "dies_test.rb"
   end
 
   # --- #9: uncapturable taint rule (errored capture vs genuine gap) --------
@@ -666,6 +697,94 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #548: a test can read data from a load_path directory. An edit to a
+  # file there that is not Ruby (YAML, JSON) captures every test again too.
+  # The directory is outside the project root, where git does not look (#595).
+  # A dot file and a file in a dot folder count. A `.git` folder, a new empty
+  # folder and Mutineer's own files are left out.
+  def test_a_data_file_in_a_load_path_directory_is_part_of_the_cache_key
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      dir = File.join(outside, "cache") # the cache file a run writes is left out
+      report = File.join(outside, "report.json")
+      data = File.join(outside, "config", "settings.yml")
+      FileUtils.mkdir_p(File.dirname(data))
+      File.write(data, "mode: lenient\n")
+      build = lambda do
+        Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: dir,
+                                  project_root: ROOT, extra_load_paths: [outside], own_paths: [report]).build_or_load
+      end
+
+      assert build.().phase_a_ran
+      refute build.().phase_a_ran, "nothing changed: the map is reused"
+      File.write(data, "mode: strict\n")
+      assert build.().phase_a_ran, "an edit to a YAML file captures every test again"
+      File.write(File.join(outside, "rates.json"), "{}\n")
+      assert build.().phase_a_ran, "a new JSON file captures every test again"
+      File.write(File.join(outside, ".env"), "MODE=strict\n")
+      assert build.().phase_a_ran, "a new dot file captures every test again"
+      FileUtils.mkdir_p(File.join(outside, ".fixtures"))
+      File.write(File.join(outside, ".fixtures", "rates.yml"), "a: 1\n")
+      assert build.().phase_a_ran, "a new file in a dot folder captures every test again"
+      FileUtils.mkdir_p(File.join(outside, ".git", "objects"))
+      File.write(File.join(outside, ".git", "index"), "x")
+      FileUtils.mkdir_p(File.join(outside, "empty"))
+      File.write(File.join(outside, "settings.yml.mutineer-backup"), "x")
+      File.write(report, "{}")
+      refute build.().phase_a_ran, "a .git folder, an empty folder and Mutineer's own files leave the key as it was"
+    end
+  end
+
+  # #548: the report of the run that saved the map sits in a load_path
+  # directory. That run wrote it after it took its key, and its saved own
+  # list names it. A later run with no report, from the same cache or with
+  # --coverage-from, leaves it out of the key too, so the map still fits.
+  # The own list is not carried further: once no run writes the file, an
+  # edit to it counts, as for any data file.
+  def test_the_report_of_the_saved_run_in_a_load_path_directory_keeps_the_key
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      report = File.join(outside, "capture-report.json")
+      cache = File.join(outside, "cache")
+      map = lambda do |**kw|
+        Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], project_root: ROOT,
+                                  extra_load_paths: [outside], **kw)
+      end
+      capture = map.(cache_dir: cache, own_paths: [report]).build_or_load
+      assert capture.phase_a_ran
+      File.write(report, "{}")
+
+      reuse = map.(cache_dir: File.join(outside, "other"), coverage_from: File.join(cache, "coverage.json"))
+      assert_equal capture.send(:compute_digest, inputs_only: true), reuse.send(:compute_digest, inputs_only: true)
+      refute map.(cache_dir: cache).build_or_load.phase_a_ran, "the same cache, with no --output: a hit"
+      File.write(report, "{\"now\": \"test data\"}")
+      assert map.(cache_dir: cache).build_or_load.phase_a_ran,
+             "the saved own list holds this run's files only: an edit to the old report now counts"
+    end
+  end
+
+  # #548: Linux allows a file name that is not UTF-8. The own-file check
+  # must not raise on it, and the file is still part of the key.
+  def test_a_load_path_file_name_that_is_not_utf8_is_part_of_the_cache_key
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      map = Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: File.join(outside, "c"),
+                                      project_root: ROOT, extra_load_paths: [outside])
+      key = ->(names) { Dir.stub(:glob, names) { map.send(:extra_load_dirs_key) } }
+      refute_equal key.([]), key.(["bad\xFF.yml"])
+    end
+  end
+
+  # A file in a load_path directory that goes away between the listing and
+  # the read counts as unreadable: the run goes on.
+  def test_a_load_path_file_removed_before_the_read_counts_as_unreadable
+    Dir.mktmpdir("mutineer-xload") do |outside|
+      File.write(File.join(outside, "gone.yml"), "x")
+      map = Mutineer::CoverageMap.new(source_paths: [CALC], test_paths: [STRONG_TEST], cache_dir: File.join(outside, "c"),
+                                      project_root: ROOT, extra_load_paths: [outside])
+      removed = Digest::SHA256.stub(:file, ->(_path) { raise Errno::ENOENT }) { map.send(:extra_load_dirs_key) }
+      unreadable = File.stub(:readable?, false) { map.send(:extra_load_dirs_key) }
+      assert_equal unreadable, removed
+    end
+  end
+
   # A run without load_path keeps the digest of earlier versions.
   def test_no_load_path_directory_keeps_the_cache_key
     dir = Dir.mktmpdir("mutineer-cache")
@@ -748,7 +867,7 @@ class CoverageMapTest < Minitest::Test
     cases = {
       "an unchanged project" => [->(_root, _cache) {}, nil],
       "a changed test" => [->(root, _cache) { File.write(File.join(root, "beta_test.rb"), "\n", mode: "a") },
-                           /tests, --require files, boot file, load paths, framework or test seed differ/],
+                           /tests, --require files, boot file, load paths, framework, test seed or strategy \(redefine or reload\) differ/],
       "a changed source" => [->(root, _cache) { File.write(File.join(root, "alpha.rb"), "\n", mode: "a") },
                              /alpha\.rb changed since the capture/],
       "a source outside the capture" => [->(_root, _cache) {}, /not captured over beta\.rb/, %w[alpha.rb]],
@@ -770,6 +889,8 @@ class CoverageMapTest < Minitest::Test
                                  /not the shape a coverage cache saves/],
       "an infinite timing" => [->(_root, cache) { File.write(cache, File.read(cache).sub(/"timings":\{/, '"timings":{"zz_test.rb":1e400,')) },
                                /not the shape a coverage cache saves/],
+      "a negative timing" => [->(_root, cache) { edit_cache.(cache) { |c| c["timings"] = { "alpha_test.rb" => -1.0 } } },
+                              /not the shape a coverage cache saves/],
       "a malformed map" => [->(_root, cache) { edit_cache.(cache) { |c| c["map"] = { "alpha.rb:5" => "alpha_test.rb" } } },
                             /not the shape a coverage cache saves/],
       "a missing file" => [->(_root, cache) { File.delete(cache) }, /cannot be read/]
@@ -786,6 +907,52 @@ class CoverageMapTest < Minitest::Test
           assert_match error, err.message, name
         else
           refute shard.call.phase_a_ran, name
+        end
+      end
+    end
+  end
+
+  # #595: a capture is refused when a project file changed that no other check
+  # covers, or when it holds no git state. The capture run's own report is
+  # not a change.
+  def test_coverage_from_refuses_a_capture_after_a_change_to_a_project_file
+    ensure_coverage_running
+    git = ->(root, *args) { assert system("git", "-C", root, "-c", "user.email=t@t", "-c", "user.name=t", *args, out: File::NULL, err: File::NULL) }
+    edit_cache = ->(file, &change) { File.write(file, JSON.generate(JSON.parse(File.read(file)).tap(&change))) }
+    cases = {
+      "a changed view" => [->(root, _cache) { File.write(File.join(root, "show.html.erb"), "strict\n") },
+                           "--coverage-from #{'%s'} cannot be reused: show.html.erb changed since the capture, " \
+                           "and Mutineer cannot tell which tests it affects; capture it again"],
+      "a capture with no git state" => [->(_root, cache) { edit_cache.(cache) { |c| c.delete("work_tree") } },
+                                        /it records no git state: an older Mutineer made it; capture it again with this version/],
+      "a malformed git state" => [->(_root, cache) { edit_cache.(cache) { |c| c["work_tree"] = "abc" } },
+                                  /not the shape a coverage cache saves/],
+      "a saved commit that is not a commit id" => [->(_root, cache) { edit_cache.(cache) { |c| c["work_tree"]["commit"] = "--output=x" } },
+                                                   /not the shape a coverage cache saves/],
+      "an untracked nested repository" => [->(root, _cache) { FileUtils.mkdir_p(File.join(root, "vendor/x")); git.(File.join(root, "vendor/x"), "init", "-q") },
+                                           %r{vendor/x/ cannot be fingerprinted .*: add it to \.gitignore or remove it; capture it again}],
+      "the capture run's report" => [->(root, _cache) { File.write(File.join(root, "capture-report.json"), "{}") }, nil]
+    }
+    cases.each do |name, (change, error)|
+      Dir.mktmpdir do |tmp|
+        root = File.realpath(tmp)
+        FileUtils.cp(Dir[File.join(SHARED, "*.rb")], root)
+        File.write(File.join(root, "show.html.erb"), "plain\n")
+        File.write(File.join(root, ".gitignore"), "/capture/\n/shard/\n")
+        git.(root, "init", "-q")
+        git.(root, "add", "-A")
+        git.(root, "commit", "-qm", "base")
+        cache = File.join(root, "capture", "coverage.json")
+        capture_io { shared_map(%w[alpha.rb beta.rb], File.dirname(cache), root: root, own_paths: [File.join(root, "capture-report.json")]) }
+        change.(root, cache)
+        shard = -> { shared_map(%w[alpha.rb], File.join(root, "shard"), root: root, coverage_from: cache) }
+        if error
+          err = assert_raises(Mutineer::CoverageFromError, name) { capture_io { shard.call } }
+          error.is_a?(String) ? assert_includes(err.message, format(error, cache), name) : assert_match(error, err.message, name)
+        else
+          map = nil
+          capture_io { map = shard.call }
+          refute map.phase_a_ran, name
         end
       end
     end
@@ -1871,6 +2038,26 @@ class CoverageMapTest < Minitest::Test
     %i[compute_digest run_inputs_digest].each { |name| assert_seed_sensitive(name) }
   end
 
+  # A map from before a capture change (#673: a daemon worker keeps its
+  # database after a connects_to) is not reused, in full or in part.
+  def test_digest_holds_the_capture_revision
+    Dir.mktmpdir do |dir|
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], cache_dir: dir, project_root: dir,
+                                      framework: "minitest")
+      %i[compute_digest run_inputs_digest].each do |name|
+        before = map.send(name)
+        saved = Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
+        begin
+          Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved + 1)
+          refute_equal before, map.send(name), name
+        ensure
+          Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
+          Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved)
+        end
+      end
+    end
+  end
+
   def assert_seed_sensitive(name)
     Dir.mktmpdir do |dir|
       make = ->(framework) {
@@ -2083,6 +2270,28 @@ class CoverageMapTest < Minitest::Test
     map = build([STRONG_TEST], cache_dir: dir)
     assert map.phase_a_ran
     refute_empty map.tests_for(CALC, line_of("a + b"))
+  end
+
+  # #546: a hand-edited run cache with a bad timing is a cache miss, not a backtrace.
+  def test_run_cache_with_a_bad_timing_is_rebuilt
+    dir = Dir.mktmpdir("mutineer-cache")
+    assert build([STRONG_TEST], cache_dir: dir).phase_a_ran
+    path = File.join(dir, "coverage.json")
+    data = JSON.parse(File.read(path))
+    ["fast", -1.0].each do |bad|
+      data["timings"] = { STRONG_TEST => bad }
+      File.write(path, JSON.generate(data))
+      map = build([STRONG_TEST], cache_dir: dir)
+      assert map.phase_a_ran, "a timing of #{bad.inspect} must miss the cache"
+      assert_equal [STRONG_TEST], map.order_tests(CALC, [STRONG_TEST])
+    end
+  end
+
+  # A failed file timed far below the fastest passing one gives no negative log2 argument.
+  def test_order_tests_survives_a_failed_file_timed_below_the_floor
+    map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: ["a_test.rb"], project_root: ROOT,
+                                          timings: { "a_test.rb" => 0.0, "b_test.rb" => 5.0 })
+    assert_equal %w[a_test.rb b_test.rb], map.order_tests(CALC, %w[b_test.rb a_test.rb])
   end
 
   # --- Acceptance: runner Phase B selection --------------------------------

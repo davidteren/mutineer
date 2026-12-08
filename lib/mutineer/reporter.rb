@@ -3,8 +3,11 @@
 require "json"
 require "stringio"
 require "cgi"
+require_relative "mutant_id"
 require_relative "mutation"
+require_relative "parser"
 require_relative "redaction"
+require_relative "result"
 
 module Mutineer
   # Renders an AggregateResult: the summary block, mutation score, and per-file
@@ -36,7 +39,7 @@ module Mutineer
     UNRUN_SHARE_LIMIT = 0.10
 
     # The JSON report's `schema_version` (see docs/json-schema.md).
-    SCHEMA_VERSION = "1.11"
+    SCHEMA_VERSION = "1.12"
 
     # The unrun-share hint for mutants in sources with no paired test.
     # The CLI keeps a shorter copy for the empty-run message.
@@ -100,12 +103,17 @@ module Mutineer
     # grew after a reload, from {Runner.execute}. Only the JSON report records
     # it (`summary.callback_growth`, sorted). Left out, or nil when the run made
     # no log, JSON has `callback_growth: null`.
+    # `tests_narrowed` (#552) is true when `since_paired_tests` gave the run
+    # fewer test files than pairing found, from {Runner.execute} or
+    # {DaemonBackend.execute}. Only the JSON report records it
+    # (`summary.tests_narrowed`). Left out, it is false.
     def report(out: $stdout, err: $stderr, threshold: 0.0, format: "human", output: nil,
                baseline: nil, scoped: false, legacy_id_matches: { ignore: 0, baseline: 0 },
                unmatched_ignores: [], declined: {},
                subjects: nil, unmutated_subjects: nil, copies: {}, timing: nil,
-               callback_growth: nil, verbose: false)
+               callback_growth: nil, verbose: false, tests_narrowed: false)
       @copies = copies || {}
+      @tests_narrowed = tests_narrowed
       @timing = timing
       @callback_growth = callback_growth
       subjects = unmutated_subjects = nil if subjects.nil? || unmutated_subjects.nil?
@@ -316,6 +324,8 @@ module Mutineer
           # covers only the changed-line mutants, so it is not comparable to a
           # full-run score; Baseline#diff reads this to skip the score-drop gate.
           scoped: scoped,
+          # Additive (1.12, #552): true when since_paired_tests cut the test list.
+          tests_narrowed: @tests_narrowed == true,
           # Additive (1.4, #126): ids hash the project-relative file path. A
           # baseline without this key stores old-format ids; Baseline#diff then
           # also matches on old ids.
@@ -732,7 +742,7 @@ module Mutineer
       return unless result.mutation && file
 
       source = source_for(file)
-      source.byteslice(0, result.mutation.start_offset).count("\n") + 1
+      Parser.line_at(source, result.mutation.start_offset)
     end
 
     # One titled list of tests in the human kill-matrix section, cut at
@@ -923,7 +933,7 @@ module Mutineer
 
     # The same patch as {#unified_diff}, with each side line in the file's own
     # bytes (#518), so `git apply` accepts it for any source encoding. The
-    # path keeps the UTF-8 text `diff` shows (#532).
+    # path is in its own bytes too (#532).
     #
     # @api private
     # @param result [Mutineer::Result] the mutant result.
@@ -955,11 +965,33 @@ module Mutineer
       at_eof = source.byteindex("\n", m.end_offset).nil?
       old_lines = side_lines(original_block, at_eof).map(&piece)
       new_lines = side_lines(mutated_block, at_eof).map(&piece)
-      # The path stays the text `diff` shows, so only the side lines differ (#532).
-      shown_file = piece.call(utf8_text(file))
-      "--- a/#{shown_file}\n+++ b/#{shown_file}\n" \
+      # The exact patch names the file by its own bytes, so `git apply` finds a
+      # path that is not UTF-8 (#532).
+      old_path, new_path = %w[a b].map { |side| patch_path(side, file.to_s, &piece) }
+      "--- #{old_path}\n+++ #{new_path}\n" \
         "@@ -#{hunk_range(start_line, old_lines)} +#{hunk_range(start_line, new_lines)} @@\n" \
         "#{diff_body("-", old_lines)}#{diff_body("+", new_lines)}"
+    end
+
+    # One header path of a patch. A name with a tab, newline, quote, backslash or
+    # other control byte is written in Git's quoted form, because Git reads an
+    # unquoted header only up to a tab and cannot parse one with a newline (#532).
+    # The escapes are made on the name's own bytes, so `piece` then shows any
+    # invalid byte as it shows it everywhere else.
+    #
+    # @api private
+    # @param side [String] "a" or "b".
+    # @param raw [String] the file name as the report has it.
+    # @yieldparam text [String] a name to turn into the patch's text.
+    # @return [String] the header path.
+    def patch_path(side, raw, &piece)
+      special = /[\x00-\x1f"\\\x7f]/n
+      return "#{side}/#{piece.call(raw)}" unless raw.b.match?(special)
+
+      escaped = raw.b.gsub(special) do |c|
+        {"\t" => "\\t", "\n" => "\\n", '"' => '\\"', "\\" => "\\\\"}.fetch(c) { format("\\%03o", c.ord) }
+      end
+      "\"#{side}/#{piece.call(escaped)}\""
     end
 
     # The encoding {#diff_encoding} names for a result's diff, or nil when the
@@ -1155,8 +1187,8 @@ module Mutineer
       replacement = m.replacement
       replacement = replacement.dup.force_encoding(before.encoding) if replacement.ascii_only?
       mutated_block = before + replacement + after
-      start_line  = source.byteslice(0, m.start_offset).count("\n") + 1
-      token       = source.byteslice(m.start_offset...m.end_offset).gsub(/\s+/, " ").strip
+      start_line  = Parser.line_at(source, m.start_offset)
+      token       = MutantId.normalized_token(m, source)
       if token.length > 50
         token = token[0, 47] + "...".dup.force_encoding(token.encoding)
       end

@@ -364,7 +364,9 @@ module Mutineer
     # @param subject [Mutineer::Subject] the method being redefined.
     # @return [String] `code`, or a copy with the anchors rewritten.
     def self.anchor_paths(code, subject)
-      return code unless code.match?(ANCHOR_PATTERN)
+      # Bytes, so an invalid byte in a comment does not raise (#591). The rewrite
+      # below parses `code` itself: Prism reads bytes.
+      return code unless code.b.match?(ANCHOR_PATTERN)
 
       file_path = anchor_file(subject)
       dir_literal = anchor_directory(file_path).dump

@@ -168,6 +168,26 @@ class DaemonBackendContractTest < Minitest::Test
     assert_empty Mutineer::DaemonBackend.boot_config(config, [], coverage: true)[:shared_databases]
   end
 
+  # #595: the report and the baseline reach the daemon's coverage map, so its
+  # cache does not count them as changed project files. Both resolve against
+  # the working directory, as Reporter and Baseline read them.
+  def test_boot_config_sends_the_report_and_the_baseline_as_own_paths
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest")
+    assert_equal [], Mutineer::DaemonBackend.boot_config(config, [])[:own_paths]
+
+    config.output = "out/report.json"
+    config.baseline = "/abs/baseline.json"
+    assert_equal [File.expand_path("out/report.json"), "/abs/baseline.json"],
+                 Mutineer::DaemonBackend.boot_config(config, [])[:own_paths]
+
+    # A name that is not UTF-8 is left out, so the boot line is written and no
+    # converted copy (report-?.json) can match another file.
+    config.output = (+"/abs/report-\xFF.json").force_encoding(Encoding::UTF_8)
+    boot = Mutineer::DaemonBackend.boot_config(config, [])
+    assert_equal ["/abs/baseline.json"], boot[:own_paths]
+    JSON.generate(boot)
+  end
+
   # The daemon's database report, as RailsWorkerDb.database_names gives it.
   TWO_DATABASES = { "names" => %w[primary cable], "primary" => "primary" }.freeze
 
@@ -196,6 +216,80 @@ class DaemonBackendContractTest < Minitest::Test
       assert_equal 3, worker_count_for(nil, [], 3), "no worker-DB adapter: nothing to count"
     end
     assert_empty err
+  end
+
+  # #640, #625: more than one worker and no database report. The run keeps
+  # its workers and says that they share one store, once.
+  UnroutedClient = Struct.new(:databases, :active_record)
+
+  def test_a_rails_app_with_no_active_record_warns_and_keeps_the_count
+    err = unrouted_warning(rails: true, active_record: false, workers: 4)
+    assert_equal 1, err.lines.size, err
+    assert_includes err, "no ActiveRecord database"
+    assert_includes err, "4 workers"
+    assert_includes err, "--jobs 1"
+  end
+
+  def test_a_boot_run_without_rails_in_an_active_record_app_warns
+    err = unrouted_warning(rails: false, active_record: true, workers: 3)
+    assert_equal 1, err.lines.size, err
+    assert_includes err, "--boot without --rails"
+    assert_includes err, "3 workers"
+    assert_includes err, "or --rails if this is a Rails app"
+    assert_includes err, "--jobs 1"
+  end
+
+  # A --rails daemon that could not load its worker-database code.
+  def test_a_rails_run_with_active_record_and_no_report_warns_without_the_boot_cause
+    err = unrouted_warning(rails: true, active_record: true, workers: 2)
+    assert_equal 1, err.lines.size, err
+    assert_includes err, "the workers get no database of their own in this run. Mutineer keeps 2 workers."
+    refute_includes err, "--boot"
+    refute_includes err, "no ActiveRecord database"
+  end
+
+  def test_no_unrouted_warning_for_one_worker_a_plain_boot_app_or_a_report
+    assert_empty unrouted_warning(rails: true, active_record: false, workers: 1)
+    assert_empty unrouted_warning(rails: false, active_record: false, workers: 4)
+    one = { "names" => %w[primary], "primary" => "primary" }
+    assert_empty unrouted_warning(rails: true, active_record: true, workers: 4, databases: one)
+  end
+
+  # #695: the workers connect from a hash, so a connects_to can move them
+  # back to the base database. One worker shares with no one.
+  def test_a_hash_route_warns_and_keeps_the_count
+    hash_route = { "names" => %w[primary], "primary" => "primary", "hash_route" => true }
+    err = unrouted_warning(rails: true, active_record: true, workers: 3, databases: hash_route)
+    assert_equal 1, err.lines.size, err
+    assert_includes err, "(#695)"
+    assert_includes err, "3 workers"
+    assert_includes err, "--jobs 1"
+    assert_empty unrouted_warning(rails: true, active_record: true, workers: 1, databases: hash_route)
+  end
+
+  # The warning comes from prepare_run, which runs once for a run.
+  def test_prepare_run_prints_the_unrouted_warning_once
+    Dir.mktmpdir("mutineer-prepare") do |root|
+      config = Mutineer::Config.new(sources: [], tests: [], project_root: root, framework: "minitest", rails: true)
+      client = Object.new
+      client.define_singleton_method(:start) { self }
+      client.define_singleton_method(:databases) { nil }
+      client.define_singleton_method(:active_record) { false }
+      client.define_singleton_method(:provision) { |_count| nil }
+      client.define_singleton_method(:coverage) do
+        { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] }
+      end
+      client.define_singleton_method(:quit) { nil }
+
+      count = nil
+      _out, err = capture_io do
+        Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+          _map, count, = Mutineer::DaemonBackend.send(:prepare_run, config, [], 4)
+        end
+      end
+      assert_equal 4, count
+      assert_equal 1, err.scan("no ActiveRecord database").size, err
+    end
   end
 
   # A typo matches no config. The database it meant stays counted, so the run
@@ -342,7 +436,11 @@ class DaemonBackendContractTest < Minitest::Test
       boots = []
       narrowed_flags = []
       real_prepare = Mutineer::DaemonBackend.method(:prepare_run)
-      keep_a = ->(jobs, ignored, *_rest, **_kw) { [jobs.select { |s,| s.file.end_with?("a.rb") }, ignored, jobs.size] }
+      seen_extras = nil
+      keep_a = lambda { |jobs, ignored, *_rest, extras:, **_kw|
+        seen_extras = extras
+        [jobs.select { |s,| s.file.end_with?("a.rb") }, ignored, jobs.size]
+      }
       _out, err = capture_io do
         Mutineer::JobPlan.stub(:scope_since, keep_a) do
           Mutineer::DaemonClient.stub(:new, lambda { |boot:, **|
@@ -365,10 +463,12 @@ class DaemonBackendContractTest < Minitest::Test
         assert_equal tests.map { |t| File.join(root, t) }, boots.first[:tests]
         refute_includes err, "--since: running"
         assert_equal [false], narrowed_flags
+        assert_equal false, seen_extras[:tests_narrowed], "the JSON report gets tests_narrowed false (#552)"
       else
         assert_equal [File.join(root, "test/a_test.rb")], boots.first[:tests]
         assert_includes err, "running 1 of 2 test files"
         assert_equal [true], narrowed_flags, "the map build is told the list was narrowed"
+        assert_equal true, seen_extras[:tests_narrowed], "the JSON report gets tests_narrowed true (#552)"
       end
     end
   end
@@ -565,10 +665,55 @@ class DaemonBackendContractTest < Minitest::Test
     assert_includes code, "(base = ::Mutineer::ReloadGuards.kept_superclass(::Module.nesting.first, :Quad) {"
   end
 
-  # #503: the payload keeps a superclass constant the file assigns, as in process.
+  # #503, #528: the payload keeps a builder constant the file assigns, and runs
+  # its block again on the live class, as in process.
   def test_the_payload_keeps_a_superclass_constant_the_file_assigns
     code = payload_code("const_superclass.rb", "Row#three?")
-    assert_includes code, "BaseRow = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :BaseRow) {"
+    assert_includes code, "BaseRow = ::Mutineer::ReloadGuards.reopened_constant(::Module.nesting.first, :BaseRow, " \
+                          "-> { Struct.new(:v) }) do"
+  end
+
+  # #529: the daemon reloads like the in-process child, so a def in the value
+  # of a constant `||=` is unplaceable there too, and never reaches the daemon.
+  def test_a_def_in_an_or_constant_is_unplaceable_without_a_request
+    path = File.expand_path("fixtures/or_constant.rb", __dir__)
+    source = File.binread(path)
+    subject = Mutineer::Project.discover([path], only: "OrCell#one?").first
+    mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).first
+    config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
+    client = Object.new
+    def client.start = self
+    def client.quit = nil
+    def client.request(**) = raise("an unplaceable mutant must not reach the daemon")
+    results = Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+      Mutineer::DaemonBackend.send(:run_serial, [[subject, mutation, "id-0"]], config, [], nil, { path => source })
+    end
+    assert_equal %i[unplaceable], results.map(&:status)
+    assert results.first.subject.not_reloaded, "the cause is the #529 mark"
+  end
+
+  # #615: a `||=` in a lambda the load only stores is not marked, so the
+  # daemon gets the request, as for any placeable mutant.
+  def test_a_def_in_an_or_constant_in_a_stored_lambda_reaches_the_daemon
+    path = File.expand_path("fixtures/lambda_or_builder.rb", __dir__)
+    source = File.binread(path)
+    subject = Mutineer::Project.discover([path], only: "LambdaOrPoint#value").first
+    refute subject.not_reloaded
+    mutation = Mutineer::Mutators::Arithmetic.new.mutations_for(subject, source).first
+    config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
+    client = Object.new
+    def client.start = self
+    def client.quit = nil
+    def client.requests = (@requests ||= [])
+    def client.request(**kwargs)
+      requests << kwargs
+      "killed"
+    end
+    results = Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+      Mutineer::DaemonBackend.send(:run_serial, [[subject, mutation, "id-0"]], config, [], nil, { path => source })
+    end
+    assert_equal %i[killed], results.map(&:status)
+    assert_equal 1, client.requests.size, "the mutant reached the daemon"
   end
 
   # #187: the daemon's map ships the lines that ran at boot, and a survivor on
@@ -669,7 +814,7 @@ class DaemonBackendContractTest < Minitest::Test
         err = with_env(load_env) do
           assert_raises(Mutineer::SmokeCheckError) { Mutineer::DaemonBackend.send(:coverage_map_from_client, cov, config) }
         end
-        assert_includes err.message, "does not pass RUBYLIB to the app", kind
+        assert_includes err.message, "does not pass your RUBYLIB to the app", kind
         refute_includes err.message, "test/support", kind
       end
 
@@ -678,7 +823,7 @@ class DaemonBackendContractTest < Minitest::Test
       _out, warned = capture_io do
         with_env(load_env) { Mutineer::DaemonBackend.send(:coverage_map_from_client, cov, config) }
       end
-      assert_match(/cannot load such file -- helpers \(the daemon does not pass RUBYLIB/, warned)
+      assert_match(/cannot load such file -- helpers \(the daemon does not pass your RUBYLIB/, warned)
 
       # A boot failure wraps the LoadError after its own class name.
       _out, warned = capture_io do
@@ -687,7 +832,7 @@ class DaemonBackendContractTest < Minitest::Test
                                        "Mutineer::DaemonBootError: boot failed: LoadError: cannot load such file -- x")
         end
       end
-      assert_includes warned, "does not pass RUBYLIB to the app"
+      assert_includes warned, "does not pass your RUBYLIB to the app"
     end
   end
 
@@ -1447,6 +1592,7 @@ class DaemonBackendContractTest < Minitest::Test
       client = Object.new
       client.define_singleton_method(:start) { self }
       client.define_singleton_method(:databases) { nil }
+      client.define_singleton_method(:active_record) { false }
       client.define_singleton_method(:provision) { |_count| nil }
       client.define_singleton_method(:coverage) do
         { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] }
@@ -1473,6 +1619,7 @@ class DaemonBackendContractTest < Minitest::Test
       client = Object.new
       client.define_singleton_method(:start) { self }
       client.define_singleton_method(:databases) { nil }
+      client.define_singleton_method(:active_record) { false }
       client.define_singleton_method(:provision) { |_count| raise stop }
       client.define_singleton_method(:quit) { quits += 1 }
 
@@ -1516,6 +1663,14 @@ class DaemonBackendContractTest < Minitest::Test
   end
 
   private
+
+  # @return [String] the stderr of DaemonBackend.warn_unrouted_workers, a private helper.
+  def unrouted_warning(rails:, active_record:, workers:, databases: nil)
+    config = Struct.new(:rails).new(rails)
+    client = UnroutedClient.new(databases, active_record)
+    _out, err = capture_io { Mutineer::DaemonBackend.send(:warn_unrouted_workers, config, client, workers) }
+    err
+  end
 
   # @return [Integer] DaemonBackend.worker_count_for, a private helper.
   def worker_count_for(databases, shared, workers)

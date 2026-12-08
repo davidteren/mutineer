@@ -21,7 +21,7 @@ mkdir -p "$SCRATCH/bin"
 cat > "$SCRATCH/bin/mutineer" <<STUB
 #!/usr/bin/env bash
 # The action's version-floor check asks for --version before running.
-if [ "\${1:-}" = "--version" ]; then echo "1.0.0"; exit 0; fi
+if [ "\${1:-}" = "--version" ]; then [ -n "\${STUB_VERSION_FAIL:-}" ] && exit 1; echo "\${STUB_VERSION:-1.0.0}"; exit 0; fi
 # The action asks \`mutineer config KEY\` for resolved settings (#394).
 # STUB_CONFIG unset: answer with this checkout's real CLI. "old": act as a
 # release without the command. Any other value: print that value.
@@ -133,6 +133,10 @@ run_step case4 GITHUB_EVENT_NAME=pull_request_target GITHUB_BASE_REF=main
 echo; echo "== 5: since=none on a PR (expects --no-since, NO --since) =="
 run_step case5 GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none
 
+echo; echo "== 5b: since: none with a gem older than 1.0.0 (expects exit 2, mutineer never runs) =="
+run_step case5b GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none STUB_VERSION=0.9.0
+grep -qx 'exit-code=2' "$SCRATCH/case5b/gh-output.txt" && echo "  OK: case5b preflight sets exit-code=2" || echo "  FAIL: case5b left exit-code empty"
+
 echo; echo "== 6: caller output pre-exists (stale) + run dies before writing =="
 mkdir -p "$SCRATCH/case6" && cp "$SCRATCH/report.json" "$SCRATCH/case6/stale-out.json"
 run_step case6 STUB_EXIT=2 STUB_WRITE=0 OUTPUT="$SCRATCH/case6/stale-out.json"
@@ -151,6 +155,7 @@ grep -o 'file=[^,]*' "$SCRATCH/case7/stdout.txt" | head -2
 echo; echo "== 8: extra-args smuggles --format (expects exit 2, mutineer never runs) =="
 run_step case8 EXTRA_ARGS="--format human"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran despite the conflict" || echo "  OK: rejected before running"
+grep -qx 'exit-code=2' "$SCRATCH/case8/gh-output.txt" && echo "  OK: preflight exit sets exit-code=2" || echo "  FAIL: preflight exit left exit-code empty"
 
 echo; echo "== 8b: extra-args smuggles the --out abbreviation (expects exit 2) =="
 run_step case8b EXTRA_ARGS="--out other.json"
@@ -174,6 +179,7 @@ cp "$SCRATCH/report.json" .mutineer/baseline.json
 ln -s baseline.json .mutineer/link.json
 before=$(cksum .mutineer/baseline.json)
 run_step case11 STUB_EXIT=1 OUTPUT=".mutineer/link.json" BASELINE="$(pwd)/.mutineer/baseline.json"
+grep -qx 'exit-code=2' "$SCRATCH/case11/gh-output.txt" && echo "  OK: case11 preflight sets exit-code=2" || echo "  FAIL: case11 left exit-code empty"
 after=$(cksum .mutineer/baseline.json)
 [ "$before" = "$after" ] && echo "  OK: same-file baseline kept" || echo "  FAIL: baseline was replaced"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran despite the same file" || echo "  OK: same file rejected before running"
@@ -204,6 +210,7 @@ baseline: .mutineer/baseline.json
 YAML
 before=$(cksum .mutineer/baseline.json)
 run_step case13 STUB_EXIT=1 OUTPUT=".mutineer/baseline.json"
+grep -qx 'exit-code=2' "$SCRATCH/case13/gh-output.txt" && echo "  OK: case13 preflight sets exit-code=2" || echo "  FAIL: case13 left exit-code empty"
 after=$(cksum .mutineer/baseline.json)
 [ "$before" = "$after" ] && echo "  OK: yml baseline kept" || echo "  FAIL: yml baseline was replaced"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran on a yml baseline" || echo "  OK: yml baseline rejected before running"
@@ -272,6 +279,7 @@ echo; echo "== 18b: output under other missing dir still exits 2 (#340) =="
 run_step case18b STUB_EXIT=0 OUTPUT="reports/pr.json"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: mutineer ran for a non-cache missing parent" || echo "  OK: non-cache missing parent rejected"
 grep -q 'cannot write output' "$SCRATCH/case18b/stdout.txt" && echo "  OK: missing-dir error" || echo "  FAIL: missing-dir error absent"
+grep -qx 'exit-code=2' "$SCRATCH/case18b/gh-output.txt" && echo "  OK: case18b preflight sets exit-code=2" || echo "  FAIL: case18b left exit-code empty"
 
 echo; echo "== 18c: output under missing custom cache-dir from yml (#340) =="
 printf 'cache_dir: mcache\n' > .mutineer.yml
@@ -478,3 +486,86 @@ ruby -ryaml -e 'File.write(".mutineer.yml", {"cache_dir" => "~/mcache"}.to_yaml)
 HOME="$fake_home" run_step t19e STUB_EXIT=0 OUTPUT="$fake_home/mcache/pr.json"
 [ -s "$fake_home/mcache/pr.json" ] && echo "  OK: home-relative cache dir created" || echo "  FAIL: home-relative cache dir not created"
 rm -rf "$fake_home" .mutineer.yml
+
+# The v1 Action installs only a 1.x gem (#633). Step 0 runs with a stub
+# `gem` that records its arguments.
+echo; echo "== 20: install step pins 1.x when version is blank (#633) =="
+ruby -ryaml -e 'puts YAML.load_file("'"$ROOT"'/action.yml").dig("runs","steps",0,"run")' > "$SCRATCH/install.sh"
+mkdir -p "$SCRATCH/gembin"
+cat > "$SCRATCH/gembin/gem" <<STUB
+#!/usr/bin/env bash
+printf '%s|' "\$@" > "$SCRATCH/gem-args.txt"
+STUB
+chmod +x "$SCRATCH/gembin/gem"
+run_install() { # version input
+  : > "$SCRATCH/gem-args.txt"
+  env -i PATH="$SCRATCH/gembin:$PATH" HOME="$HOME" VERSION="$1" bash -e -o pipefail "$SCRATCH/install.sh" >/dev/null 2>&1
+  cat "$SCRATCH/gem-args.txt"
+}
+[ "$(run_install "")" = "install|mutineer|-v|~> 1.0|--no-document|" ] && echo "  OK: blank version installs ~> 1.0" || echo "  FAIL: blank version args: $(run_install "")"
+[ "$(run_install "1.8.0")" = "install|mutineer|-v|1.8.0|--no-document|" ] && echo "  OK: written version passed as given" || echo "  FAIL: written version args: $(run_install "1.8.0")"
+
+# The run step stops on a 2.x gem, before mutineer runs (#633). A
+# prerelease of 2.0 counts as 2.0; the newest 1.x still runs.
+echo; echo "== 21: a 2.x gem stops the v1 Action (#633) =="
+run_step case21 STUB_EXIT=0 STUB_VERSION=2.0.0
+grep -q 'davidteren/mutineer@v2' "$SCRATCH/case21/stdout.txt" && echo "  OK: 2.x message names @v2" || echo "  FAIL: 2.x message misses @v2"
+grep -qx 'exit-code=2' "$SCRATCH/case21/gh-output.txt" && echo "  OK: case21 preflight sets exit-code=2" || echo "  FAIL: case21 left exit-code empty"
+grep -q 'uninstall the 2.x gem' "$SCRATCH/case21/stdout.txt" && echo "  OK: gem-install 2.x message names the self-hosted way out" || echo "  FAIL: gem-install 2.x message misses the self-hosted way out"
+[ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: a 2.x gem ran" || echo "  OK: a 2.x gem never runs"
+run_step case21b STUB_EXIT=0 STUB_VERSION=2.0.0.rc1
+run_step case21c STUB_EXIT=0 STUB_VERSION=1.99.0
+run_step case21e STUB_EXIT=0 STUB_VERSION='mutineer 2.0.0'
+mkdir -p "$SCRATCH/bundlebin"
+cat > "$SCRATCH/bundlebin/bundle" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = "exec" ] && shift
+exec "$@"
+STUB
+chmod +x "$SCRATCH/bundlebin/bundle"
+run_step case21d STUB_EXIT=0 STUB_VERSION=2.1.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"
+grep -q 'davidteren/mutineer@v2' "$SCRATCH/case21d/stdout.txt" && echo "  OK: Gemfile 2.x message names @v2" || echo "  FAIL: Gemfile 2.x message misses @v2"
+grep -q 'uninstall' "$SCRATCH/case21d/stdout.txt" && echo "  FAIL: Gemfile 2.x message says to uninstall a gem" || echo "  OK: Gemfile 2.x message gives no uninstall advice"
+
+# A glob in `test` that bash leaves as typed needs mutineer 1.9.0 (#646).
+# MARKS comes from the CLI's Pairing::TEST_GLOB_MARK (the Ruby test sets
+# it), so a change to the CLI's marks fails here until the Action follows.
+echo; echo "== 22: a glob that matched no file needs 1.9.0 (#646) =="
+rm -rf glob22 && mkdir -p glob22/dir && : > 'glob22/a[b_test.rb' && : > glob22/m1_test.rb
+glob_case() { # label, tests value, gem version, expected exit
+  run_step "g22-$1" STUB_EXIT=0 STUB_VERSION="$3" TESTS="$2" > "$SCRATCH/g22.out"
+  if grep -q "exit=$4\$" "$SCRATCH/g22.out"; then echo "  GLOB-OK: $1"; else echo "  FAIL: $1 expected exit $4, got $(head -1 "$SCRATCH/g22.out")"; fi
+}
+marks="${MARKS:-}"
+[ -n "$marks" ] || echo "  FAIL: MARKS is empty (run through test/action_harness_test.rb)"
+i=0
+while [ $i -lt ${#marks} ]; do
+  c="${marks:$i:1}"
+  glob_case "mark$i-old" "glob22/no${c}pe_test.rb" 1.8.0 2
+  glob_case "mark$i-new" "glob22/no${c}pe_test.rb" 1.9.0 0
+  i=$((i + 1))
+done
+for c in ']' '}' '!' '+' '^'; do
+  case "$marks" in *"$c"*) echo "  FAIL: '$c' is now a mark; update this list" ;; esac
+  glob_case "plain-$c" "glob22/no${c}pe_test.rb" 1.8.0 0
+done
+glob_case existing-bracket-file 'glob22/a[b_test.rb' 1.8.0 0
+glob_case matched-glob 'glob22/m*_test.rb' 1.8.0 0
+glob_case directory 'glob22/dir' 1.8.0 0
+glob_case missing-plain 'glob22/missing_test.rb' 1.8.0 0
+run_step case22 STUB_EXIT=0 STUB_VERSION=1.8.0 TESTS='glob22/**/*_test.rb'
+grep -q '1.9.0 or later' "$SCRATCH/case22/stdout.txt" && echo "  OK: glob message names 1.9.0" || echo "  FAIL: glob message misses 1.9.0"
+grep -qx 'exit-code=2' "$SCRATCH/case22/gh-output.txt" && echo "  OK: case22 preflight sets exit-code=2" || echo "  FAIL: case22 left exit-code empty"
+# The CLI expands a leading ~ before it checks a path; bash does not.
+mkdir -p "$SCRATCH/home22" && : > "$SCRATCH/home22/t[x]_test.rb"
+run_step case22b STUB_EXIT=0 STUB_VERSION=1.8.0 HOME="$SCRATCH/home22" TESTS='~/t[x]_test.rb' > "$SCRATCH/g22.out"
+grep -q 'exit=0$' "$SCRATCH/g22.out" && echo "  OK: a ~/ test file with a bracket runs on 1.8.0" || echo "  FAIL: a ~/ test file with a bracket was stopped"
+# A failed --version probe must not claim the gem is too old.
+run_step case22c STUB_EXIT=0 STUB_VERSION_FAIL=1 TESTS='glob22/no*pe_test.rb' > "$SCRATCH/g22.out"
+if grep -q 'exit=0$' "$SCRATCH/g22.out" && ! grep -q '1.9.0 or later' "$SCRATCH/case22c/stdout.txt"; then echo "  OK: a failed version probe skips the glob check"; else echo "  FAIL: a failed version probe stopped the run: $(cat "$SCRATCH/g22.out")"; fi
+grep -q '::warning::mutineer: could not read the gem version' "$SCRATCH/case22c/stdout.txt" && echo "  OK: a failed version probe warns" || echo "  FAIL: a failed version probe gave no warning"
+run_step case22d GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none STUB_EXIT=0 STUB_VERSION_FAIL=1
+grep -q 'needs >= 1.0.0' "$SCRATCH/case22d/stdout.txt" && echo "  FAIL: a failed version probe hit the since floor" || echo "  OK: a failed version probe skips the since floor"
+run_step case22e GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main STUB_EXIT=0 STUB_VERSION_FAIL=1
+grep -q 'needs >= 1.0.0' "$SCRATCH/case22e/stdout.txt" && echo "  FAIL: a failed version probe hit the PR since floor" || echo "  OK: a failed version probe skips the PR since floor"
+rm -rf glob22

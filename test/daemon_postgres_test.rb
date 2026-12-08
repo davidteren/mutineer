@@ -32,6 +32,29 @@ class DaemonPostgresTest < Minitest::Test
     )
   end
 
+  # #673: with `connects_to database: { writing: :primary }` in
+  # ApplicationRecord, each test runs on its worker's own database. The
+  # fixture test logs the database of the live connection.
+  def test_connects_to_keeps_each_test_on_the_worker_database
+    Dir.mktmpdir("mutineer-route") do |dir|
+      log = File.join(dir, "route.log")
+      config = config_for(2)
+      config.tests = [File.join(APP, "test/models/route_probe_test.rb")]
+      aggregate = nil
+      with_env("MUTINEER_CONNECTS_TO" => "writing", "MUTINEER_ROUTE_LOG" => log) do
+        capture_subprocess_io { aggregate, = Mutineer::Runner.execute(config) }
+      end
+      workers = [0, 1].map { |slot| Mutineer::RailsWorkerDb.postgres_worker_database(BASE, slot) }
+      lines = File.exist?(log) ? File.readlines(log, chomp: true) : []
+      refute_empty lines, "the tests logged no route"
+      refute_includes lines, BASE, "a test ran on the base database"
+      assert_empty lines - workers, "a test ran off its worker database: #{lines.tally}"
+      assert_equal workers.sort, lines.uniq.sort, "the two workers did not each use their own database: #{lines.tally}"
+      refute_empty aggregate.results, "the run gave no results"
+      assert_empty aggregate.results.map(&:status) & %i[error timeout], "a mutant errored or timed out"
+    end
+  end
+
   def boot_config(slots: 2, role: nil, cache_dir: nil)
     boot = {
       project_root: APP,
@@ -185,6 +208,48 @@ class DaemonPostgresTest < Minitest::Test
     assert_includes out, "another Mutineer run is using #{BASE}"
   ensure
     stop_holder(holder)
+  end
+
+  # #556: the run lock is never free while provision moves from exclusive to
+  # shared. A second session asks for the exclusive lock after every statement
+  # of the lock session. It must never get it.
+  def test_provision_never_frees_the_run_lock
+    out, status = fixture_ruby(<<~RUBY)
+      require "./config/environment"
+      require "pg"
+      require #{WORKER_DB.inspect}
+      db = Mutineer::RailsWorkerDb
+      keys = db.lock_keys(#{BASE.inspect})
+      probe = PG.connect(#{pg_connect_literal('dbname: Mutineer::RailsWorkerDb::MAINTENANCE_DATABASE')})
+      ask = ->(function) { probe.exec_params("SELECT \#{function}($1, $2)", keys).getvalue(0, 0) == "t" }
+      seen = []
+      free_after = []
+      open_session = db.method(:open_maintenance_connection)
+      db.define_singleton_method(:open_maintenance_connection) do |hash, base|
+        conn = open_session.call(hash, base)
+        %i[exec exec_params].each do |name|
+          conn.define_singleton_method(name) do |*args|
+            result = super(*args)
+            seen << args.first
+            if ask.call("pg_try_advisory_lock")
+              free_after << args.first
+              ask.call("pg_advisory_unlock")
+            end
+            result
+          end
+        end
+        conn
+      end
+      db.provision(1)
+      puts "LOCK_STATEMENTS=\#{seen.count { |sql| sql.include?("advisory") }}"
+      puts "FREE_AFTER=\#{free_after.inspect}"
+      second_run = ask.call("pg_try_advisory_lock")
+      puts "WORKER_JOINS=\#{ask.call("pg_try_advisory_lock_shared")} SECOND_RUN_STARTS=\#{second_run}"
+    RUBY
+    assert status.success?, out
+    assert_includes out, "LOCK_STATEMENTS=3"
+    assert_includes out, "FREE_AFTER=[]"
+    assert_includes out, "WORKER_JOINS=true SECOND_RUN_STARTS=false"
   end
 
   # A mutant fork frees its copy of the lock client at its next GC. That must

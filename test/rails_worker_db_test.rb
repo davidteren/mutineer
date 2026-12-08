@@ -676,11 +676,27 @@ class RailsWorkerDbTest < Minitest::Test
     base.define_singleton_method(:connection_db_config) { config.new("primary") }
     Object.const_set(:ActiveRecord, Module.new.tap { |m| m.const_set(:Base, base) })
 
-    assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary" },
-                 Mutineer::RailsWorkerDb.database_names)
+    db = Mutineer::RailsWorkerDb
+    db.stub(:routing_config_hash, {}) do
+      db.stub(:declared_primary_config, Object.new) do
+        assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary", "hash_route" => false },
+                     db.database_names)
+      end
+    end
   ensure
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     Object.const_set(:ActiveRecord, saved) if saved
+  end
+
+  # #695: the tool warns when the workers connect from a hash, so the report
+  # says which route {connect} takes.
+  def test_database_names_reports_the_hash_route
+    with_fake_pools do |fake, db|
+      assert_equal false, db.database_names["hash_route"], "a declared primary"
+      inline = fake.pool("primary", "storage/other.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      ActiveRecord::Base.define_singleton_method(:connection_db_config) { inline }
+      assert_equal true, db.database_names["hash_route"], "an inline hash"
+    end
   end
 
   # The tripwire reads the live pools: a connected pool on a shared database
@@ -744,21 +760,123 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # #673: the fork changes the declared config in place and connects from
+  # that object, so a later connects_to in the primary class keeps the pool.
+  def test_connect_changes_the_declared_config_in_place
+    with_fake_pools do |fake, db|
+      primary = fake.configs.first
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal 2, calls.size
+      assert_equal :remove, calls.first
+      assert_same primary, calls.last, "the pool is built from the declared object, not from a new hash"
+      assert_equal "storage/test-1.sqlite3", primary.database
+      assert_equal %w[storage/cable.sqlite3 storage/queue.sqlite3], fake.configs.drop(1).map(&:database)
+    end
+  end
+
+  # Only the config that ActiveRecord::Base uses follows. A second config
+  # and a replica of the same database keep the base name.
+  def test_connect_changes_no_other_config_of_the_primary_database
+    with_fake_pools do |fake, db|
+      twin = fake.pool("primary_twin", "storage/test.sqlite3", "TwinRecord", connected: false).db_config
+      replica = fake.pool("primary_replica", "storage/test.sqlite3", "ActiveRecord::Base", connected: false).db_config
+      connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal "storage/test-1.sqlite3", fake.configs.first.database
+      assert_equal "storage/test.sqlite3", twin.database
+      assert_equal "storage/test.sqlite3", replica.database
+    end
+  end
+
+  # The pool can hold a copy of the declared config, with another name, as
+  # in the first MySQL daemon after the schema load. The declared config is
+  # found by its database.
+  def test_connect_finds_the_declared_config_by_its_database
+    with_fake_pools do |fake, db|
+      fake.configs.first.name = "main"
+      copy = fake.pool("primary", "storage/test.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      calls = connect_worker(db, "storage/test-1.sqlite3", pool_config: copy)
+
+      assert_same fake.configs.first, calls.last
+      assert_equal "storage/test-1.sqlite3", fake.configs.first.database
+    end
+  end
+
+  # A primary from an inline hash has no declared config: connect from the hash, as before.
+  def test_connect_uses_the_hash_when_no_config_declares_the_primary
+    with_fake_pools do |fake, db|
+      inline = fake.pool("primary", "storage/other.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      calls = connect_worker(db, "storage/other-1.sqlite3", pool_config: inline)
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/other-1.sqlite3" }], calls
+      assert_equal %w[storage/test.sqlite3 storage/cable.sqlite3 storage/queue.sqlite3], fake.configs.map(&:database)
+    end
+  end
+
+  # A declared config with another setting than the active connection (here
+  # a schema_search_path) would drop that setting: connect from the hash.
+  def test_connect_uses_the_hash_when_the_declared_config_has_other_settings
+    with_fake_pools do |fake, db|
+      primary = fake.configs.first
+      primary.define_singleton_method(:configuration_hash) do
+        { adapter: "sqlite3", database: database, schema_search_path: "other" }
+      end
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/test-1.sqlite3" }], calls
+      assert_equal "storage/test.sqlite3", primary.database
+    end
+  end
+
+  # An app's own config class cannot be renamed (the Rails base class raises), so it keeps the hash route.
+  def test_connect_uses_the_hash_for_a_config_class_that_is_not_a_hash_config
+    with_fake_pools do |fake, db|
+      custom = Struct.new(:name, :database, :adapter) do
+        def replica? = false
+        def configuration_hash = {}
+      end.new("primary", "storage/test.sqlite3", "sqlite3")
+      fake.configs[0] = custom
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/test-1.sqlite3" }], calls
+      assert_equal "storage/test.sqlite3", custom.database
+    end
+  end
+
+  # Runs connect(1) on the fake ActiveRecord::Base and returns its calls:
+  # :remove for remove_connection, then the argument of establish_connection.
+  # Between the two there is no pool, so connection_db_config raises, as in Rails.
+  def connect_worker(db, database, pool_config: nil)
+    calls = []
+    base = ActiveRecord::Base
+    current = pool_config || base.connection_db_config
+    base.define_singleton_method(:connection_db_config) { calls == [:remove] ? raise("no connection pool") : current }
+    base.define_singleton_method(:remove_connection) { calls << :remove }
+    base.define_singleton_method(:establish_connection) { |config| calls << config }
+    db.stub(:worker_db_config, { adapter: "sqlite3", database: database }) { db.connect(1) }
+    calls
+  end
+
   # Fake Active Record pools for the tripwire tests: primary and cable
   # connected, queue idle. Yields the fake and RailsWorkerDb.
   def with_fake_pools(version: "7.2.3")
     saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
-    config = Struct.new(:name, :database) do
+    config = Struct.new(:name, :database, :adapter) do
       def replica? = name.end_with?("_replica")
+      def configuration_hash = { adapter: adapter, database: database }
+      def _database=(value)
+        self.database = value
+      end
     end
     owner = Struct.new(:connection_name)
     pool_struct = Struct.new(:db_config, :pool_config, :connected) do
       def connected? = connected
     end
     fake = Struct.new(:pools, :configs).new([], [])
-    fake.define_singleton_method(:pool) do |name, database, klass, connected:|
-      db_config = config.new(name, database)
-      configs << db_config unless configs.any? { |c| c.name == name }
+    fake.define_singleton_method(:pool) do |name, database, klass, connected:, declared: true|
+      db_config = config.new(name, database, "sqlite3")
+      configs << db_config if declared && configs.none? { |c| c.name == name }
       pool_struct.new(db_config, owner.new(klass), connected)
     end
     fake.pools.push(fake.pool("primary", "storage/test.sqlite3", "ActiveRecord::Base", connected: true),
@@ -773,6 +891,7 @@ class RailsWorkerDbTest < Minitest::Test
     base.define_singleton_method(:configurations) { configs }
     base.define_singleton_method(:connection_db_config) { fake.configs.first }
     active_record = Module.new.tap { |m| m.const_set(:Base, base) }
+    active_record.const_set(:DatabaseConfigurations, Module.new.tap { |m| m.const_set(:HashConfig, config) })
     active_record.define_singleton_method(:version) { Gem::Version.new(version) }
     Object.const_set(:ActiveRecord, active_record)
     yield fake, Mutineer::RailsWorkerDb
@@ -808,6 +927,139 @@ class RailsWorkerDbTest < Minitest::Test
     refute Mutineer::RailsWorkerDb.try_mysql_lock(LockMysql.new(box, :fourth), base, shared: false)
     box.held_by(:second).each { |name| box.release(:second, name) }
     assert Mutineer::RailsWorkerDb.try_mysql_lock(LockMysql.new(box, :fifth), base, shared: false)
+  end
+
+  # #556: the Postgres run lock is never free while provision moves from
+  # exclusive to shared, so no second run can start a copy in between.
+  def test_postgres_provision_never_frees_the_run_lock
+    box = PgLockBox.new
+    conn = LockPg.new(box, :first)
+    db = Mutineer::RailsWorkerDb
+    base = "app_test"
+    capture_io { provision_postgres_on(conn, base, slots: 2) }
+    refute box.went_free?, "the run lock was free between the exclusive and the shared lock"
+    assert_equal [{ exclusive: 1, shared: 0 }], conn.held_at_copy.uniq, "a copy statement ran without the exclusive lock"
+    assert_equal({ exclusive: 0, shared: 1 }, box.held_by(:first))
+    assert_same conn, db.instance_variable_get(:@lock_connection), "the lock session is not kept"
+    assert db.try_lock(LockPg.new(box, :worker), base, shared: true), "a worker daemon could not join"
+    refute db.try_lock(LockPg.new(box, :second_run), base, shared: false), "a second run got the lock"
+  ensure
+    db.instance_variable_set(:@lock_connection, nil)
+  end
+
+  # A shared request that is refused, or that raises, closes the session.
+  # That frees the exclusive lock, so the next run is not blocked. Postgres 16
+  # refuses the request while another session waits for the exclusive lock.
+  def test_postgres_provision_frees_the_lock_when_the_share_fails
+    db = Mutineer::RailsWorkerDb
+    { refuse: "another Mutineer run is using app_test",
+      raise: "could not provision app_test from app_test: the query was cancelled",
+      lose: "could not provision app_test from app_test: the connection was lost" }.each do |on_shared, message|
+      box = PgLockBox.new
+      conn = LockPg.new(box, :first, on_shared: on_shared)
+      db.instance_variable_set(:@lock_connection, nil)
+      error = assert_raises(RuntimeError) { provision_postgres_on(conn, "app_test", slots: 1) }
+      assert_equal message, error.message
+      assert conn.closed?, "#{on_shared}: the session stays open"
+      assert box.free?, "#{on_shared}: the failed run still holds the lock"
+      assert_nil db.instance_variable_get(:@lock_connection)
+    end
+  end
+
+  # The copy fails, then RELEASE_LOCK raises in the cleanup as on a lost session.
+  # The first error must win and the session must still close (#571).
+  def test_provision_mysql_closes_a_lost_session_and_reports_the_first_error
+    db = Mutineer::RailsWorkerDb
+    conn = LostSessionMysql.new
+    error = nil
+    db.stub(:routing_config_hash, { adapter: "trilogy", database: "app_test" }) do
+      db.stub(:open_mysql_connection, conn) do
+        db.stub(:disconnect_app!, nil) do
+          error = assert_raises(RuntimeError) { db.provision_mysql(1) }
+        end
+      end
+    end
+    assert_equal "could not provision app_test-mutineer-0 from app_test: the copy failed", error.message
+    assert conn.closed?
+    assert(conn.queries.any? { |sql| sql.include?("RELEASE_LOCK") }, "the cleanup never tried to release the locks")
+    assert_empty db.instance_variable_get(:@mysql_held_locks)
+  end
+
+  # The first exclusive lock request raises, as on a lost session. The session
+  # must close and the error must carry the provision message (#587).
+  def test_postgres_provision_closes_the_session_when_the_first_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LockPg.new(PgLockBox.new, :first)
+    conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    error = assert_raises(RuntimeError) { provision_postgres_on(conn, "app_test", slots: 1) }
+    assert_equal "could not provision app_test from app_test: the connection was lost", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
+  def test_provision_mysql_closes_the_session_when_the_first_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LostSessionMysql.new
+    conn.define_singleton_method(:query) do |sql|
+      raise "Lost connection to MySQL server during query" if sql.include?("GET_LOCK")
+
+      sql.include?("VERSION()") ? HashRows.new([{ "version" => "8.0.36" }]) : HashRows.new([])
+    end
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
+    error = nil
+    db.stub(:routing_config_hash, { adapter: "trilogy", database: "app_test" }) do
+      db.stub(:open_mysql_connection, conn) do
+        error = assert_raises(RuntimeError) { db.provision_mysql(1) }
+      end
+    end
+    assert_equal "could not provision app_test from app_test: Lost connection to MySQL server during query", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
+  # A close that raises after a lost session must not hide the lock error (#587).
+  def test_a_close_error_does_not_replace_the_first_lock_error
+    conn = LockPg.new(PgLockBox.new, :first)
+    conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
+    error = assert_raises(RuntimeError) { provision_postgres_on(conn, "app_test", slots: 1) }
+    assert_equal "could not provision app_test from app_test: the connection was lost", error.message
+  end
+
+  # A worker that cannot take the shared lock at boot closes its session and
+  # keeps the client error (#587).
+  def test_prepare_worker_closes_the_session_when_the_shared_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LockPg.new(PgLockBox.new, :first)
+    conn.define_singleton_method(:exec_params) { |_sql, _params| raise "the connection was lost" }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
+    db.instance_variable_set(:@lock_connection, nil)
+    error = nil
+    db.stub(:available?, true) do
+      db.stub(:current_adapter, "postgresql") do
+        db.stub(:current_config_hash, { adapter: "postgresql", database: "app_test" }) do
+          db.stub(:open_maintenance_connection, conn) { error = assert_raises(RuntimeError) { db.prepare_worker! } }
+        end
+      end
+    end
+    assert_equal "the connection was lost", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
+  end
+
+  def test_prepare_mysql_worker_closes_the_session_when_the_shared_lock_raises
+    db = Mutineer::RailsWorkerDb
+    conn = LostSessionMysql.new
+    conn.define_singleton_method(:query) { |sql| raise "Lost connection to MySQL server during query" if sql.include?("GET_LOCK") }
+    conn.define_singleton_method(:close) { @closed = true; raise "close failed" }
+    db.instance_variable_set(:@lock_connection, nil)
+    error = nil
+    db.stub(:current_config_hash, { adapter: "trilogy", database: "app_test" }) do
+      db.stub(:open_mysql_connection, conn) { error = assert_raises(RuntimeError) { db.prepare_mysql_worker! } }
+    end
+    assert_equal "Lost connection to MySQL server during query", error.message
+    assert conn.closed?, "the session stays open"
+    assert_nil db.instance_variable_get(:@lock_connection)
   end
 
   def test_a_fork_child_forgets_mysql_lock_names_without_releasing_them
@@ -1522,6 +1774,130 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # Run provision_postgres with `conn` as the maintenance session and no app.
+  def provision_postgres_on(conn, base, slots:)
+    db = Mutineer::RailsWorkerDb
+    db.stub(:current_config_hash, { adapter: "postgresql", database: base }) do
+      db.stub(:open_maintenance_connection, conn) do
+        db.stub(:disconnect_app!, nil) { db.provision_postgres(slots) }
+      end
+    end
+  end
+
+  # In-memory session advisory locks for one key, so two sessions can race
+  # without Postgres. It models sessions that never wait, as Mutineer's are:
+  # the locks one session holds do not conflict, and each unlock releases one
+  # lock of one mode.
+  class PgLockBox
+    def initialize
+      @held = Hash.new { |hash, session| hash[session] = { exclusive: 0, shared: 0 } }
+      @went_free = false
+    end
+
+    def try(session, mode)
+      others = @held.reject { |who, _counts| who == session }.values
+      return false if others.any? { |counts| counts[:exclusive].positive? }
+      return false if mode == :exclusive && others.any? { |counts| counts[:shared].positive? }
+
+      @held[session][mode] += 1
+      true
+    end
+
+    def unlock(session, mode)
+      return false unless @held[session][mode].positive?
+
+      @held[session][mode] -= 1
+      @went_free = true if free?
+      true
+    end
+
+    # A closed session loses its locks. This is not counted as a free moment.
+    def close(session)
+      @held.delete(session)
+    end
+
+    def held_by(session)
+      @held[session].dup
+    end
+
+    def free?
+      @held.values.all? { |counts| counts.values.sum.zero? }
+    end
+
+    def went_free?
+      @went_free
+    end
+  end
+
+  # One session against a {PgLockBox}. Answers the advisory lock calls of
+  # RailsWorkerDb and records the locks it holds at each copy statement.
+  # `on_shared` makes the shared request fail: `:refuse`, `:raise`, or `:lose`
+  # (the session is gone, so every later statement raises too).
+  class LockPg
+    attr_reader :held_at_copy
+
+    Row = Struct.new(:value) do
+      def getvalue(_row, _column)
+        value
+      end
+    end
+
+    def initialize(box, id, on_shared: nil)
+      @box = box
+      @id = id
+      @on_shared = on_shared
+      @closed = false
+      @held_at_copy = []
+    end
+
+    def exec_params(sql, _params)
+      raise "the connection was lost" if @lost
+
+      got =
+        case sql
+        when /pg_try_advisory_lock_shared\(/ then try_shared
+        when /pg_try_advisory_lock\(/ then @box.try(@id, :exclusive)
+        when /pg_advisory_unlock\(/ then @box.unlock(@id, :exclusive)
+        else raise "unexpected statement: #{sql}"
+        end
+      Row.new(got ? "t" : "f")
+    end
+
+    def exec(_sql)
+      @held_at_copy << @box.held_by(@id)
+      nil
+    end
+
+    def escape_literal(value)
+      "'#{value}'"
+    end
+
+    def close
+      @closed = true
+      @box.close(@id)
+    end
+
+    def closed?
+      @closed
+    end
+
+    private
+
+    def try_shared
+      raise "the query was cancelled" if @on_shared == :raise
+      lose_session if @on_shared == :lose
+
+      @on_shared != :refuse && @box.try(@id, :shared)
+    end
+
+    # A lost session holds no lock, as when the server ends it.
+    def lose_session
+      @lost = true
+      @box.close(@id)
+      raise "the connection was lost"
+    end
+  end
+
   # In-memory GET_LOCK / RELEASE_LOCK so two sessions can race without MySQL.
   class LockBox
     def initialize
@@ -1594,6 +1970,44 @@ class RailsWorkerDbTest < Minitest::Test
         HashRows.new([{ "version" => @version }])
       elsif sql.include?("GET_LOCK")
         HashRows.new([{ "got" => "0" }])
+      else
+        HashRows.new([])
+      end
+    end
+
+    def escape(value)
+      value.to_s.gsub("'", "''")
+    end
+
+    def close
+      @closed = true
+    end
+
+    def closed?
+      @closed
+    end
+  end
+
+  # Grants every GET_LOCK, fails the worker database copy, and raises on
+  # RELEASE_LOCK the way a lost MySQL session does. Records each query and whether it was closed.
+  class LostSessionMysql
+    attr_reader :queries
+
+    def initialize
+      @closed = false
+      @queries = []
+    end
+
+    def query(sql)
+      @queries << sql
+      if sql.include?("VERSION()")
+        HashRows.new([{ "version" => "8.0.36" }])
+      elsif sql.include?("GET_LOCK")
+        HashRows.new([{ "got" => "1" }])
+      elsif sql.include?("RELEASE_LOCK")
+        raise "Lost connection to MySQL server during query"
+      elsif sql.match?(/information_schema|DROP DATABASE|CREATE DATABASE/)
+        raise "the copy failed"
       else
         HashRows.new([])
       end

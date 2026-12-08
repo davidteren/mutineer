@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "prism"
+
 module Mutineer
   # The lines of the statement that holds a position in a method body.
   #

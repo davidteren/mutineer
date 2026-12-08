@@ -1008,4 +1008,238 @@ class PairingTest < Minitest::Test
       end
     end
   end
+
+  # --- #554 a folder source leaves out test folders ---------------------------
+
+  # The tree of the rule table in the 11-E plan (AE10).
+  RULE_TREE = %w[lib/x.rb test/a_test.rb packs/catalog/app/models/item.rb packs/catalog/test/models/item_test.rb
+                 packs/catalog/test/lib/x_test.rb packs/catalog/spec/support/x.rb packs/a/test/app/models/x.rb
+                 packs/b/app/y.rb packs/b/test/app/models/x.rb gems/calc/lib/calc.rb gems/calc/test/calc_test.rb
+                 lib/foo/test/test_app.rb lib/foo/lib/z.rb lib/cmd/app/a.rb lib/cmd/test/test_command.rb
+                 app/a.rb app/lib/b.rb app/test/runner.rb app/models/test/result.rb test.rb].freeze
+
+  # AE10: one row per case of the rule, with the folder the search starts under.
+  def test_test_folder_path_follows_the_rule_table
+    rows = {
+      ["test/a_test.rb", ""] => true,
+      ["test/a_test.rb", "test"] => false,
+      ["packs/catalog/test/models/item_test.rb", "packs"] => true,
+      ["packs/catalog/spec/support/x.rb", "packs/catalog"] => true,
+      ["packs/catalog/test/lib/x_test.rb", "packs"] => true,
+      ["packs/catalog/test/models/item_test.rb", "packs/catalog/test"] => false,
+      ["packs/catalog/app/models/item.rb", "packs"] => false,
+      ["packs/a/test/app/models/x.rb", "packs"] => false,
+      ["packs/b/test/app/models/x.rb", "packs"] => true,
+      ["gems/calc/test/calc_test.rb", "gems"] => true,
+      ["lib/foo/test/test_app.rb", "lib"] => false,
+      ["lib/cmd/test/test_command.rb", "lib"] => false,
+      ["app/test/runner.rb", "app"] => false,
+      ["app/models/test/result.rb", "app"] => false,
+      ["test.rb", ""] => false
+    }
+    with_tree(*RULE_TREE) do |root|
+      rows.each do |(rel, below), want|
+        assert_equal want, Mutineer::Pairing.test_folder_path?(rel, root, below: below), "#{rel} below #{below.inspect}"
+      end
+    end
+  end
+
+  def packs_fixture = File.expand_path("fixtures/packs_layout", __dir__)
+
+  # AE6, AE8, AE14, AE16 on the repository fixture.
+  def test_expand_sources_leaves_out_a_pack_test_folder_only_with_left_out
+    root = packs_fixture
+    out = []
+    got = Mutineer::Pairing.expand_sources(["packs"], project_root: root, left_out: out)
+    assert_equal %w[packs/billing/app/models/invoice.rb packs/catalog/app/models/item.rb], got
+    assert_equal ["packs/catalog/test/models/item_test.rb"], out
+
+    out = []
+    assert_equal ["packs/catalog/test/models/item_test.rb"],
+                 Mutineer::Pairing.expand_sources(["packs/catalog/test"], project_root: root, left_out: out)
+    assert_empty out, "a typed test folder keeps its files (AE8)"
+
+    out = []
+    got = Mutineer::Pairing.expand_sources(["packs", "packs/catalog/test"], project_root: root, left_out: out)
+    assert_includes got, "packs/catalog/test/models/item_test.rb"
+    assert_empty out, "a file a later argument kept is not left out (AE14)"
+
+    out = []
+    Mutineer::Pairing.expand_sources(["packs", "packs/catalog"], project_root: root, left_out: out)
+    assert_equal ["packs/catalog/test/models/item_test.rb"], out, "each left-out file is named once (AE14)"
+
+    assert_includes Mutineer::Pairing.expand_sources(["packs"], project_root: root),
+                    "packs/catalog/test/models/item_test.rb", "without left_out: the list of 1.10.0 (AE16)"
+  end
+
+  # The project root in each spelling, and through a symlink, leaves out its
+  # top-level test folder. A typed file inside a test folder stays.
+  def test_expand_sources_leaves_out_the_root_test_folder_in_every_spelling
+    with_tree("lib/calc.rb", "test/calc_test.rb") do |root|
+      File.symlink(root, "#{root}-link")
+      begin
+        [".", root, File.realpath(root), "lib/..", "#{root}-link"].each do |arg|
+          out = []
+          assert_equal ["lib/calc.rb"], Mutineer::Pairing.expand_sources([arg], project_root: root, left_out: out), arg
+          assert_equal ["test/calc_test.rb"], out, arg
+        end
+        out = []
+        assert_equal ["test/calc_test.rb"],
+                     Mutineer::Pairing.expand_sources(["test/calc_test.rb"], project_root: root, left_out: out)
+        assert_empty out
+      ensure
+        File.unlink("#{root}-link")
+      end
+    end
+  end
+
+  # A folder typed through a symlinked parent is filtered. A folder outside
+  # the root is not.
+  def test_expand_sources_filters_a_symlinked_parent_but_not_a_folder_outside_the_root
+    with_tree("real/proj/gems/c/lib/c.rb", "real/proj/gems/c/test/c_test.rb",
+              "other/lib/o.rb", "other/test/o_test.rb") do |dir|
+      File.symlink(File.join(dir, "real"), File.join(dir, "link"))
+      root = File.join(File.realpath(dir), "real/proj")
+      out = []
+      got = Mutineer::Pairing.expand_sources([File.join(dir, "link/proj/gems")], project_root: root, left_out: out)
+      assert_equal ["gems/c/lib/c.rb"], got
+      assert_equal ["gems/c/test/c_test.rb"], out
+
+      out = []
+      got = Mutineer::Pairing.expand_sources([File.join(dir, "other")], project_root: root, left_out: out)
+      assert_equal 2, got.size, got.inspect
+      assert_empty out
+    end
+  end
+
+  # "Test the rule, not the example": over every fixture project with an app
+  # or lib folder at its top, the rule leaves out only files under a test or
+  # spec segment, and keeps no file of the top-level test or spec folder.
+  def test_expand_sources_rule_over_every_fixture_project
+    projects = Dir[File.expand_path("fixtures/*/", __dir__)].select do |dir|
+      %w[app lib].any? { |d| File.directory?(File.join(dir, d)) }
+    end
+    refute_empty projects
+    projects.each do |root|
+      out = []
+      got = Mutineer::Pairing.expand_sources(["."], project_root: root, left_out: out)
+      assert out.all? { |rel| rel.split("/")[0...-1].intersect?(%w[test spec]) }, "#{root}: #{out.inspect}"
+      refute got.any? { |rel| rel.match?(%r{\A(test|spec)/}) }, "#{root}: #{got.inspect}"
+    end
+  end
+
+  # U4: the guard flags a test_*.rb file inside a test folder, inside the root only.
+  def test_given_as_source_flags_a_test_prefixed_file_in_a_test_folder
+    with_tree(*RULE_TREE, "packs/catalog/test/models/test_item.rb", "packs/b/test/app/models/test_runner.rb") do |root|
+      assert flagged?("packs/catalog/test/models/test_item.rb", [], root: root)
+      assert flagged?("packs/b/test/app/models/test_runner.rb", [], root: root)
+      refute flagged?("lib/foo/test/test_app.rb", [], root: root)
+    end
+    with_tree("proj/lib/a.rb", "other/lib/b.rb", "other/test/test_a.rb") do |dir|
+      root = File.join(dir, "proj")
+      refute flagged?("../other/test/test_a.rb", [], root: root)
+      refute flagged?(File.join(dir, "other/test/test_a.rb"), [], root: root)
+    end
+  end
+
+  # --- #599 a --test path names its test folders -----------------------------
+
+  # A folder that the test list marks counts wherever it is, matched by its
+  # full path, and a typed folder still keeps its files.
+  def test_test_folder_path_takes_a_test_list_folder
+    rows = {
+      ["tests/helper.rb", "", ["tests"]] => true,
+      ["tests/helper.rb", "", []] => false,
+      ["tests/helper.rb", "tests", ["tests"]] => false,
+      ["lib/foo/test/test_app.rb", "lib", ["lib/foo/test"]] => true,
+      ["lib/foo/test/test_app.rb", "lib", []] => false,
+      ["lib/rails/commands/test/test_command.rb", "", ["test"]] => false,
+      ["lib/x.rb", "", ["tests"]] => false
+    }
+    with_tree("tests/helper.rb", "lib/foo/test/test_app.rb", "lib/rails/commands/test/test_command.rb",
+              "lib/x.rb") do |root|
+      rows.each do |(rel, below, folders), want|
+        got = Mutineer::Pairing.test_folder_path?(rel, root, below: below, test_folders: folders)
+        assert_equal want, got, "#{rel} below #{below.inspect} with #{folders.inspect}"
+      end
+    end
+  end
+
+  def test_test_list_folders_names_only_test_spec_and_tests_folders
+    Dir.mktmpdir("mutineer-pair") do |dir|
+      %w[proj/tests/unit/a_test.rb proj/test/fixtures/spec/x_spec.rb proj/lib/a_test.rb proj/lib/foo/test/test_app.rb
+         proj/packs/a/tests/x_test.rb proj/c[1]/tests/a_test.rb proj/c1/tests/a_test.rb proj/c{x}/tests/a_test.rb
+         proj/c*/tests/a_test.rb proj/c?/tests/a_test.rb proj/test/b_test.rb proj/packs/b/tests/test_helper.rb
+         proj/packs/c/tests/support/h.rb proj/café/tests/a_test.rb proj/~/tests/a_test.rb
+         other/test/a_test.rb].each do |rel|
+        FileUtils.mkdir_p(File.dirname(File.join(dir, rel)))
+        FileUtils.touch(File.join(dir, rel))
+      end
+      root = File.realpath(File.join(dir, "proj"))
+      File.symlink("tests", File.join(root, "t"))
+      rows = {
+        ["t"] => ["tests"],
+        ["t/unit/a_test.rb"] => ["tests"],
+        ["tests/unit/a_test.rb"] => ["tests"],
+        ["tests"] => ["tests"],
+        ["test/fixtures/spec/x_spec.rb"] => ["test", "test/fixtures/spec"],
+        ["tests/**/*_test.rb"] => ["tests"],
+        # packs/b/tests holds only a helper, so the glob does not name it.
+        ["packs/*/tests/**/*_test.rb"] => ["packs/a/tests"],
+        ["**/*_test.rb"] => [],
+        # A real folder whose name holds a glob character is that folder, not a glob.
+        ["c[1]/tests/a_test.rb"] => ["c[1]/tests"],
+        ["c{x}/tests"] => ["c{x}/tests"],
+        ["c*/tests"] => ["c*/tests"],
+        ["c?/tests/a_test.rb"] => ["c?/tests"],
+        ["c[12]/tests/**/*_test.rb"] => ["c1/tests"],
+        # A glob value is a glob through every folder, as expand_test reads it, even when c[1] exists.
+        ["c[1]/tests/**/*_test.rb"] => ["c1/tests"],
+        # A glob names only a folder that holds a file the whole glob matches, so not lib/foo/test.
+        ["**/test/**/*_test.rb"] => ["test"],
+        ["*/tests/*_test.rb"] => ["c[1]/tests", "c1/tests", "c{x}/tests", "c*/tests", "c?/tests", "café/tests",
+                                  "~/tests"],
+        # A matched subfolder is not a file of the glob, so packs/c/tests (only support/h.rb) is not named.
+        ["packs/*/tests/*"] => ["packs/a/tests", "packs/b/tests"],
+        # A brace spells the folder name too.
+        ["packs/*/{test,tests}/**/*_test.rb"] => ["packs/a/tests"],
+        # A glob through a symlink names the folder the symlink points at.
+        ["t/**/*_test.rb"] => ["tests"],
+        ["caf*/tests/*_test.rb"] => ["café/tests"],
+        ["café/tests"] => ["café/tests"],
+        ["./~/tests"] => ["~/tests"],
+        ["**/tests/unit/*_test.rb"] => ["tests"],
+        ["**/spec/*_spec.rb"] => ["test/fixtures/spec"],
+        ["lib/a_test.rb"] => [],
+        ["lib"] => [],
+        ["../other/test/a_test.rb"] => [],
+        ["../nope/test/a_test.rb"] => []
+      }
+      rows.each do |list, want|
+        assert_equal want.to_set, Mutineer::Pairing.test_list_folders(list, root, [root]), list.inspect
+      end
+    end
+  end
+
+  def test_expand_sources_leaves_out_a_test_list_folder_only_with_left_out
+    with_tree("lib/calc.rb", "tests/calc_test.rb", "tests/test_helper.rb") do |root|
+      all = %w[lib/calc.rb tests/calc_test.rb tests/test_helper.rb]
+      out = []
+      assert_equal ["lib/calc.rb"],
+                   Mutineer::Pairing.expand_sources(["."], project_root: root, left_out: out, tests: ["tests"])
+      assert_equal %w[tests/calc_test.rb tests/test_helper.rb], out.sort
+
+      out = []
+      assert_equal all, Mutineer::Pairing.expand_sources(["."], project_root: root, left_out: out, tests: [])
+      assert_empty out
+
+      assert_equal all, Mutineer::Pairing.expand_sources(["."], project_root: root, tests: ["tests"]),
+                   "without left_out (migrate) the rule is off"
+
+      out = []
+      got = Mutineer::Pairing.expand_sources([".", "tests"], project_root: root, left_out: out, tests: ["tests"])
+      assert_equal all, got.sort, "a typed folder keeps its files"
+      assert_empty out
+    end
+  end
 end

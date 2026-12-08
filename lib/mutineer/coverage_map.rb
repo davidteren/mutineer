@@ -13,12 +13,15 @@ require_relative "test_runners"
 require_relative "child_stdout"
 require_relative "orphan_guard"
 require_relative "redaction"
+require_relative "child_cause"
 require_relative "project_path"
 require_relative "pairing"
+require_relative "work_tree"
 require_relative "coverage_map/failed_test_blame"
 require_relative "coverage_map/capture_reuse"
 require_relative "coverage_map/capture"
 require_relative "coverage_map/cache"
+require_relative "coverage_map/work_tree_check"
 require_relative "coverage_map/skeleton_digest"
 require_relative "coverage_map/recording"
 require_relative "coverage_map/clean_check"
@@ -43,6 +46,7 @@ module Mutineer
     include CaptureReuse
     include Capture
     include Cache
+    include WorkTreeCheck
     include SkeletonDigest
     include Recording
     include CleanCheck
@@ -78,6 +82,13 @@ module Mutineer
     # way and is rebuilt once. Boot and daemon maps already omitted those
     # lines; a hit there does not read the key.
     NARROW_LOAD_LINES = "narrow_load_lines"
+
+    # Part of both cache digests. Bump it when a change alters what a capture
+    # records with no change to a digested file, so an older map is not
+    # reused, in full or in part. 1: a daemon worker keeps its own database
+    # after a `connects_to` (#673), so an older map may come from the base
+    # database.
+    CAPTURE_REVISION = 1
 
     # Keys a cache needs before a method-body edit can recapture part of the
     # map (#421). A cache saved before these keys existed is rebuilt once.
@@ -175,7 +186,16 @@ module Mutineer
                    load_paths: ["lib"], project_root: Dir.pwd,
                    capture_timeout: DEFAULT_CAPTURE_TIMEOUT, boot_path: nil,
                    framework: "minitest", verbose: false, require_paths: [], coverage_from: nil,
-                   extra_load_paths: [])
+                   extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false)
+      # True when the parent loaded every source's class before the capture
+      # (redefine with a boot file, Runner.preload_owners). Those class bodies
+      # then run in no test, so the map differs from one without the preload;
+      # part of the cache key (#596).
+      @preloaded_owners = preloaded_owners
+      # Files of this run that no test reads: the report and the baseline (#595).
+      @own_paths = Array(own_paths).compact.map { |path| FsPath.read(path) }
+      # The work-tree record of this run (#595), taken before the app booted.
+      @work_tree = work_tree
       @source_paths = Array(source_paths).map { |path| FsPath.read(path) }
       @require_paths = Array(require_paths).map { |path| FsPath.read(path) }
       @test_paths   = Array(test_paths).map { |path| FsPath.read(path) }
@@ -250,7 +270,8 @@ module Mutineer
     # (`log2(seconds - fastest + 1)`), so files of close cost keep their path
     # order when a rebuild measures them again. Taking off the fastest
     # captured file's time removes the startup cost every standalone capture
-    # pays; a failed capture is timed again on each run, so it does not count.
+    # pays; a failed capture is timed again on each run, so it does not count,
+    # and its own cost below that floor counts as the floor.
     # A run that stops at the first failure then reaches a fast killing test
     # before a slow file uses up the timeout.
     #
@@ -265,7 +286,7 @@ module Mutineer
       base = @timings.except(*@failed_test_files).values.min || 0
       tests.sort_by do |t|
         cost = @timings[t]
-        [paired.include?(t) ? 0 : 1, cost ? Math.log2(cost - base + 1).floor : Float::INFINITY, t]
+        [paired.include?(t) ? 0 : 1, cost ? Math.log2([cost - base, 0].max + 1).floor : Float::INFINITY, t]
       end
     end
 

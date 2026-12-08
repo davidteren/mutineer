@@ -2,11 +2,38 @@
 
 require_relative "test_helper"
 require "json"
+require "open3"
+require "rbconfig"
 require "stringio"
 
 class ReporterTest < Minitest::Test
   SRC = "class Pricing\n  def total(price)\n    if price >= 100\n    end\n  end\nend\n"
   FILE = "pricing.rb"
+
+  # #593: the file requires what it uses, so it loads on its own. The child
+  # builds a dry-run document (AggregateResult) and a survivor diff (Parser,
+  # MutantId) with nothing else loaded.
+  def test_reporter_loads_alone_and_runs_its_own_constants
+    lib = File.expand_path("../lib", __dir__)
+    script = <<~'RUBY'
+      require "mutineer/reporter"
+      require "mutineer/subject" # test data only: the reporter takes a subject, it never builds one
+      require "stringio"
+      src = "def f(a) = a + 1\n"
+      node = Prism.parse(src).value.statements.body.first
+      subject = Mutineer::Subject.new(file: "f.rb", namespace: [], name: :f, singleton: false, def_node: node)
+      mutation = Mutineer::Mutation.new(start_offset: 13, end_offset: 14, replacement: "-", operator: :arithmetic)
+      Mutineer::Reporter.dry_run_json([[subject, mutation, "id1"]], { "f.rb" => src })
+      survived = Mutineer::Result.survived.with(subject: subject, mutation: mutation)
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([survived]), { "f.rb" => src })
+                        .report(out: out, err: StringIO.new, format: "json")
+      print Mutineer::MutantId.name
+    RUBY
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", script)
+    assert status.success?, err
+    assert_equal "Mutineer::MutantId", out
+  end
 
   def survivor_result
     def_node = Mutineer::Parser.parse_string(SRC).value.statements.body.first.body.body.first

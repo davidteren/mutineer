@@ -70,7 +70,7 @@ Examples include constant-building calls, `to_prepare` initializers, and source 
 | A class runs a callback twice after a reload | Reload keeps both copies of a callback when it cannot tell which old copy a new one repeats, for example the same `before_save(&:stamp)` in a concern and in the class body. The run then prints one warning that starts with `[mutineer] after a reload,` and gives the number of classes, then one line for each class and file. A test that counts callback runs or errors can kill mutants of that file falsely. The warning changes no score and no exit code. `--format json` lists the same classes in `summary.callback_growth`. To check those kills, run the file with `--no-daemon --strategy redefine` or with `--test-command`. |
 | A verdict is needed | Use `--test-command` to boot a fresh process per mutant. |
 | The caller loaded before the mutant | `reload` updates the macro method and does not run the class that already called it. Those mutants stay `ran_at_load`. Re-running that class body is [#389](https://github.com/davidteren/mutineer/issues/389). |
-| The macro and the class that calls it are both sources | An in-process `--rails` run with the default `redefine` strategy loads the class of each method in the sources before the mutants, also with eager load off. A class that defines no method still loads after the mutant. The class then keeps the blocks that the macro stored. A survivor that only such a stored block runs is `ran_at_load`. `--daemon` with eager load off loads the class after the mutant and can kill these mutants ([#507](https://github.com/davidteren/mutineer/issues/507)). |
+| The macro and the class that calls it are both sources | An in-process `--rails` run with the default `redefine` strategy loads the class of each method in the sources before the mutants, also with eager load off and with `--only` (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596)). A class that defines no method still loads after the mutant. The class then keeps the blocks that the macro stored. A survivor that only such a stored block runs is `ran_at_load`. `--daemon` with eager load off loads the class after the mutant and can kill these mutants ([#507](https://github.com/davidteren/mutineer/issues/507)). |
 | A `ran_at_load` mutant is in a block | Check that a test runs the block and checks its result. Then confirm with `--daemon` (eager load off) or `--test-command`. |
 
 Mutineer does not read `CI`. In the Rails test environment, `config.eager_load` follows `CI`, so a run with `CI` set loads the class before the mutant and these mutants are `ran_at_load`. With eager load off, the class loads after the mutant and the same mutants are killed. The exception is an in-process `redefine` run where that class is a source too: it loads the class before the mutants.
@@ -140,8 +140,9 @@ RAILS_ENV=test bundle exec mutineer run \
 | Shared boot | Boots once, then forks per mutant. |
 | Mutant run | Stops at the first failing test, as the in-process run does. |
 | Coverage | Runs only covering tests. Uncovered lines receive `no_coverage`, keeping scores comparable with in-process `--rails`. If coverage is unavailable, each mutant runs the full test set and the score is not comparable. |
-| Worker databases | Separate databases prevent fixture interference. Only single-database apps run in parallel; more than one database forces one worker, unless `shared_databases` lists the other ones ([More than one database](#more-than-one-database)). Initial copies include rows written during boot by initializers or `require:` files. |
-| Load paths | Does not pass `RUBYOPT` or `RUBYLIB` to the app, so a `-I` path set there is missing. Set `load_path:` or `-I DIR` instead; see [Extra load paths](#extra-load-paths). When you set `RUBYLIB`, or a `RUBYOPT` with `-I`, a mutant that errors on a missing file says so in the JSON report's `no_verdict[].details`. The coverage build and the clean check add the same note to their message when they fail that way. Under `--verbose`, so does the first `coverage skipped for <file>` warning for a test file that could not load a file; without `--verbose` that warning has no error text and no note ([#537](https://github.com/davidteren/mutineer/issues/537)). |
+| Worker databases | Separate databases prevent fixture interference. Only single-database apps run in parallel; more than one database forces one worker, unless `shared_databases` lists the other ones ([More than one database](#more-than-one-database)). Initial copies include rows written during boot by initializers or `require:` files. In a worker, the primary's entry in `ActiveRecord::Base.configurations` names the worker database, so a `connects_to` that names the primary stays on the worker database. When the primary has no declared Rails `HashConfig`, or the declared one has other settings than the connection (such as a `schema_search_path`), the worker connects from a copy of the connection's settings, and a later `connects_to` moves it back to the base database ([#695](https://github.com/davidteren/mutineer/issues/695)). When more than one worker runs, Mutineer prints one warning for this case and keeps the worker count. If the app calls `connects_to`, pass `--jobs 1`. A reading role on a replica config is not routed on SQLite ([#694](https://github.com/davidteren/mutineer/issues/694)) or on PostgreSQL and MySQL ([#628](https://github.com/davidteren/mutineer/issues/628)). |
+| Workers without their own database | With `--boot` and no `--rails` in an app that has ActiveRecord, or with `--rails` in an app with no ActiveRecord, Mutineer gives the workers no database of their own. It keeps the worker count and, when more than one worker runs, prints a warning. If the tests write to a shared database or store, pass `--jobs 1` (or `--rails` for a Rails app): a verdict can be wrong otherwise. A `--boot` run in an app with no ActiveRecord at boot prints no warning, also when only the test helper loads ActiveRecord ([#702](https://github.com/davidteren/mutineer/issues/702)). A `--boot` run whose first daemon fails to boot keeps its worker count and prints no warning ([#696](https://github.com/davidteren/mutineer/issues/696)). |
+| Load paths | Does not pass `RUBYOPT` or `RUBYLIB` to the app, so a `-I` path set there is missing. Set `load_path:` or `-I DIR` instead; see [Extra load paths](#extra-load-paths). When you set `RUBYLIB`, or a `RUBYOPT` with `-I`, a mutant that errors on a missing file says so in the JSON report's `no_verdict[].details`. The coverage build and the clean check add the same note to their message when they fail that way. So does the first `coverage skipped for <file>` warning for a test file that could not load a file ([#537](https://github.com/davidteren/mutineer/issues/537)). `--verbose` adds the full message and the first backtrace frame. |
 | Backend choice | Requires `--rails` or `--boot`. Cannot combine with `--test-command`. |
 
 For SQLite, Mutineer compares the copied database with the app's Ruby schema.
@@ -200,7 +201,7 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 #### Extra load paths
 
 Mutineer 1.10.0 and later put the directories you name on `$LOAD_PATH` before the boot file, the sources and the tests.
-This works in-process and under `--daemon`, which runs Minitest only; with RSpec, use `--rails -I DIR` without `--daemon`. `--test-command` ignores it ([#535](https://github.com/davidteren/mutineer/issues/535)).
+This works in-process and under `--daemon`, which runs Minitest only; with RSpec, use `--rails -I DIR` without `--daemon`. In Mutineer 1.11.0 and later, `--test-command` gets the directories in `RUBYLIB` ([#535](https://github.com/davidteren/mutineer/issues/535)). It skips an entry that is not a directory, or that has the path separator in its path, with a warning; 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)).
 Use it for a test helper outside the test folder, such as `test/support`:
 
 ```yaml
@@ -270,9 +271,9 @@ RAILS_ENV=test mutineer run app/models/order.rb \
 
 | Setting | Behaviour |
 | --- | --- |
-| `%{files}` | Required. Expands `--test` paths into separate arguments. Paths containing spaces remain single arguments. No shell runs. |
+| `%{files}` | Required, as a word of its own: `--files=%{files}` exits 2. Expands `--test` paths into separate arguments. Paths containing spaces remain single arguments. No shell runs. |
 | Environment | Inherits variables such as `RAILS_ENV` and `DATABASE_URL`. |
-| Removed variables | Unsets `BUNDLE_*`, `GEM_*`, `RUBY*`, `RBENV_VERSION`, `ASDF_RUBY_VERSION`, and `RBENV_DIR` so Mutineer's Ruby cannot pin the suite. |
+| Removed variables | Unsets `BUNDLE_*`, `GEM_*`, `RUBY*`, `RBENV_VERSION`, `ASDF_RUBY_VERSION`, and `RBENV_DIR` so Mutineer's Ruby cannot pin the suite. Then sets `RUBYLIB` to the `load_path` directories, when there are any. |
 | `PATH` | Removes version-manager version bins, such as `~/.rbenv/versions/3.4.x/bin`. Prepends rbenv/asdf shims when a pin was removed. |
 | App Ruby selection | Use `.ruby-version` or a wrapper. Do not rely on `RBENV_VERSION=…` on the Mutineer command. |
 | `KEY=val` inside `--test-command` | Unsupported. Without a shell, it becomes the program name. |
@@ -293,12 +294,14 @@ Example rbenv wrapper, saved as `bin/mutineer-test`:
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-unset GEM_HOME GEM_PATH RUBYLIB RUBYOPT BUNDLE_GEMFILE BUNDLE_BIN_PATH BUNDLER_VERSION
+unset GEM_HOME GEM_PATH RUBYOPT BUNDLE_GEMFILE BUNDLE_BIN_PATH BUNDLER_VERSION
 export RBENV_VERSION="$(cat .ruby-version 2>/dev/null || true)"
 export RAILS_ENV="${RAILS_ENV:-test}"
 export PATH="${HOME}/.rbenv/shims:${PATH}"
 exec bundle exec rails test "$@"
 ```
+
+Mutineer clears the tool's `RUBYLIB` itself. A wrapper that unsets `RUBYLIB` also drops the `load_path` directories.
 
 Make it executable:
 
@@ -322,6 +325,7 @@ When Bundler prints `RubyVersionMismatch`, Mutineer reports that cause instead o
 | Parallelism | Runs serially by default and forces `--jobs` to 1; a wrapper can reset `PARALLEL_WORKERS` to re-enable Rails test workers. |
 | Strategy | Supports only `reload`. Rejects `--strategy redefine`. |
 | Smoke check | Aborts before mutation if the unmutated suite fails. |
+| Load paths | Gets the `load_path` directories in `RUBYLIB`, and not your own `RUBYOPT` or `RUBYLIB`. When the clean run cannot load a file, the smoke check names the file. With a `load_path`, or a load variable of yours, it also names the likely cause: a wrapper that unsets `RUBYLIB`, a Ruby that the command starts in a container, or a load variable that Mutineer did not pass. |
 | Score comparison | Uncovered mutants count as survivors. Do not compare with in-process scores. Mutineer prints this warning every run. |
 
 | Subprocess result | Verdict |

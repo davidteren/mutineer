@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "set"
 require_relative "project_path"
 
 module Mutineer
@@ -7,6 +8,8 @@ module Mutineer
   # no Rails, no class loading, no process. Six jobs:
   #   * expand_sources — a directory argument becomes its sorted **/*.rb files;
   #                     a file inside the root becomes its root-relative path.
+  #                     For `mutineer run`, a test folder below a directory
+  #                     argument is left out (#554).
   #   * expand_test: one --test value (#380). A directory becomes the test
   #                     files under it. A glob becomes the files it matches.
   #                     An existing file stays as typed.
@@ -43,16 +46,25 @@ module Mutineer
     # -> its path relative to project_root, so `./lib/x.rb` and an absolute
     # path pair like `lib/x.rb` (#104). A missing file, or one outside the
     # root, stays as typed. Flattened, deduped, order-stable.
+    # With `left_out:`, a directory does not yield a file inside a test folder
+    # below it ({test_folder_path?}, #554); `mutineer run` passes it, while
+    # `migrate` and the `tests:` map do not, so they read folders as before.
     #
     # @param args [Array<String>] source paths or directories.
     # @param project_root [String] repository root for relative expansion.
+    # @param left_out [Array<String>, nil] when given, receives each file a
+    #   directory left out, once, and no file that another argument kept.
+    # @param tests [Array<String>] the explicit test list as the user gave it, where a folder is still a folder. With
+    #   left_out, a test, spec or tests folder that one of its paths goes through is a test folder (#599).
     # @return [Array<String>] flattened, deduped source file list.
-    def expand_sources(args, project_root:)
+    def expand_sources(args, project_root:, left_out: nil, tests: [])
       root = FsPath.read(File.expand_path(project_root))
       # The root as typed and as its real path (macOS `/var` vs `/private/var`),
       # resolved once for every file below.
       roots = [root, ProjectPath.root_real(root)].uniq
-      Array(args).flat_map do |arg|
+      dropped = []
+      folders = test_list_folders(tests, root, roots)
+      sources = Array(args).flat_map do |arg|
         arg = FsPath.read(arg)
         abs = File.expand_path(arg, root)
         if File.directory?(abs)
@@ -63,15 +75,124 @@ module Mutineer
                    else
                      fs_glob(File.join(glob_literal(abs), "**", "*.rb"))
                    end
-          listed.sort_by(&:b).map do |f|
+          found = listed.sort_by(&:b).map do |f|
             full = File.absolute_path?(f) ? f : File.expand_path(f, root)
             existing_relative(full, roots) || full
           end
+          # A test folder below the typed folder holds tests, not sources (#554).
+          next found unless left_out
+
+          # The typed folder as the files are named: also through a symlink.
+          real = File.realpath(abs)
+          below = rel || existing_relative(abs, roots) || root_relative(real, roots)
+          below ||= "" if roots.include?(abs) || roots.include?(real)
+          in_test_folder, found = found.partition do |path|
+            below && test_folder_path?(path, root, below: below, test_folders: folders)
+          end
+          dropped.concat(in_test_folder)
+          found
         else
           # `..` resolves as text, as FileSwap and the daemon already read it.
           [(existing_relative(abs, roots) if File.exist?(abs)) || arg]
         end
       end.map { |path| FsPath.read(path) }.uniq
+      # A second argument can keep a file that the first one left out.
+      left_out&.concat(dropped.map { |path| FsPath.read(path) }.uniq - sources)
+      sources
+    end
+
+    # Folder names that mark a test folder when a `--test` path goes through
+    # one. `tests` is here and not in the #554 rule, because here the user's
+    # own list is the evidence, not the folder name alone (#599).
+    TEST_FOLDER_NAMES = %w[test spec tests].freeze
+
+    # The folders named `test`, `spec` or `tests` that a path of the test
+    # list goes through, or that are such a path (#599). The list is the
+    # user's own word that such a folder holds tests, so {test_folder_path?}
+    # takes it wherever the folder is. A list path outside the project root
+    # names no folder.
+    #
+    # @param tests [Array<String>] the test list as the user gave it: files, folders or globs.
+    # @param root [String] expanded project root.
+    # @param roots [Array<String>] the root as typed and as its real path.
+    # @return [Set<String>] project-relative folder paths.
+    def test_list_folders(tests, root, roots)
+      Array(tests).each_with_object(Set.new) do |test, folders|
+        abs = File.expand_path(FsPath.read(test), root)
+        rel = root_relative(abs, roots)
+        # A value that exists as typed is never a glob, as in {classify_test_value},
+        # so the folders named here are the folders {expand_test} reads.
+        if File.exist?(abs) || rel.nil? || !rel.match?(TEST_GLOB_MARK)
+          add_path_test_folders(abs, roots, folders)
+        else
+          add_glob_test_folders(rel, root, roots, folders)
+        end
+      end
+    end
+
+    # Adds the `test`, `spec` and `tests` folders that one path goes through,
+    # or is (#599). A missing path names its folders as typed: the CLI reports
+    # it later as "no such file".
+    #
+    # @param abs [String] expanded absolute path.
+    # @param roots [Array<String>] the root as typed and as its real path.
+    # @param folders [Set<String>] project-relative folder paths, added to.
+    # @return [void]
+    def add_path_test_folders(abs, roots, folders)
+      exists = File.exist?(abs)
+      rel = (existing_relative(abs, roots) if exists) || root_relative(abs, roots)
+      # A symlinked path names the folder it points at too, as the test-list
+      # file comparison in the CLI reads real paths.
+      real = (root_relative(File.realpath(abs), roots) if exists)
+      [rel, real].compact.uniq.each do |path|
+        segments = path.split("/")
+        # A file's own name is not a folder.
+        segments.pop unless File.directory?(abs)
+        segments.each_index do |i|
+          folders << segments[0..i].join("/") if TEST_FOLDER_NAMES.include?(segments[i])
+        end
+      end
+    end
+
+    # Adds the folders one glob names (#599). The folders of its literal head
+    # (`tests/` in `tests/**/*_test.rb`) count as a path does. A later folder
+    # counts when the glob spells its name (`tests` or `{test,tests}`, not `*`)
+    # and a file of the glob sits in it, so `**/test/**` names no empty product
+    # folder and `**/*_test.rb` names none.
+    #
+    # @param pattern [String] the project-relative glob.
+    # @param root [String] expanded project root.
+    # @param roots [Array<String>] the root as typed and as its real path.
+    # @param folders [Set<String>] project-relative folder paths, added to.
+    # @return [void]
+    def add_glob_test_folders(pattern, root, roots, folders)
+      parts = pattern.split("/")
+      head = parts.take_while { |part| !part.match?(TEST_GLOB_MARK) }
+      add_path_test_folders(File.join(root, *head), roots, folders) unless head.empty?
+
+      flags = File::FNM_PATHNAME | File::FNM_EXTGLOB
+      spelled = parts.each_index.select do |j|
+        !parts[j].match?(/[*?]/) && TEST_FOLDER_NAMES.any? { |name| File.fnmatch?(parts[j], name, flags) }
+      end
+      prefixes = spelled.map { |j| parts[0..j].join("/") }
+      return if prefixes.empty?
+
+      # Files only, as {expand_test} reads them: a matched subfolder adds no test.
+      fs_glob(pattern, base: root).each do |file|
+        next unless File.file?(File.join(root, file))
+
+        dirs = file.split("/")[0...-1]
+        dirs.each_index do |i|
+          next unless TEST_FOLDER_NAMES.include?(dirs[i])
+
+          folder = dirs[0..i].join("/")
+          next unless prefixes.any? { |prefix| File.fnmatch?(prefix, folder, flags) }
+
+          folders << folder
+          real = root_relative(File.realpath(File.join(root, folder)), roots)
+          folders << real if real
+        end
+      end
     end
 
     # Characters that make a --test value a glob when no path has that name.
@@ -431,6 +552,29 @@ module Mutineer
       pack_tests(source_rel, root, prefer)
     end
 
+    # Whether a project-relative path is inside a test folder: a `test` or
+    # `spec` folder that sits beside an `app` or `lib` folder, as in a project
+    # root, a pack, an engine or a gem (#554). A `test` folder inside an `app`
+    # or `lib` folder is a namespace, not a test folder
+    # (`lib/rails/commands/test/` beside `lib/rails/commands/app/`). Folders at
+    # or above `below` do not count, so a test folder the user typed keeps its files.
+    #
+    # @param rel [String] project-relative path of a file.
+    # @param root [String] expanded project root.
+    # @param below [String] project-relative folder the search starts under.
+    # @param test_folders [Enumerable<String>] project-relative folders that the test list marks as test folders (#599).
+    # @return [Boolean]
+    def test_folder_path?(rel, root, below: "", test_folders: [])
+      segments = rel.split("/")
+      first = below.split("/").reject { |s| s.empty? || s == "." }.size
+      (first...(segments.size - 1)).any? do |i|
+        next true if test_folders.include?(segments[0..i].join("/"))
+
+        %w[test spec].include?(segments[i]) && !segments[0...i].intersect?(%w[app lib]) &&
+          %w[app lib].any? { |dir| File.directory?(File.join(root, *segments[0...i], dir)) }
+      end
+    end
+
     # A source in a Packwerk pack: `packs/<pack path>/app/...` or
     # `packs/<pack path>/lib/...` (#494). The shortest pack path wins.
     PACK_SOURCE = %r{\A(packs/.+?)/((?:app|lib)/.+\.rb)\z}
@@ -562,15 +706,17 @@ module Mutineer
     # `spec/` segment (the guard's original rule), or when it sits in the same
     # directory as a given test, which catches root-level tests. A
     # `test_*.rb` path is flagged only under the
-    # project's top-level `test/` or `spec/`, because real sources use the
-    # prefix (`lib/mutineer/test_runners.rb`, `lib/foo/test/test_app.rb`). A
+    # project's top-level `test/` or `spec/`, or inside a test folder of
+    # {test_folder_path?} (#554), because real sources use the prefix
+    # (`lib/mutineer/test_runners.rb`, `lib/foo/test/test_app.rb`). That one
+    # check reads the disk, and only for a path inside the root. A
     # source whose own test (`<stem>_test.rb`, `test_<stem>.rb`,
     # `<stem>_spec.rb`, or a split `<stem>_*_test.rb` not claimed by a longer
     # source on disk) sits beside it in the test set is not flagged. Paths
     # compare relative to the root, as in
     # {expand_sources} (the root's real path counts too, for macOS `/var` vs
     # `/private/var`), so `./a_test.rb` and `a_test.rb` match. No file content
-    # is read.
+    # is read; folders are checked to exist.
     #
     # @param path [String] positional argument as typed.
     # @param project_root [String] repository root for relative expansion.
@@ -590,9 +736,11 @@ module Mutineer
       # Outside the root, read segments from a relative path as typed
       # (`../test/b_test.rb`) and not from an absolute one, so a `test/`
       # folder above the root never counts.
-      segments = root_relative(File.expand_path(path, root), roots)
-      segments ||= path.start_with?(File::SEPARATOR) ? "" : path
-      return segments.match?(%r{\A(test|spec)/}) unless name.match?(/_(test|spec)\.rb\z/)
+      inside = root_relative(File.expand_path(path, root), roots)
+      segments = inside || (path.start_with?(File::SEPARATOR) ? "" : path)
+      unless name.match?(/_(test|spec)\.rb\z/)
+        return segments.match?(%r{\A(test|spec)/}) || (!inside.nil? && test_folder_path?(inside, root))
+      end
       return true if segments.match?(%r{(\A|/)(test|spec)/})
 
       dir = File.dirname(rel)

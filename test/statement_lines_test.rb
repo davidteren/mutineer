@@ -1,8 +1,17 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "open3"
+require "rbconfig"
 
 class StatementLinesTest < Minitest::Test
+  # #593 sibling: the file requires prism, so it loads on its own.
+  def test_statement_lines_loads_alone
+    lib = File.expand_path("../lib", __dir__)
+    _, err, status = Open3.capture3(RbConfig.ruby, "-I", lib, "-e", 'require "mutineer/statement_lines"')
+    assert status.success?, err
+  end
+
   def lines_at(source, snippet)
     def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
     Mutineer::StatementLines.for(def_node, source, source.index(snippet))

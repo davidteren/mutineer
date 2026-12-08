@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require "uri"
+# No `require "uri"`: `--test-command` loads this file through RUBYOPT before
+# the app sets up Bundler, so a stdlib gem here would beat the app's locked
+# version (#611).
 
 module Mutineer
   # Hides database credentials in text bound for a terminal: an error reply,
@@ -427,7 +429,7 @@ module Mutineer
     def password_forms(raw)
       decoded = begin
         # Decoding can yield invalid UTF-8 (`%E4`); scrub it like the text.
-        utf8(URI.decode_www_form_component(raw.gsub("+", "%2B")))
+        utf8(percent_decode(raw))
       rescue ArgumentError
         raw
       end
@@ -454,6 +456,19 @@ module Mutineer
         pos = start + length
       end
       out << text[pos..]
+    end
+
+    # Percent-decode `text` as `URI.decode_www_form_component` does, but keep
+    # `+`, which a URL password holds literally. Written out so this file
+    # loads no gem (#611).
+    #
+    # @param text [String]
+    # @return [String] UTF-8, possibly invalid; the caller scrubs it.
+    # @raise [ArgumentError] on a `%` not followed by two hex digits.
+    def percent_decode(text)
+      raise ArgumentError, "invalid %-encoding" unless text.match?(/\A[^%]*(?:%\h\h[^%]*)*\z/)
+
+      text.b.gsub(/%\h\h/) { |pair| pair[1, 2].hex.chr }.force_encoding(Encoding::UTF_8)
     end
   end
 end

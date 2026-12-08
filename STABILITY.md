@@ -13,7 +13,7 @@ The latest published version is on [RubyGems](https://rubygems.org/gems/mutineer
 | Commands | `run`, `init`, `triage`, `migrate` | the command and its meaning |
 | CLI flags | the flags in `mutineer --help` | the flag and its meaning |
 | Exit codes | `0`, `1`, and `2` | which result uses which code |
-| JSON schema | `schema_version` `1.11` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`) | existing keys and their meaning |
+| JSON schema | `schema_version` `1.12` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`; 1.11.0 reports `1.12`) | existing keys and their meaning |
 | Mutant ids | `summary.id_format` `2` | the same id for the same mutant |
 | Config keys | the `.mutineer.yml` keys below | the key and what a value means |
 | Action inputs | the `action.yml` inputs below | the input and its meaning |
@@ -57,7 +57,7 @@ These keys are accepted in `.mutineer.yml` in 1.10.0:
 
 `load_path` is new in 1.10.0.
 Its flag is `--load-path DIR`, with the short form `-I DIR`.
-`--test-command` ignores it (#535).
+From 1.11.0, a `--test-command` run gets the directories in `RUBYLIB`. 1.10.0 ignored the key in that run, with a warning.
 An older version warns that the key is unknown and ignores it.
 An abbreviated flag is not part of this contract: a new flag can make a prefix ambiguous.
 `--load-path` made `--l` and `-l` ambiguous in 1.10.0; before, they meant `--list-operators`.
@@ -91,6 +91,13 @@ These inputs exist on the GitHub Action in 1.8.0:
 `sources`, `test`, `since`, `threshold`, `baseline`, `baseline-epsilon`,
 `operators`, `framework`, `strategy`, `jobs`, `rails`, `format`, `output`,
 `extra-args`, `working-directory`, `use-bundler`, `version`.
+
+The `@v1` Action runs only mutineer 1.x.
+Without `use-bundler`, a blank `version` input installs the newest 1.x gem.
+With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
+A 2.x gem stops the step with exit 2: from the `version` input, from the
+Gemfile with `use-bundler`, or already installed on a self-hosted runner
+(issue #693). Mutineer 2.0 uses the `@v2` Action.
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory.
@@ -129,7 +136,7 @@ Where it prints no warning, the item says documented only.
 - **JSON `schema_version` 2.0.** Documented only.
   No run warns about this bump.
   The schema page already says a breaking change bumps the major version.
-  1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`.
+  1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns.
   Today `--rails` without `--daemon` is serial and uses `redefine`.
   A Minitest `--rails` run with no `daemon` value prints a notice.
@@ -142,6 +149,9 @@ Where it prints no warning, the item says documented only.
   A worker database that cannot be provisioned scores those mutants as `error`.
   With `--threshold`, that run can also exit 1.
   In 2.0 a provisioning failure exits 3.
+- **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
+  From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
+  In 2.0 it exits 2 (#581).
 
 ## Release rhythm
 

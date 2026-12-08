@@ -179,6 +179,34 @@ class DaemonCoverageTest < Minitest::Test
     end
   end
 
+  # #595: a new project file that git lists (here a YAML file the app could
+  # read) refuses the saved map on the daemon path. The run captures every
+  # test, so the red price_list_test.rb runs and is caught, where a cache hit
+  # would skip it. The fixture app is a folder below the git root.
+  def test_a_new_project_file_captures_every_test_on_the_daemon_path
+    probe = File.join(APP, "config/probe_595.yml")
+    Dir.mktmpdir("mutineer-daemon-595") do |dir|
+      tests = %w[billing/fee_test.rb price_list_test.rb].map { |t| File.join(APP, "test/models", t) }
+      boot = boot_config("order_test.rb").merge(sources: [File.join(APP, "app/models/billing/fee.rb")], tests: tests,
+                                                cache_dir: File.join(dir, "cache"))
+      build = lambda do
+        client = Mutineer::DaemonClient.new(boot: boot, app_root: APP).start
+        begin
+          client.coverage
+        ensure
+          client.quit
+        end
+      end
+      build.call
+      File.write(probe, "probe: 1\n")
+      ENV["MUTINEER_FLUNK_PRICE_LIST"] = "1"
+      assert_equal %w[test/models/price_list_test.rb], build.call["failed_clean_tests"]
+    ensure
+      ENV.delete("MUTINEER_FLUNK_PRICE_LIST")
+      FileUtils.rm_f(probe)
+    end
+  end
+
   def test_daemon_writes_the_coverage_cache_to_cache_dir
     Dir.mktmpdir("mutineer-daemon-cache") do |dir|
       config = config_for("order_subtotal_only_test.rb")
@@ -192,7 +220,7 @@ class DaemonCoverageTest < Minitest::Test
   # shows the real error. The tool-side drain then adds the load note, because
   # the daemon cannot see the RUBYLIB it dropped. No load path finds
   # test_helper here, so every capture fails the way a dropped -Itest does.
-  def test_verbose_capture_warning_shows_the_error_and_the_load_note
+  def test_capture_warning_shows_the_error_and_the_load_note_with_and_without_verbose
     [true, false].each do |verbose|
       Dir.mktmpdir("mutineer-daemon-517") do |dir|
         boot = boot_config("order_test.rb").merge(load_paths: [], cache_dir: dir, verbose: verbose)
@@ -206,14 +234,11 @@ class DaemonCoverageTest < Minitest::Test
           end
         end
         line = errio.string.lines.grep(/coverage skipped for test\/models\/order_test\.rb/).first.to_s
-        if verbose
-          assert_includes line, "fork capture failed: LoadError: cannot load such file -- test_helper"
-          # RUBYOPT is the caller's; it may also hold a -I, so the note may name both.
-          assert_match(/\(the daemon does not pass (RUBYOPT or )?RUBYLIB to the app;/, line)
-        else
-          assert_includes line, "fork capture produced no result (re-run with --verbose for the error)"
-          refute_includes line, "does not pass"
-        end
+        # #537: the error and the note show in both modes; the frame only with --verbose.
+        assert_includes line, "fork capture failed: LoadError: cannot load such file -- test_helper"
+        # RUBYOPT is the caller's; it may also hold a -I, so the note may name both.
+        assert_match(/\(the daemon does not pass your (RUBYOPT or )?RUBYLIB to the app;/, line)
+        verbose ? assert_includes(line, " @ ") : refute_includes(line, " @ ")
       end
     end
   end
