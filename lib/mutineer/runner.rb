@@ -170,7 +170,9 @@ module Mutineer
 
       # Before boot and `--require`, so a `config.seed=` in those files is
       # recorded and every forked child keeps it (#282).
+      # The Minitest autorun guard is here for the same reason (#599).
       prepare_rspec_seed!(config)
+      autorun_original = prepare_minitest_autorun!(config)
 
       # #495: phase seconds for the report; nil for a phase the run skips.
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
@@ -336,6 +338,7 @@ module Mutineer
       # The CLI set its own list before this method and restores it. Clear
       # only the list this call loaded.
       Redaction.extra_urls = [] if urls_owned
+      restore_minitest_autorun!(autorun_original)
     end
 
     # A `--matrix` error that carries no {Kills} row (the worker crashed, or its
@@ -723,6 +726,45 @@ module Mutineer
       nil
     end
     private_class_method :prepare_rspec_seed!
+
+    # Turns Minitest's autorun off in this process for a Minitest run, so a
+    # boot file, a source or a `require:` file that requires
+    # `minitest/autorun` adds no test run at exit, which would print a
+    # Minitest summary after the report (#599). Each test run starts through
+    # {MinitestIntegration.run}, never through autorun. It acts only when
+    # Minitest is already active (as under `bundle exec`): a load here would
+    # otherwise pick the newest installed Minitest, and a project file that
+    # runs `bundler/setup` later would then fail on the locked version.
+    # {restore_minitest_autorun!} puts the method back when the run ends.
+    #
+    # @api private
+    # @param config [Mutineer::Config]
+    # @return [Method, nil] the original `Minitest.autorun`, or nil when the guard did not act.
+    def self.prepare_minitest_autorun!(config)
+      return unless config.framework == "minitest" && Gem.loaded_specs.key?("minitest")
+
+      require "minitest"
+      original = Minitest.method(:autorun)
+      # define_singleton_method, not `def Minitest.autorun`: YARD would document a `def` here as Mutineer::Runner::Minitest.autorun.
+      Minitest.define_singleton_method(:autorun) { nil }
+      original
+    end
+    private_class_method :prepare_minitest_autorun!
+
+    # Puts back the `Minitest.autorun` that {prepare_minitest_autorun!}
+    # replaced, so a later call to `Minitest.autorun` in the caller's
+    # process installs its test run at exit again. A later
+    # `require "minitest/autorun"` does nothing when a project file already
+    # required it during the run.
+    #
+    # @api private
+    # @param original [Method, nil] the value {prepare_minitest_autorun!} returned.
+    # @return [void]
+    def self.restore_minitest_autorun!(original)
+      Minitest.define_singleton_method(:autorun, original) if original
+      nil
+    end
+    private_class_method :restore_minitest_autorun!
 
     # Extra line when a source raises NameError and the run has no boot file.
     # `require:` files load after the sources, so they cannot define names the

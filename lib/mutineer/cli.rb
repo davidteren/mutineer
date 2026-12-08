@@ -272,6 +272,9 @@ module Mutineer
         # A bad --test-command is reported next, not hidden by a --test error.
         validate_matrix!(config) if config.matrix
         validate_test_command_shape!(config) if config.test_command
+        # The test list as given, before a folder becomes its files: a folder
+        # source reads it to find the test folders (#599).
+        given_tests = config.explicit?(:tests) ? config.tests.dup : []
         expand_tests!(config) if config.explicit?(:tests)
         tests_as_sources = argv[1..].select do |arg|
           Pairing.test_given_as_source?(arg, project_root: config.project_root, tests: config.tests)
@@ -288,7 +291,8 @@ module Mutineer
         # A test folder below a typed folder, and a file of an explicit --test
         # list, is not a source (#554).
         left_out = []
-        config.sources = Pairing.expand_sources(argv[1..], project_root: config.project_root, left_out: left_out)
+        config.sources = Pairing.expand_sources(argv[1..], project_root: config.project_root,
+                                                          left_out: left_out, tests: given_tests)
         in_test_folders = left_out.size
         if config.explicit?(:tests)
           # Real paths, so a symlink or another spelling of a test file still matches.
@@ -296,7 +300,8 @@ module Mutineer
             full = File.expand_path(path, config.project_root)
             File.exist?(full) ? File.realpath(full) : full
           end
-          tests = config.tests.to_set(&abs)
+          # Under --test-command a --test folder stays a folder: read its test files here (#599).
+          tests = config.tests.flat_map { |t| Pairing.expand_test(t, project_root: config.project_root) }.to_set(&abs)
           typed = argv[1..].to_set(&abs)
           dropped, config.sources = config.sources.partition { |s| tests.include?(abs.call(s)) && !typed.include?(abs.call(s)) }
           left_out.concat(dropped)
@@ -306,7 +311,8 @@ module Mutineer
           # Typing a folder keeps a test folder's files, not a --test list file.
           hint = in_test_folders.positive? ? "; type a test folder to keep its files" : ""
           warn "[mutineer] folder sources: left out #{left_out.size} #{noun}, such as #{left_out.first} " \
-               "(a file in a test or spec folder beside app or lib, or in the --test list, is not a source#{hint})"
+               "(a file in a test or spec folder beside app or lib, in a test, spec or tests folder that a " \
+               "--test path goes through, or in the --test list, is not a source#{hint})"
         end
         # Direct writes from the app, a fork, or a subprocess inherit these
         # pipes (#341). Dotenv files are merged with any URLs the caller
