@@ -148,16 +148,24 @@ superclass with no method in its block reloads as usual. So does a plain local w
 `class Q < (base = Struct.new(:a))`: the local is set to the live superclass (#512). A superclass that
 sets a local in another way (`||=`, multiple assignment, a write deeper in the expression), or that is a
 bare variable read such as `class Q < base`, keeps its text and still errors on reload when it builds a new
-class (#527). A superclass call also keeps its text when it reads a local variable (other than a parameter of
-a block inside it), uses an instance, class or global variable, reads a constant that the same file builds
-again with a value reload does not keep or writes with `const_set` (any constant other than a core
-constant such as `StandardError`, read as `::StandardError` or outside a class or module body, when a `const_set` name is computed and that
-`const_set` cannot write into `Object`), or calls a method that the same file defines (with any receiver;
-the `Struct.new`, `Data.define` or `Class.new` call itself does not count), such as
-`class Row < Class.new(base)` or `class Point < point_base`, also through `send(:point_base)` or
-`method(:point_base).call`, or a `send` or `method` call with a computed name in a file that defines a method (#533). A constant whose value holds only data,
-such as `FIELDS = %i[a b].freeze`, does not count; a local variable counts even when it holds only
-literals. When that call builds a new class, every mutant of the file that loads scores `error` with
+class (#527). A superclass call also keeps its text in each of these cases:
+
+- it reads a local variable, other than a parameter of a block inside it, such as `class Row < Class.new(base)`;
+- it uses an instance, class or global variable;
+- it reads a constant that the same file builds again with a value that reload does not keep, or writes
+  with `const_set`. When a `const_set` name is computed, every constant counts, other than a core
+  constant such as `StandardError` read as `::StandardError`, `Object::StandardError`,
+  `::Object::StandardError` or a bare name outside a class or module body. When that `const_set` can
+  write into `Object`, no constant is exempt. A read through another parent, such as `IO::EOFError`, counts,
+  and so does the builder's own `Struct` or `Class` when that `const_set` may write that name;
+- it calls a method that the same file defines, with any receiver, such as `class Point < point_base`, also
+  through `send(:point_base)` or `method(:point_base).call`. A `send` or `method` call with a computed
+  name counts in a file that defines a method (#533). The `Struct.new`, `Data.define` or `Class.new`
+  call itself does not count.
+
+A constant whose value holds only data, such as `FIELDS = %i[a b].freeze`, does not count, unless the
+file changes it (`FIELDS << :c`). A local variable counts even when it holds only literals. When that
+call builds a new class, every mutant of the file that loads scores `error` with
 `superclass mismatch` (#527), instead of keeping a stale parent and giving false survivors. Run that file
 with `--strategy redefine`, or assign the class to a constant with a builder whose arguments are
 literals or constants (`Fields = Struct.new(:v)`), which reload keeps (#575). A superclass that reaches a rebuilt class through another
@@ -190,16 +198,27 @@ the class again on each load (#699):
 - no argument names a constant that the file builds again: a constant whose value this rule does not keep,
   a constant that `const_set` writes, or a constant whose builder reads such a constant, along the whole chain
   (`Base = make_base; Row = Class.new(Base)` leaves `Row` as written). Each part of a path counts
-  (`Class.new(NS::Error)` reads `NS`). A `const_set` with a computed name may write any constant, so then
-  a builder that reads a constant other than a core constant such as `StandardError` (read as `::StandardError` or outside a
-  class or module body, where the body's own `const_set` may write that name) is not kept. No core constant
-  counts as safe when that `const_set` may write into `Object`: it has no receiver or `self` outside a class
-  or module body (a top-level `class Object` body, a `class ::Object` body, a `class_eval`, `module_eval`, `class_exec`, `module_exec`, `instance_eval` or `instance_exec` block on `Object` or on a value that is not a constant,
-  and the body of a `def` on such a receiver count as outside), or its receiver is `Object` or not a constant
-  (`klass.const_set`). A builder
-  with literal arguments only is still kept. A constant with a data literal
+  (`Class.new(NS::Error)` reads `NS`). A `const_set` with a computed name may write any constant. Then
+  a builder that reads a constant is not kept, other than a core constant such as `StandardError` read as
+  `::StandardError`, `Object::StandardError`, `::Object::StandardError` or a bare name outside a class or
+  module body (inside one, the body's own `const_set` may write that name). A read through another
+  parent, such as `IO::EOFError`, is not exempt. No core constant counts as safe when that `const_set` may
+  write into `Object`: it has no receiver or `self` outside a class or module body (a top-level
+  `class Object` body, a `class ::Object` body, a `class_eval`, `module_eval`, `class_exec`, `module_exec`,
+  `instance_eval` or `instance_exec` block on `Object` or on a value that is not a constant, and the body
+  of a `def` on such a receiver count as outside), or its receiver is `Object` or not a constant
+  (`klass.const_set`). A builder with literal arguments only is still kept, unless that `const_set` may
+  write the builder's own name: one that may write into `Object`, into the builder's namespace, or into
+  a namespace it cannot name leaves the builder as written. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
-  from another file name the same object on each load, so they do not count (#575);
+  from another file name the same object on each load, so they do not count (#575). A data literal that
+  the file changes (`FIELDS << :c`) counts;
+- the builder's receiver is the core class: a file that opens or builds a constant named `Struct`,
+  `Class`, `Module` or `Data` (`module Struct`) keeps no builder that calls it;
+- it is not a `Class.new(Parent)` whose `inherited` hook the file can change: when the file defines an
+  `inherited` method, or opens the class `Parent` with a body that runs a statement other than a method
+  definition (`@children = []`), the child is left as written, because a kept child
+  would skip the hook on each load;
 - the assignment is a plain `=` of a bare name (`Point = ...`) or of a path (`Billing::Point = ...`) with
   no parent (`::Point = ...`), or a parent that is a constant path or `self`;
 - the file assigns that name only once, with any kind of assignment. A kept first assignment would get the

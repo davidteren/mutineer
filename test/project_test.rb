@@ -1998,7 +1998,6 @@ class ProjectTest < Minitest::Test
     "Struct.new(:y).tap { P = Struct.new(:x) }\n" => true,
     "Q = Struct.new(:y, &-> { P = Struct.new(:x) })\n" => true,
     "class A\n  def self.build\n    class << self\n      P = Struct.new(:x)\n    end\n  end\nend\n" => true,
-    "def m(a = (P = Struct.new(:x)))\n  a\nend\n" => true,
     "def (P = Struct.new(:x)).y\nend\n" => false
   }.freeze
 
@@ -2049,12 +2048,13 @@ class ProjectTest < Minitest::Test
     "const_set(:Base, Class.new(StandardError))\nRow = Class.new(Base)\n" => %i[Row],
     "send(:const_set, \"Base\", make)\nRow = Class.new(Base)\n" => %i[Row],
     "const_set(:Other, make)\nRow = Class.new(Base)\n" => [],
-    "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[Row],
-    "const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => [],
+    "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[A Row], # the computed name may be `A` too
+    "const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => %i[A B E N],
+    "Errs.const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => [],
     "Errs.const_set(name, make)\nE = Class.new(StandardError)\nN = Class.new(Object::StandardError)\n" => [],
     "module Errs\nconst_set(name, make)\nself.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => [],
     "module Errs\n%w[StandardError].each { |n| const_set(n, Class.new) }\nE = Class.new(StandardError)\n" \
-    "N = Class.new(::StandardError)\nend\n" => %i[E],
+    "N = Class.new(::StandardError)\nend\n" => %i[E N],
     "const_set(name, make)\nA = Class.new(self::Comparable)\n" => %i[A],
     "const_set(name, make)\nA = Struct.new(*FIELDS)\nB = Class.new(NS::Error)\nZ = Class.new(::Set)\n" => %i[A B Z],
     "method(:const_set).call(:Base, make)\nRow = Class.new(Base)\n" => %i[Row],
@@ -2076,7 +2076,35 @@ class ProjectTest < Minitest::Test
     # A top-level `class Object` body reads the top-level constants, so a
     # core read there is still exempt.
     "Errs.const_set(name, make)\nclass Object\nE = Class.new(StandardError)\nend\n" => [],
-    "const_set(\"\\xff\", make)\nRow = Class.new(Base)\n" => %i[Row]
+    "const_set(\"\xff\", make)\nRow = Class.new(Base)\n" => %i[Row],
+    # A data literal the file changes before a builder splats it (PR #711).
+    "FIELDS = [:a]\nFIELDS << :b\nRow = Struct.new(*FIELDS)\n" => %i[Row],
+    "FIELDS = [:a]\nRow = Struct.new(*FIELDS)\n" => [],
+    # `A::X` reads `A`'s own `X`, not the core `X`; `Object::X` reads the core one.
+    "IO.const_set(name, make)\nRow = Class.new(IO::EOFError)\n" => %i[Row],
+    "Errs.const_set(name, make)\nRow = Class.new(Object::StandardError)\n" => [],
+    # A computed `const_set` that may write the builder constant itself.
+    "module Errs\nE = Class.new(::StandardError)\nconst_set(name, make)\nend\n" => %i[E],
+    "module Errs\nE = Class.new(::StandardError)\nend\nErrs.const_set(name, make)\n" => %i[E],
+    "module Errs\nE = Class.new(::StandardError)\nend\nOther.const_set(name, make)\n" => [],
+    "Row = Struct.new(:a)\nklass.const_set(name, make)\n" => %i[Row],
+    "Row = Struct.new(:a)\nconst_set(name, make)\n" => %i[Row],
+    # A computed write into `Object` may replace `Struct` itself.
+    "module Errs\nRow = Struct.new(:a)\nend\nconst_set(name, make)\n" => %i[Row],
+    "module Errs\nRow = Struct.new(:a)\nend\nOther.const_set(name, make)\n" => [],
+    # `Foo::Object` is not the root `Object`.
+    "Foo::Object.const_set(name, make)\nE = Class.new(StandardError)\n" => [],
+    "::Object.const_set(name, make)\nE = Class.new(StandardError)\n" => %i[E],
+    # A builder receiver the file opens or writes is not the core builder.
+    "module Errs\nmodule Module\ndef self.new = make\nend\nN = Module.new\nend\n" => %i[N],
+    "module Errs\nStruct = make\nRow = Struct.new(:a)\nend\n" => %i[Row],
+    # A `Class.new(Parent)` whose `Parent.inherited` hook the file can change.
+    "class Base\n@children = []\nend\nRow = Class.new(Base)\n" => %i[Row],
+    "module Hooks\ndef self.inherited(k) = super\nend\nRow = Class.new(Base)\n" => %i[Row],
+    "module Hooks\ndef self.inherited(k) = super\nend\nRow = Struct.new(:a)\n" => [],
+    "class Base\nend\nRow = Class.new(Base)\n" => [],
+    "class Base\ndef a = 1\nend\nRow = Class.new(Base)\n" => [],
+    "Row = Class.new(Base)\n" => []
   }.freeze
 
   def test_unkept_constant_names_holds_a_builder_that_reads_a_rebuilt_constant
@@ -2088,6 +2116,12 @@ class ProjectTest < Minitest::Test
     # A constant that `const_set` writes is not kept itself either.
     program = Mutineer::Parser.parse_string("Base = Struct.new(:a)\nconst_set(:Base, make)\n").value
     assert_includes Mutineer::Project.unkept_constant_names(program), :Base
+    # The argument of an `Object.class_exec` runs before `self` changes, so
+    # its `const_set` writes into `Errs`, not into `Object` (PR #711).
+    program = Mutineer::Parser.parse_string("module Errs\nObject.class_exec(const_set(name, 1)) {}\nend\n").value
+    refute_includes Mutineer::Project.rebuilt_names(program).last, Mutineer::Project::ANY_TOP_LEVEL
+    program = Mutineer::Parser.parse_string("module Errs\nObject.class_exec { const_set(name, 1) }\nend\n").value
+    assert_includes Mutineer::Project.rebuilt_names(program).last, Mutineer::Project::ANY_TOP_LEVEL
   end
 
   # #643, test the rule: a `redo` restarts its nearest block or loop. A

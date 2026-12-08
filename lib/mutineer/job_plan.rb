@@ -566,7 +566,7 @@ module Mutineer
     #   read node;
     # - a read of a constant in the second Set of `rebuilt`, or, when that
     #   Set holds `nil` (a computed `const_set`), of any constant other than
-    #   a builder's receiver or a core constant such as `StandardError`, read
+    #   a core constant such as `StandardError` (a builder's `Struct` too), read
     #   as `::StandardError` or outside a class or module body
     #   ({Project.rebuilt_constant?});
     # - a call of a method named in the first Set of `rebuilt`, with any
@@ -598,11 +598,6 @@ module Mutineer
 
       inner = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? level + 1 : level
       children = Project.nested_children(node, nested)
-      # The builder's own `Struct` or `Class` counts only when the file writes
-      # that name, not for the `nil` of a computed `const_set`, also in a body.
-      if Project.builder_call?(node) && !constants.include?(node.receiver.name)
-        children.reject! { |child, _| child.equal?(node.receiver) }
-      end
       children.any? { |child, within| reads_rebuilt?(child, rebuilt, within, inner) }
     end
 
