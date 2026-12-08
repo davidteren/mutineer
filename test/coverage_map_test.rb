@@ -1817,6 +1817,22 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # The load-time change is in price.rb, whose lines did not move, so the
+  # line does not blame shelf.rb, whose lines moved.
+  def test_load_change_in_another_source_does_not_blame_the_moved_source
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      capture_io { partial_map(dir, cache) }
+      File.write(File.join(dir, "lib/shelf.rb"), SHELF_SOURCE.sub("n + 1", "_ = 0\n    n + 1"))
+      File.write(File.join(dir, "lib/price.rb"), STANDALONE_PRICE.sub("n + 9", "n + 10"))
+      err = nil
+      events = with_sentinel(dir) { _out, err = capture_io { partial_map(dir, cache) } }
+      assert_equal ALL_PARTIAL_FILES, captured_files(events)
+      refute_includes err, "lines moved"
+    end
+  end
+
   # A cache from before #597 has no line table, or a broken one. An added
   # body line then captures every test once, with no message.
   def test_cache_without_a_valid_line_table_recaptures_every_test

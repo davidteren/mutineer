@@ -191,7 +191,8 @@ Quote a pattern with braces inside a `[...]` list.
 Coverage uses a digest-keyed cache at `.mutineer/coverage.json`. A change inside a method body recaptures the
 tests that cover that source, plus any test file that was added or edited, also when the change adds or removes
 lines (1.12.0, [#597](https://github.com/davidteren/mutineer/issues/597)). The saved load lines of that source
-move to their new place. The map matches a full capture. These changes still recapture every test (#421):
+move to their new place. The map matches a full capture, except for a kept test that reads a line number at run time
+([#723](https://github.com/davidteren/mutineer/issues/723)). These changes still recapture every test (#421):
 
 - a change outside a method body, such as a class-body line or a `def` line;
 - a change to a method that ran while the file loaded. After moved lines, the run prints

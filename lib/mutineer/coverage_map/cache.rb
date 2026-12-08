@@ -141,11 +141,11 @@ module Mutineer
         cached = remap_moved_lines(cached, moved)
         return nil unless cached
         unless load_method_bodies_unchanged?(cached, changed_sources)
-          warn_load_change(moved.keys.first) unless moved.empty?
+          warn_load_change(moved.keys.find { |rel| !load_method_bodies_unchanged?(cached, [rel]) })
           return nil
         end
         if @boot_path && load_record_changed?(cached, changed_sources)
-          warn_load_change(moved.keys.first) unless moved.empty?
+          warn_load_change(moved.keys.find { |rel| load_record_changed?(cached, [rel]) })
           return nil
         end
 
@@ -242,12 +242,16 @@ module Mutineer
       end
 
       # Tells the user that a moved source changed a method that ran while
-      # the file loaded, so the run captures every test (#597).
+      # the file loaded, so the run captures every test (#597). Nil when the
+      # load-time change is in a source whose lines did not move: that
+      # refusal stays silent, as before #597.
       #
       # @api private
-      # @param rel [String] project-relative source path.
+      # @param rel [String, nil] project-relative source path.
       # @return [void]
       def warn_load_change(rel)
+        return unless rel
+
         warn "[mutineer] coverage cache: lines moved in #{printable_path(rel)} and a method that ran " \
              "while the file loaded changed; capturing every test."
       end
