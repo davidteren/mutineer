@@ -488,6 +488,7 @@ module Mutineer
       end
       validate!(config)
       Config.warn_rails_default_change(config)
+      warn_fail_fast_jobs(config)
 
       config.dry_run ? dry_run(config) : execute(config)
     rescue ArgumentError => e
@@ -545,6 +546,21 @@ module Mutineer
         warn "mutineer: re-run with --verbose for the backtrace and causes"
       end
       exit 1
+    end
+
+    # A written --jobs above 1 has no effect under --fail-fast, which runs one
+    # worker (#638). Says so once, naming where each value came from. Runs
+    # after {validate!}, so a run that a check already forced to one worker
+    # (`--test-command`, `--rails` without `--daemon`) gets only that line.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.warn_fail_fast_jobs(config)
+      return unless config.fail_fast && config.explicit?(:jobs) && config.jobs.to_i > 1 && !config.dry_run
+
+      warn "[mutineer] #{config.origin(:jobs)} has no effect: #{config.origin(:fail_fast)} stops at the first " \
+           "survivor and runs one worker. Remove one of the two."
     end
 
     # Flag validation: every flag/usage failure exits 2, consistent with the

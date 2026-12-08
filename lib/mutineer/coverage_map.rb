@@ -83,6 +83,13 @@ module Mutineer
     # lines; a hit there does not read the key.
     NARROW_LOAD_LINES = "narrow_load_lines"
 
+    # Part of both cache digests. Bump it when a change alters what a capture
+    # records with no change to a digested file, so an older map is not
+    # reused, in full or in part. 1: a daemon worker keeps its own database
+    # after a `connects_to` (#673), so an older map may come from the base
+    # database.
+    CAPTURE_REVISION = 1
+
     # Keys a cache needs before a method-body edit can recapture part of the
     # map (#421). A cache saved before these keys existed is rebuilt once.
     PARTIAL_CACHE_KEYS = %w[run_inputs sources skeletons tests load_method_bodies].freeze

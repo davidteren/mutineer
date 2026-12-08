@@ -3987,6 +3987,58 @@ class CliTest < Minitest::Test
     end
   end
 
+  # --- #638: a written --jobs has no effect under --fail-fast -------------
+
+  FAIL_FAST_JOBS = "has no effect"
+
+  # Resolves the two layers as the CLI does, then prints the #638 line.
+  def fail_fast_jobs_warning(cli, file = {})
+    config = nil
+    _, resolve_err = capture_io { config = Mutineer::Config.resolve({ sources: ["a.rb"] }.merge(cli), file) }
+    _, err = capture_io { Mutineer::CLI.warn_fail_fast_jobs(config) }
+    resolve_err + err
+  end
+
+  def test_jobs_with_fail_fast_prints_one_line
+    err = fail_fast_jobs_warning({ jobs: 4, fail_fast: true })
+    assert_equal 1, err.scan(FAIL_FAST_JOBS).size
+    assert_includes err, "--jobs has no effect: --fail-fast stops at the first survivor"
+  end
+
+  def test_no_fail_fast_jobs_line_without_a_written_count_above_one
+    refute_includes fail_fast_jobs_warning({ fail_fast: true }), FAIL_FAST_JOBS
+    refute_includes fail_fast_jobs_warning({ jobs: 1, fail_fast: true }), FAIL_FAST_JOBS
+    refute_includes fail_fast_jobs_warning({ jobs: 4, fail_fast: true, dry_run: true }), FAIL_FAST_JOBS
+    refute_includes fail_fast_jobs_warning({ jobs: 4 }), FAIL_FAST_JOBS
+  end
+
+  def test_fail_fast_jobs_line_names_the_config_file
+    err = fail_fast_jobs_warning({ fail_fast: true }, { jobs: 4 })
+    assert_includes err, "jobs in .mutineer.yml has no effect: --fail-fast"
+    err = fail_fast_jobs_warning({ jobs: 4 }, { fail_fast: true })
+    assert_includes err, "--jobs has no effect: fail_fast in .mutineer.yml"
+  end
+
+  # --rails without --daemon already forces one worker and says so.
+  def test_rails_without_daemon_prints_only_its_own_forcing_line
+    err = fail_fast_jobs_warning({ rails: true, jobs: 4, fail_fast: true })
+    assert_equal 1, err.scan("forcing --jobs 1").size
+    refute_includes err, FAIL_FAST_JOBS
+  end
+
+  # The probe of #638, end to end: one line, and the exit code of the same
+  # run without --jobs.
+  def test_fail_fast_jobs_run_prints_the_line_once_and_keeps_its_exit_code
+    with_project do |proj|
+      run = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--fail-fast"]
+      _, plain_err, plain = mutineer(*run, chdir: proj)
+      _, err, status = mutineer(*run, "--jobs", "4", chdir: proj)
+      refute_includes plain_err, FAIL_FAST_JOBS
+      assert_equal 1, err.scan(FAIL_FAST_JOBS).size
+      assert_equal plain.exitstatus, status.exitstatus
+    end
+  end
+
   # --- #599 a --test path names its test folders -----------------------------
 
   # The project of #599: a tests/ folder with a helper that holds code.

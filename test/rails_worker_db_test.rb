@@ -676,11 +676,27 @@ class RailsWorkerDbTest < Minitest::Test
     base.define_singleton_method(:connection_db_config) { config.new("primary") }
     Object.const_set(:ActiveRecord, Module.new.tap { |m| m.const_set(:Base, base) })
 
-    assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary" },
-                 Mutineer::RailsWorkerDb.database_names)
+    db = Mutineer::RailsWorkerDb
+    db.stub(:routing_config_hash, {}) do
+      db.stub(:declared_primary_config, Object.new) do
+        assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary", "hash_route" => false },
+                     db.database_names)
+      end
+    end
   ensure
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
     Object.const_set(:ActiveRecord, saved) if saved
+  end
+
+  # #695: the tool warns when the workers connect from a hash, so the report
+  # says which route {connect} takes.
+  def test_database_names_reports_the_hash_route
+    with_fake_pools do |fake, db|
+      assert_equal false, db.database_names["hash_route"], "a declared primary"
+      inline = fake.pool("primary", "storage/other.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      ActiveRecord::Base.define_singleton_method(:connection_db_config) { inline }
+      assert_equal true, db.database_names["hash_route"], "an inline hash"
+    end
   end
 
   # The tripwire reads the live pools: a connected pool on a shared database
@@ -744,21 +760,123 @@ class RailsWorkerDbTest < Minitest::Test
     end
   end
 
+  # #673: the fork changes the declared config in place and connects from
+  # that object, so a later connects_to in the primary class keeps the pool.
+  def test_connect_changes_the_declared_config_in_place
+    with_fake_pools do |fake, db|
+      primary = fake.configs.first
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal 2, calls.size
+      assert_equal :remove, calls.first
+      assert_same primary, calls.last, "the pool is built from the declared object, not from a new hash"
+      assert_equal "storage/test-1.sqlite3", primary.database
+      assert_equal %w[storage/cable.sqlite3 storage/queue.sqlite3], fake.configs.drop(1).map(&:database)
+    end
+  end
+
+  # Only the config that ActiveRecord::Base uses follows. A second config
+  # and a replica of the same database keep the base name.
+  def test_connect_changes_no_other_config_of_the_primary_database
+    with_fake_pools do |fake, db|
+      twin = fake.pool("primary_twin", "storage/test.sqlite3", "TwinRecord", connected: false).db_config
+      replica = fake.pool("primary_replica", "storage/test.sqlite3", "ActiveRecord::Base", connected: false).db_config
+      connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal "storage/test-1.sqlite3", fake.configs.first.database
+      assert_equal "storage/test.sqlite3", twin.database
+      assert_equal "storage/test.sqlite3", replica.database
+    end
+  end
+
+  # The pool can hold a copy of the declared config, with another name, as
+  # in the first MySQL daemon after the schema load. The declared config is
+  # found by its database.
+  def test_connect_finds_the_declared_config_by_its_database
+    with_fake_pools do |fake, db|
+      fake.configs.first.name = "main"
+      copy = fake.pool("primary", "storage/test.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      calls = connect_worker(db, "storage/test-1.sqlite3", pool_config: copy)
+
+      assert_same fake.configs.first, calls.last
+      assert_equal "storage/test-1.sqlite3", fake.configs.first.database
+    end
+  end
+
+  # A primary from an inline hash has no declared config: connect from the hash, as before.
+  def test_connect_uses_the_hash_when_no_config_declares_the_primary
+    with_fake_pools do |fake, db|
+      inline = fake.pool("primary", "storage/other.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      calls = connect_worker(db, "storage/other-1.sqlite3", pool_config: inline)
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/other-1.sqlite3" }], calls
+      assert_equal %w[storage/test.sqlite3 storage/cable.sqlite3 storage/queue.sqlite3], fake.configs.map(&:database)
+    end
+  end
+
+  # A declared config with another setting than the active connection (here
+  # a schema_search_path) would drop that setting: connect from the hash.
+  def test_connect_uses_the_hash_when_the_declared_config_has_other_settings
+    with_fake_pools do |fake, db|
+      primary = fake.configs.first
+      primary.define_singleton_method(:configuration_hash) do
+        { adapter: "sqlite3", database: database, schema_search_path: "other" }
+      end
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/test-1.sqlite3" }], calls
+      assert_equal "storage/test.sqlite3", primary.database
+    end
+  end
+
+  # An app's own config class cannot be renamed (the Rails base class raises), so it keeps the hash route.
+  def test_connect_uses_the_hash_for_a_config_class_that_is_not_a_hash_config
+    with_fake_pools do |fake, db|
+      custom = Struct.new(:name, :database, :adapter) do
+        def replica? = false
+        def configuration_hash = {}
+      end.new("primary", "storage/test.sqlite3", "sqlite3")
+      fake.configs[0] = custom
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/test-1.sqlite3" }], calls
+      assert_equal "storage/test.sqlite3", custom.database
+    end
+  end
+
+  # Runs connect(1) on the fake ActiveRecord::Base and returns its calls:
+  # :remove for remove_connection, then the argument of establish_connection.
+  # Between the two there is no pool, so connection_db_config raises, as in Rails.
+  def connect_worker(db, database, pool_config: nil)
+    calls = []
+    base = ActiveRecord::Base
+    current = pool_config || base.connection_db_config
+    base.define_singleton_method(:connection_db_config) { calls == [:remove] ? raise("no connection pool") : current }
+    base.define_singleton_method(:remove_connection) { calls << :remove }
+    base.define_singleton_method(:establish_connection) { |config| calls << config }
+    db.stub(:worker_db_config, { adapter: "sqlite3", database: database }) { db.connect(1) }
+    calls
+  end
+
   # Fake Active Record pools for the tripwire tests: primary and cable
   # connected, queue idle. Yields the fake and RailsWorkerDb.
   def with_fake_pools(version: "7.2.3")
     saved = Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
-    config = Struct.new(:name, :database) do
+    config = Struct.new(:name, :database, :adapter) do
       def replica? = name.end_with?("_replica")
+      def configuration_hash = { adapter: adapter, database: database }
+      def _database=(value)
+        self.database = value
+      end
     end
     owner = Struct.new(:connection_name)
     pool_struct = Struct.new(:db_config, :pool_config, :connected) do
       def connected? = connected
     end
     fake = Struct.new(:pools, :configs).new([], [])
-    fake.define_singleton_method(:pool) do |name, database, klass, connected:|
-      db_config = config.new(name, database)
-      configs << db_config unless configs.any? { |c| c.name == name }
+    fake.define_singleton_method(:pool) do |name, database, klass, connected:, declared: true|
+      db_config = config.new(name, database, "sqlite3")
+      configs << db_config if declared && configs.none? { |c| c.name == name }
       pool_struct.new(db_config, owner.new(klass), connected)
     end
     fake.pools.push(fake.pool("primary", "storage/test.sqlite3", "ActiveRecord::Base", connected: true),
@@ -773,6 +891,7 @@ class RailsWorkerDbTest < Minitest::Test
     base.define_singleton_method(:configurations) { configs }
     base.define_singleton_method(:connection_db_config) { fake.configs.first }
     active_record = Module.new.tap { |m| m.const_set(:Base, base) }
+    active_record.const_set(:DatabaseConfigurations, Module.new.tap { |m| m.const_set(:HashConfig, config) })
     active_record.define_singleton_method(:version) { Gem::Version.new(version) }
     Object.const_set(:ActiveRecord, active_record)
     yield fake, Mutineer::RailsWorkerDb

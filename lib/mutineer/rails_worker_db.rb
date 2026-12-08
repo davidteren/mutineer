@@ -392,13 +392,67 @@ module Mutineer
       hold_sqlite_lock("#{base}#{SQLITE_LOCK_SUFFIX}", base, shared: true)
     end
 
-    # Point this process at one worker database. Postgres and MySQL only connect.
-    # The slot was copied at {provision}.
+    # Point `ActiveRecord::Base` at one worker database. Runs only in a worker
+    # fork ({after_fork}). Postgres and MySQL only connect: the slot was copied
+    # at {provision}.
+    #
+    # The primary's declared config ({declared_primary_config}) gets the
+    # worker database in place, and the pool is built from that object, so a
+    # later `connects_to` that names the primary keeps the worker database
+    # (#673). Only the fork's copy changes. With no such config, the worker
+    # connects from the hash, and a later `connects_to` moves it back to the
+    # base database (#695; the tool warns, {database_names}). A replica config
+    # is not changed (#694).
     #
     # @param slot [Integer] the worker slot index.
     # @return [void]
     def self.connect(slot)
-      ActiveRecord::Base.establish_connection(worker_db_config(slot))
+      config = worker_db_config(slot)
+      target = declared_primary_config(config.except(:database, :url))
+      unless target
+        ActiveRecord::Base.establish_connection(config)
+        return
+      end
+
+      target._database = config.fetch(:database)
+      # Remove first: with the same config object, Rails keeps the old pool.
+      ActiveRecord::Base.remove_connection
+      ActiveRecord::Base.establish_connection(target)
+      nil
+    end
+
+    # The primary's declared config that {connect} points at a worker
+    # database: a Rails `HashConfig` (a URL config is one too), not a replica,
+    # for the active database, whose settings apart from the database equal
+    # `settings`. A config that lacks a setting the connection has (a
+    # `schema_search_path`, a `username`) would drop it. nil for an inline
+    # hash, an app's own config class, or other settings (#695).
+    #
+    # @param settings [Hash{Symbol => Object}] the active connection's settings, without `:database` and `:url`.
+    # @return [ActiveRecord::DatabaseConfigurations::HashConfig, nil]
+    def self.declared_primary_config(settings)
+      base = database_key(primary_db_config)
+      name = primary_database_name
+      declared = test_configs.select do |c|
+        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base &&
+          c.configuration_hash.transform_keys(&:to_sym).except(:database, :url) == settings
+      end
+      declared.find { |c| c.name == name } || declared.first
+    end
+
+    # What a config connects to: the adapter and the database, with a plain
+    # SQLite file as its absolute path, and a server database with its
+    # endpoint (host, port, socket), so one name on another server is another
+    # database. Compared by value, because `establish_connection` with a hash
+    # gives the pool a new config object.
+    #
+    # @param config [ActiveRecord::DatabaseConfigurations::DatabaseConfig]
+    # @return [Array<String>]
+    def self.database_key(config)
+      return [config.adapter.to_s, sqlite_file(config)] if sqlite_file_config?(config)
+
+      hash = config.configuration_hash
+      [config.adapter.to_s, *%i[host port socket].map { |key| hash[key].to_s }, config.database.to_s]
     end
 
     # The database config names the test environment declares, and the one
@@ -410,10 +464,22 @@ module Mutineer
     # any other. A replica does not, as before: it reads another config's database.
     # No rescue: a failure must reach the tool, which then keeps one worker.
     #
-    # @return [Hash{String => Object}] "names" (Array<String>) and "primary" (String).
+    # "hash_route" is true when the primary has no {declared_primary_config}:
+    # a `connects_to` can then move a worker back to the base database, and
+    # the tool warns (#695).
+    #
+    # @return [Hash{String => Object}] "names" (Array<String>), "primary" (String) and "hash_route" (Boolean).
     def self.database_names
-      names = test_configs.reject(&:replica?).map(&:name)
-      { "names" => names, "primary" => primary_database_name }
+      names = writable_config_names
+      hash_route = declared_primary_config(routing_config_hash.except(:database, :url)).nil?
+      { "names" => names, "primary" => primary_database_name, "hash_route" => hash_route }
+    end
+
+    # The test config names that are not replicas: the databases a worker copies.
+    #
+    # @return [Array<String>]
+    def self.writable_config_names
+      test_configs.reject(&:replica?).map(&:name)
     end
 
     # The config name each worker copies: the one `ActiveRecord::Base` uses.
@@ -462,9 +528,8 @@ module Mutineer
         return
       end
 
-      config = worker_db_config(worker)
-      base   = ActiveRecord::Base.connection.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'") if seed
-      ActiveRecord::Base.establish_connection(config)
+      base = ActiveRecord::Base.connection.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'") if seed
+      connect(worker)
       seed_from(base) if seed
       load_schema(schema_path) if schema_path && !schema_current?(schema_path)
       verify_connection!
@@ -566,7 +631,7 @@ module Mutineer
     # tests connect every registered writing pool, so a pool registered for a
     # shared database shows up here after any test.
     #
-    # Only names in {database_names} count: the tool warned about any other
+    # Only names in {writable_config_names} count: the tool warned about any other
     # name, and no worker shares a database that does not exist.
     #
     # No rescue: a failed check must raise (scored `error`), never read as clean.
@@ -578,7 +643,7 @@ module Mutineer
     def self.touched_shared_databases(shared)
       return [] if shared.empty? || !available?
 
-      shared &= database_names["names"]
+      shared &= writable_config_names
       return [] if shared.empty?
       # Rails 7.0 reads `:all` below as a role name and lists no pool, so the
       # check would always pass. Fail every mutant instead of trusting it.
