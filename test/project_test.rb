@@ -2152,8 +2152,9 @@ class ProjectTest < Minitest::Test
     "const_set(:Base, Class.new(StandardError))\nRow = Class.new(Base)\n" => %i[Row],
     "send(:const_set, \"Base\", make)\nRow = Class.new(Base)\n" => %i[Row],
     "const_set(:Other, make)\nRow = Class.new(Base)\n" => [],
-    "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[A Row], # the computed name may be `A` too
-    "const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => %i[A B E N],
+    # A builder with literal arguments only stays kept, as on main (PR #711).
+    "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[Row],
+    "const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => %i[N],
     "Errs.const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => [],
     "Errs.const_set(name, make)\nE = Class.new(StandardError)\nN = Class.new(Object::StandardError)\n" => [],
     "module Errs\nconst_set(name, make)\nself.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => [],
@@ -2187,7 +2188,7 @@ class ProjectTest < Minitest::Test
     # A class body with a `rescue` still opens the parent (a body that runs more than defs).
     "class Base\n@x = []\nrescue\nend\nRow = Class.new(Base)\n" => %i[Row],
     # A `def Foo.make` body writes into `Foo`, whatever module holds it.
-    "module Foo\nRow = Struct.new(:a)\nend\nmodule Bar\ndef Foo.make(n) = const_set(n, 1)\nend\n" => %i[Row],
+    "module Foo\nRow = Module.new\nend\nmodule Bar\ndef Foo.make(n) = const_set(n, 1)\nend\n" => %i[Row],
     # `A::X` reads `A`'s own `X`, not the core `X`; `Object::X` reads the core one.
     "IO.const_set(name, make)\nRow = Class.new(IO::EOFError)\n" => %i[Row],
     "Errs.const_set(name, make)\nRow = Class.new(Object::StandardError)\n" => [],
@@ -2195,10 +2196,22 @@ class ProjectTest < Minitest::Test
     "module Errs\nE = Class.new(::StandardError)\nconst_set(name, make)\nend\n" => %i[E],
     "module Errs\nE = Class.new(::StandardError)\nend\nErrs.const_set(name, make)\n" => %i[E],
     "module Errs\nE = Class.new(::StandardError)\nend\nOther.const_set(name, make)\n" => [],
-    "Row = Struct.new(:a)\nklass.const_set(name, make)\n" => %i[Row],
-    "Row = Struct.new(:a)\nconst_set(name, make)\n" => %i[Row],
-    # A computed write into `Object` may replace `Struct` itself.
-    "module Errs\nRow = Struct.new(:a)\nend\nconst_set(name, make)\n" => %i[Row],
+    "Row = Struct.new(:a)\nklass.const_set(name, make)\n" => [],
+    "Row = Module.new\nklass.const_set(name, make)\n" => %i[Row],
+    "Row = Struct.new(:a)\nconst_set(name, make)\n" => [],
+    "Row = Module.new\nconst_set(name, make)\n" => %i[Row],
+    # A computed write into `Object` may replace `Module`, which a `Module.new` calls.
+    "module Errs\nRow = Struct.new(:a)\nend\nconst_set(name, make)\n" => [],
+    "module Errs\nN = Module.new\nend\nconst_set(name, make)\n" => %i[N],
+    # A `const_set` in a builder block writes into the new class (PR #711).
+    "Tags = Class.new do\n%w[ONE].each { |n| const_set(n, 1) }\nend\nRow = Struct.new(:v)\n" => [],
+    "Tags = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(StandardError)\n" => [],
+    "Row = Module.new do\nconst_set(name, 1)\nend\n" => [],
+    "Outer = Class.new do\nconst_set(name, 1)\nself::Row = Class.new(::StandardError)\nend\n" => %i[Row],
+    # Constant lookup in a builder block stays lexical: a bare core read there is exempt.
+    "Errs.const_set(name, make)\nOuter = Class.new do\nE = Class.new(StandardError)\nend\n" => [],
+    "module Enum\ndef self.define(klass, names) = names.each { |n| klass.const_set(n, n.size) }\nend\n" \
+    "Row = Struct.new(:v)\n" => [],
     "module Errs\nRow = Struct.new(:a)\nend\nOther.const_set(name, make)\n" => [],
     # `Foo::Object` is not the root `Object`.
     "Foo::Object.const_set(name, make)\nE = Class.new(StandardError)\n" => [],

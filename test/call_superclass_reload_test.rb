@@ -1043,7 +1043,11 @@ class CallSuperclassReloadTest < Minitest::Test
     "builder_argument_c" => ["reopened_constant(::Module.nesting.first, :CRow,", "killed"],
     "builder_argument_d" => ["reopened_constant(::Module.nesting.first, :DHelpers,", "killed"],
     "builder_argument_e" => ["reopened_constant(::Module.nesting.first, :ERow,", "killed"],
-    "builder_argument_f" => ["reopened_constant(::Module.nesting.first, :FRow,", "killed"]
+    "builder_argument_f" => ["reopened_constant(::Module.nesting.first, :FRow,", "killed"],
+    # PR #711: a computed `const_set` in a builder block, or on a parameter,
+    # leaves a builder with literal arguments kept, as before #575.
+    "builder_argument_g" => ["reopened_constant(::Module.nesting.first, :GRow,", "killed"],
+    "builder_argument_h" => ["reopened_constant(::Module.nesting.first, :HRow,", "killed"]
   }.freeze
 
   def test_reload_keeps_a_builder_whose_arguments_are_constants
@@ -1074,6 +1078,10 @@ class CallSuperclassReloadTest < Minitest::Test
     "module Errs\nErrs.class_eval { const_set(name, make) }\nend\nclass Q < Class.new(::StandardError)\nend\n" => :wrapped,
     # A top-level computed `const_set` may write `Struct` itself.
     "const_set(name, make)\nclass Q < Struct.new(:a)\nend\n" => :as_written,
+    # A `const_set` in a builder block writes into the new class (PR #711).
+    "Tags = Class.new do\nconst_set(name, 1)\nend\nclass Q < Struct.new(:a)\nend\n" => :wrapped,
+    # A `class Object` body in a builder block reopens the real `Object`.
+    "Tags = Class.new do\nclass Object\nconst_set(name, make)\nend\nend\nclass Q < Struct.new(:a)\nend\n" => :as_written,
     "const_set(name, make)\nclass Q < Class.new(NS::Error)\nend\n" => :as_written,
     "module Errs\nconst_set(name, make)\nclass Q < Class.new(StandardError)\nend\nend\n" => :as_written,
     "module Errs\nconst_set(name, make)\nclass Q < Class.new(::StandardError)\nend\nend\n" => :as_written,

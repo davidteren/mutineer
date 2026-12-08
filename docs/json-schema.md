@@ -207,9 +207,10 @@ the class again on each load (#699):
   `class Object` body, a `class ::Object` body, a `class_eval`, `module_eval`, `class_exec`, `module_exec`,
   `instance_eval` or `instance_exec` block on `Object` or on a value that is not a constant, and the body
   of a `def` on such a receiver count as outside), or its receiver is `Object` or not a constant
-  (`klass.const_set`). A builder with literal arguments only is still kept, unless that `const_set` may
-  write the builder's own name: one that may write into `Object`, into the builder's namespace, or into
-  a namespace it cannot name leaves the builder as written. A constant with a data literal
+  (`klass.const_set`). A `Struct.new`, `Data.define` or `Class.new` with literal arguments only is still
+  kept, as before #575. Any other builder is left as written when that `const_set` may write the
+  builder's own name: into `Object`, into the builder's namespace, or into a namespace it cannot name.
+  A receiverless `const_set` in a builder block writes into the new class. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
