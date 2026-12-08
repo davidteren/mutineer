@@ -90,26 +90,23 @@ module Mutineer
         ranges.sort
       end
 
-      # True when `abs` reads `__LINE__` outside every method body. That value
-      # changes when a body above it gains or loses a line, so a moved line
-      # there can change what a kept test sees (#597).
+      # True when `abs` reads `__LINE__` anywhere. That value changes when a
+      # body above it gains or loses a line, also inside a method that runs
+      # while the file loads, so a moved line can change what a kept test
+      # sees (#597).
       #
       # @api private
       # @param abs [String] absolute source path.
       # @return [Boolean] true also when the file cannot be read or parsed.
-      def reads_line_outside_body?(abs)
+      def reads_line?(abs)
         result = Prism.parse(File.binread(abs))
         return true unless result.errors.empty?
 
-        ranges = outer_body_ranges(result.value)
         found = false
         walk = lambda do |node|
-          next unless node.is_a?(Prism::Node)
+          next if found || !node.is_a?(Prism::Node)
 
-          if node.is_a?(Prism::SourceLineNode)
-            offset = node.location.start_offset
-            found ||= ranges.none? { |start, finish| start <= offset && offset < finish }
-          end
+          found = node.is_a?(Prism::SourceLineNode)
           node.child_nodes.each(&walk)
         end
         walk.call(result.value)

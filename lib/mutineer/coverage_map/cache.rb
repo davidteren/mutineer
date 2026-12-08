@@ -169,7 +169,7 @@ module Mutineer
       # with its saved and current line tables. Nil when a saved table is
       # missing or malformed, or the row count changed: the run then captures
       # every test, with no message. Also nil, with a message, when a moved
-      # source reads `__LINE__` outside a method body (#597, limit #724).
+      # source reads `__LINE__` (#597, limit #724).
       #
       # @api private
       # @param saved [Object] the `"def_lines"` entry of a parsed coverage.json.
@@ -185,9 +185,9 @@ module Mutineer
           return nil unless well_formed_line_table?(old_table) && new_table && old_table.size == new_table.size
           next if old_table == new_table
 
-          if reads_line_outside_body?(absolute(rel))
-            warn "[mutineer] coverage cache: lines moved in #{printable_path(rel)} and it reads __LINE__ " \
-                 "outside a method body; capturing every test."
+          if reads_line?(absolute(rel))
+            warn "[mutineer] coverage cache: lines moved in #{printable_path(rel)} and it reads __LINE__; " \
+                 "capturing every test."
             return nil
           end
           moved[rel] = [old_table, new_table]

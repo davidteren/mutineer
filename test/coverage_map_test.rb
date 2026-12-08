@@ -1782,7 +1782,7 @@ class CoverageMapTest < Minitest::Test
       before = STANDALONE_PRICE.sub("  LOADED =", "  AT = __LINE__\n  LOADED =")
       files, err = recapture_after_edit(dir, before, before.sub("n * 2", "_ = 0\n    n * 2"))
       assert_equal ALL_PARTIAL_FILES, files
-      assert_includes err, "lines moved in lib/price.rb and it reads __LINE__ outside a method body; capturing every test."
+      assert_includes err, "lines moved in lib/price.rb and it reads __LINE__; capturing every test."
     end
   end
 
@@ -1797,13 +1797,14 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  # `__LINE__` inside a method body moves with its body, so it does not refuse.
-  def test_line_constant_inside_a_body_keeps_moved_lines_partial
+  # `__LINE__` inside a method body also refuses: the method can run while
+  # the file loads, and a body above it that grows changes the value.
+  def test_line_constant_inside_a_body_refuses_moved_lines
     Dir.mktmpdir do |dir|
       before = STANDALONE_PRICE.sub("n * 2", "__LINE__ && n * 2")
       files, err = recapture_after_edit(dir, before, before.sub("__LINE__ && n * 2", "_ = 0\n    __LINE__ && n * 2"))
-      assert_equal %w[caller_test.rb price_test.rb], files
-      refute_includes err, "lines moved"
+      assert_equal ALL_PARTIAL_FILES, files
+      assert_includes err, "lines moved in lib/price.rb and it reads __LINE__; capturing every test."
     end
   end
 

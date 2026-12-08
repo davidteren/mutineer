@@ -197,8 +197,8 @@ move to their new place. The map matches a full capture, except for a kept test 
 - a change outside a method body, such as a class-body line or a `def` line;
 - a change to a method that ran while the file loaded. After moved lines, the run prints
   `[mutineer] coverage cache: lines moved in <file> and a method that ran while the file loaded changed; capturing every test.`;
-- added or removed lines in a source that reads `__LINE__` outside a method body. The run prints
-  `[mutineer] coverage cache: lines moved in <file> and it reads __LINE__ outside a method body; capturing every test.`
+- added or removed lines in a source that reads `__LINE__`, inside or outside a method body. The run prints
+  `[mutineer] coverage cache: lines moved in <file> and it reads __LINE__; capturing every test.`
   ([#724](https://github.com/davidteren/mutineer/issues/724));
 - a change to which test pairs with a source, a `--require` file, or another project file the tests load.
 
@@ -273,8 +273,8 @@ These changes are not seen, and the map is reused ([#602](https://github.com/dav
 - a file edited while a run captures coverage and changed back before that run saves its map
   ([#606](https://github.com/davidteren/mutineer/issues/606));
 - after a method-body edit that adds or removes lines, a kept test whose result depends on a line number
-  that code reads at run time, such as `caller_locations`, `source_location`, or `__LINE__` inside a method
-  body ([#723](https://github.com/davidteren/mutineer/issues/723));
+  that code reads at run time, such as `caller_locations` or `source_location`
+  ([#723](https://github.com/davidteren/mutineer/issues/723));
 - Mutineer's own files: `.mutineer.yml` in the project root, any file below the `.mutineer/` folder in the
   project root (the cache, the baseline), the cache file in another `--cache-dir`, the `--output` report, the
   `--baseline` file, the `--coverage-from` file, the file-swap locks and `.mutineer-backup` files beside each
