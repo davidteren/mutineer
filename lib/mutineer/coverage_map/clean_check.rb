@@ -132,7 +132,8 @@ module Mutineer
       # together. Per-file capture can miss a failure that only appears when
       # covering files share one process. When the narrowed set of a --since
       # run fails together, the wide set runs together too, as before #594.
-      # If the wide set passes, the run goes on with a warning (#722).
+      # If the wide set passes, the run goes on with a warning that names the
+      # risk of a false kill (#722).
       #
       # @api private
       # @param after_fork [Proc, nil] boot-mode fork hook.
@@ -149,7 +150,8 @@ module Mutineer
         if !timeout && wide.size > runnable.size && combined_clean_pass(wide, after_fork).first
           @wide_combined_passed = true
           warn "[mutineer] clean check: the #{runnable.size} test files of the sources that hold a mutant " \
-               "failed together, but the #{wide.size} test files of every source passed together; the run goes on."
+               "failed together, but the #{wide.size} test files of every source passed together; the run goes on. " \
+               "A mutant that runs several of those #{runnable.size} files together can count as killed by mistake."
         elsif timeout
           record_clean_timeout("combined suite", timeout)
         else

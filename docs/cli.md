@@ -291,7 +291,8 @@ whose last capture failed, and each test a partial recapture runs again (a new o
 test of a changed source). When no test covers any of those sources, the set is the same as without
 `--since` (#718). A run with `--only`, or without `--since`, keeps the wider set (#719, #722). When the
 narrowed set fails together (not by a timeout), the wider set runs together too, as before #594. If the wider set passes,
-Mutineer prints a warning and the run goes on; otherwise the failure stops the run. A test file that was
+the run goes on with a warning: a mutant that runs several of the narrowed files together can count as
+killed by mistake. Otherwise the failure stops the run. A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 
 - **Fresh capture.** Every test file runs alone. A failure stops the run. The test files that cover a

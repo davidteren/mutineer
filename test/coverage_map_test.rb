@@ -1211,7 +1211,8 @@ class CoverageMapTest < Minitest::Test
       assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
       if wide_ok
         assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
-                             "but the 3 test files of every source passed together; the run goes on."
+                             "but the 3 test files of every source passed together; the run goes on. A mutant " \
+                             "that runs several of those 2 files together can count as killed by mistake."
         _, err = capture_io { map.send(:warn_unchecked, "coverage capture", %w[shared_test.rb a_test.rb], miss: true) }
         assert_empty err, "the wide set ran together, so no test file was left out"
       else
