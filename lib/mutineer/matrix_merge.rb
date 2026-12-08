@@ -335,7 +335,8 @@ module Mutineer
       end
 
       # A test's display name: a string, which may be empty. RSpec leaves it
-      # empty for an example with no description and no matcher.
+      # empty for an example with no description and no matcher, in groups
+      # with no description.
       #
       # @param value [Object] the field's value.
       # @param field [String] the field's path, for the message.

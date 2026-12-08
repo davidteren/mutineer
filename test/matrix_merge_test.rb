@@ -240,8 +240,8 @@ class MatrixMergeTest < Minitest::Test
     end
   end
 
-  # RSpec gives an example with no description and no matcher an empty name,
-  # and a run writes it as it is.
+  # RSpec gives an example with no description and no matcher, in groups with
+  # no description, an empty name, and a run writes it as it is.
   def test_a_test_with_an_empty_name_is_read
     unnamed = ["s_spec.rb", "", "./s_spec.rb[1:1]"]
     report = Mutineer::MatrixMerge::Report.from_doc("in.json", report([["m1", [unnamed], true]], blind: [A]))
