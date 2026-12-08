@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format is based on
   `mutineer matrix merge REPORT.json...` reads the `--format json` reports of `--matrix` runs over different sources, such as split CI jobs, and prints one kill matrix on stdout.
   Its kill counts, killers, blind tests, redundant tests and `complete` are those one `--matrix` run over all those mutants would report: a test blind in one report that kills in another is not blind, and a test redundant in one report that is the only killer of a mutant in another is not redundant.
   The document holds `schema_version`, `merged_matrix: true`, `summary.id_format` and `matrix`, with no score or run totals, and is the same bytes in any argument order.
-  The reports must come from the same code and tests; Mutineer cannot check that.
+  The reports must come from the same code and tests; Mutineer cannot check that yet (#732).
   A report whose matrix has no rows, as a `--since` run with nothing to test writes, adds nothing.
   It exits 2 for a mutant id in two reports (naming the id and both files), a report without a `matrix` block, a merged report, a schema before `1.5`, old-format ids, and a malformed matrix.
   `--baseline` and `triage` refuse a merged report with exit 2.

@@ -653,7 +653,8 @@ report. It gives the tests, kill counts, killers, `blind[]`, `redundant[]` and `
 For the same reports, the output is the same bytes in any argument order.
 
 The reports must come from runs of the same code and the same tests. A report does not record its commit,
-so Mutineer cannot check this: merging reports from different code gives a matrix that matches no run.
+so Mutineer cannot check this yet ([#732](https://github.com/davidteren/mutineer/issues/732)): merging
+reports from different code gives a matrix that matches no run.
 
 A report whose matrix has no rows comes from a run in which no mutant ran, such as a `--since` run whose
 diff touches none of its sources. It adds nothing: the output is the same bytes as without it. Merging only
