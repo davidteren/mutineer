@@ -254,6 +254,18 @@ module Mutineer
       cached_or(after_fork: after_fork) { run_phase_a_via_fork(after_fork: after_fork) }
     end
 
+    # True when --since narrowed this run's clean check: it checks only the
+    # tests that cover a source that holds a mutant, and other tests cover a
+    # source too (#594). The daemon reads it when the build raises, because
+    # its fallback then runs every --test file for each mutant (#722).
+    #
+    # @return [Boolean]
+    def clean_check_narrowed?
+      return false unless @mutant_sources
+
+      clean_check_test_paths.size < clean_check_test_paths(narrow: false).size
+    end
+
     # True for the map the daemon returns when it could not build one: it
     # holds only boot lines, and every mutant runs every test the run kept
     # ({DaemonBackend.job_result}). Any other map, an empty one included,

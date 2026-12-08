@@ -339,6 +339,16 @@ module Mutineer
         end
       end
 
+      # #722: the --since clean check skipped tests that the fallback would run
+      # with each mutant, so a red one would count as a kill. Stop instead.
+      if data.is_a?(Hash) && data["error"] && data["clean_check_narrowed"]
+        raise SmokeCheckError, "the daemon could not build the coverage map (" \
+                               "#{DaemonClient.with_load_env_hint(data["error"])}). Under --since the clean check " \
+                               "runs only the tests that cover the sources that hold a mutant. Without a map every " \
+                               "mutant runs every --test file, so a failing test it skipped would count as a kill. " \
+                               "Fix the cause and run again, or run without --since."
+      end
+
       if narrowed && data.is_a?(Hash) && data["map"] == {} && data["error"].nil?
         empty = CoverageMap.from_data(map: {}, failed_test_files: data["failed_test_files"] || [],
                                       project_root: config.project_root, load_lines: data["load_lines"] || [],

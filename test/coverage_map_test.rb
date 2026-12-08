@@ -1338,6 +1338,48 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #722: the probe. A --since cache hit checks only alpha_test.rb, so the red
+  # beta_test.rb is not checked. When the save then fails (a read-only cache
+  # folder), the daemon used to fall back to every --test file for each
+  # mutant, so the red test killed every mutant and the run exited 0. The
+  # map now says its check was narrowed, and the daemon reply carries that.
+  def test_a_failed_since_build_says_its_clean_check_was_narrowed
+    skip "root can write a read-only folder" if Process.uid.zero?
+    require "mutineer/daemon_server"
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      server = Mutineer::DaemonServer
+      server.instance_variable_set(:@cfg, { "project_root" => SHARED, "sources" => %w[alpha.rb beta.rb],
+                                            "tests" => SHARED_TESTS, "boot" => File.join(SHARED, "boot.rb"),
+                                            "cache_dir" => cache, "mutant_sources" => %w[alpha.rb] })
+      server.instance_variable_set(:@errio, StringIO.new)
+      reply = nil
+      capture_io { reply = server.send(:build_coverage_map) }
+      assert_nil reply["error"], "the first build saves the map"
+      File.chmod(0o555, cache)
+      with_env("MUTINEER_FLUNK_BETA" => "1") { capture_io { reply = server.send(:build_coverage_map) } }
+      assert_match(/Errno::EACCES/, reply["error"])
+      assert_equal true, reply["clean_check_narrowed"], "the tool must stop, not run every --test file"
+
+      server.instance_variable_get(:@cfg).delete("mutant_sources")
+      with_env("MUTINEER_FLUNK_BETA" => "1") { capture_io { reply = server.send(:build_coverage_map) } }
+      assert_nil reply["error"], "the wide check finds the red test, so nothing is saved"
+      assert_equal %w[beta_test.rb], reply["failed_clean_tests"]
+    ensure
+      File.chmod(0o755, cache) if cache && File.directory?(cache)
+      server&.instance_variable_set(:@cfg, nil)
+      server&.instance_variable_set(:@errio, nil)
+    end
+  end
+
+  def test_clean_check_narrowed_is_true_only_when_the_narrowed_set_is_smaller
+    assert_predicate narrow_unit_map(%w[a.rb]), :clean_check_narrowed?
+    refute_predicate narrow_unit_map(nil), :clean_check_narrowed?, "nil: not known, the wide set"
+    refute_predicate narrow_unit_map(%w[c.rb]), :clean_check_narrowed?, "no covering test: the wide set"
+    refute_predicate narrow_unit_map(%w[a.rb b.rb]), :clean_check_narrowed?, "every test: nothing skipped"
+  end
+
   # The sources that hold a mutant do not change the map, so they are not in
   # the cache key and are not saved.
   def test_the_sources_that_hold_a_mutant_are_not_in_the_cache_key
