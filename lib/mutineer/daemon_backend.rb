@@ -194,7 +194,8 @@ module Mutineer
       rescue DaemonBootError => e
         warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed)
         # No daemon listed a Rails app's databases, so no second worker may
-        # share them. A --boot app without --rails has no database routing.
+        # share them. A --boot app without --rails has no database routing,
+        # and it keeps its worker count with no shared-store warning (#696).
         unknown = { "error" => "the first daemon did not boot" }
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil]
@@ -203,6 +204,7 @@ module Mutineer
       begin
         # Raises ConfigError when shared_databases lists the primary database.
         worker_count = worker_count_for(client.databases, config.shared_databases, worker_count)
+        warn_unrouted_workers(config, client, worker_count)
         # Raises DaemonBootError. Callers must not score mutants after this.
         client.provision(worker_count)
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
@@ -215,6 +217,44 @@ module Mutineer
         # An interrupt must also quit it, or the daemon keeps its database lock.
         client.quit
         raise
+      end
+    end
+
+    # Warns once per run when more than one worker runs and no worker gets a
+    # database of its own: a `--boot` run without `--rails` in an app with
+    # ActiveRecord (#625), a `--rails` run whose daemon could not route
+    # databases, or a `--rails` app with no ActiveRecord (#640). The count is
+    # kept: Mutineer cannot know if the tests write to a shared store. Silent
+    # for a `--boot` app with no ActiveRecord at boot, also one whose test
+    # helper loads it (#702). Also warns when the workers
+    # connect from a hash, so a `connects_to` can move them back to the base
+    # database (the report's "hash_route", #695).
+    #
+    # @param config [Mutineer::Config] the run config (reads `rails`).
+    # @param client [Mutineer::DaemonClient] the booted first daemon.
+    # @param worker_count [Integer] the workers that run.
+    # @return [void]
+    def self.warn_unrouted_workers(config, client, worker_count)
+      return unless worker_count > 1
+
+      if client.databases
+        return unless client.databases["hash_route"]
+
+        warn "[mutineer] this app's primary database has no declared config with the settings of its connection, so a " \
+             "`connects_to` in a test can move a worker back to the shared test database (#695). Mutineer keeps " \
+             "#{worker_count} workers. If the app calls connects_to, a verdict can be wrong: pass --jobs 1."
+        return
+      end
+
+      if client.active_record
+        cause = config.rails ? "" : " (--boot without --rails)"
+        fix = config.rails ? "Pass --jobs 1." : "Pass --jobs 1, or --rails if this is a Rails app."
+        warn "[mutineer] the workers get no database of their own in this run#{cause}. Mutineer keeps #{worker_count} workers. " \
+             "If the tests write to this app's test database, the workers can change each other's data and a verdict can be wrong. #{fix}"
+      elsif config.rails
+        warn "[mutineer] this app has no ActiveRecord database, so Mutineer cannot give each worker its own data. " \
+             "Mutineer keeps #{worker_count} workers. If the tests write to a shared store (Redis, files, another " \
+             "database library), a verdict can be wrong: pass --jobs 1."
       end
     end
 
@@ -650,6 +690,6 @@ module Mutineer
     # {build_coverage_map} from the daemon suite. Everything else is daemon-pipeline
     # internals with no caller outside this file.
     private_class_method :sweep_daemon_temps, :run_serial, :run_parallel, :job_result, :result_for,
-                         :prepare_run, :coverage_map_from_client, :worker_count_for
+                         :prepare_run, :coverage_map_from_client, :worker_count_for, :warn_unrouted_workers
   end
 end

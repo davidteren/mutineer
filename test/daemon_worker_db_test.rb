@@ -195,6 +195,18 @@ class DaemonWorkerDbTest < Minitest::Test
     end
   end
 
+  # #640, #625: the same app booted without rails: true routes no worker
+  # database. The ready reply says so (no databases) and still reports that
+  # the app has ActiveRecord, so the warning can name the missing --rails.
+  def test_a_boot_without_rails_reports_no_databases_and_active_record
+    with_client { |client| assert_equal true, client.active_record }
+    client = Mutineer::DaemonClient.new(boot: boot_config.except(:rails), app_root: APP).start
+    assert_nil client.databases
+    assert_equal true, client.active_record
+  ensure
+    client&.quit
+  end
+
   # A holder that already took the shared lock must stop a second CLI run.
   def test_a_second_sqlite_run_stops_while_the_first_holds_the_lock
     skip "SQLite lock tests run only when DB is unset" if ENV["DB"] && !ENV["DB"].empty?

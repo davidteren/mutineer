@@ -2038,6 +2038,26 @@ class CoverageMapTest < Minitest::Test
     %i[compute_digest run_inputs_digest].each { |name| assert_seed_sensitive(name) }
   end
 
+  # A map from before a capture change (#673: a daemon worker keeps its
+  # database after a connects_to) is not reused, in full or in part.
+  def test_digest_holds_the_capture_revision
+    Dir.mktmpdir do |dir|
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], cache_dir: dir, project_root: dir,
+                                      framework: "minitest")
+      %i[compute_digest run_inputs_digest].each do |name|
+        before = map.send(name)
+        saved = Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
+        begin
+          Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved + 1)
+          refute_equal before, map.send(name), name
+        ensure
+          Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
+          Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved)
+        end
+      end
+    end
+  end
+
   def assert_seed_sensitive(name)
     Dir.mktmpdir do |dir|
       make = ->(framework) {
