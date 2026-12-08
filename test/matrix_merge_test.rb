@@ -160,7 +160,7 @@ class MatrixMergeTest < Minitest::Test
 
   # Asserts the report check refuses `doc`, naming the problem.
   def assert_report_refused(doc, *message, label: nil)
-    error = assert_raises(Mutineer::ConfigError, label) { Mutineer::MatrixMerge::Report.from_doc("in.json", doc) }
+    error = assert_raises(*[Mutineer::ConfigError, label].compact) { Mutineer::MatrixMerge::Report.from_doc("in.json", doc) }
     message.each { |part| assert_includes error.message, part, label }
   end
 
