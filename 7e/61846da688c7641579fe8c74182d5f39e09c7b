@@ -1,0 +1,42 @@
+CHANGELOG.md
+  s_50303708854353::t_530b452294bbab 24-27
+test/runner_test.rb
+  s_50303708854353::t_530b452294bbab 36-49
+docs/ci.md
+  s_50303708854353::t_530b452294bbab 80-88
+lib/mutineer/pairing.rb
+  s_50303708854353::t_530b452294bbab 3,57-58,60,66,89-92,104-197,565,567,571-572
+.expectation-fit/decisions/cli-contract-and-exit-codes.md
+  s_50303708854353::t_530b452294bbab 13
+.github/dependabot.yml
+  s_50303708854353::t_530b452294bbab 9-10
+lib/mutineer/runner.rb
+  s_50303708854353::t_530b452294bbab 173,175,341,730-767
+  s_50303708854353::t_fad63dfdeeadd6 768
+.expectation-fit/decisions/pairing-of-sources-and-tests.md
+  s_50303708854353::t_530b452294bbab 15
+docs/getting-started.md
+  s_50303708854353::t_530b452294bbab 79
+test/pairing_test.rb
+  s_50303708854353::t_530b452294bbab 1144-1244
+lib/mutineer/cli.rb
+  s_50303708854353::t_530b452294bbab 275-277,294-295,303-304,314-315
+test/cli_test.rb
+  s_50303708854353::t_37b4cd0a8bc66c 4041-4203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e61846da688c7641579fe8c74182d5f39e09c7b",
+  "prompts": {},
+  "sessions": {
+    "s_50303708854353": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7525d767-f189-46ae-b47a-94d71e49da6b",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
