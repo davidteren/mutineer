@@ -98,13 +98,15 @@ module Mutineer
       end
 
       # How to recapture part of `cached`, or nil when the run must capture
-      # every test. Nil covers a class-body edit, a moved line, a load-time
-      # method whose body changed, a loaded file outside the run's sources, a
-      # run input, and a change to which tests pair with a source (#421).
+      # every test. Nil covers a class-body edit, a load-time method whose
+      # body changed, a loaded file outside the run's sources, a run input,
+      # and a change to which tests pair with a source (#421). A body edit
+      # that adds or removes lines moves the saved load lines of that source
+      # to their new place (#597), in a copy of `cached` under `"cached"`.
       #
       # @api private
       # @param cached [Hash, nil] parsed coverage.json.
-      # @return [Hash, nil] `"removed"`, `"recapture"`, and `"changed_sources"`.
+      # @return [Hash, nil] `"removed"`, `"recapture"`, `"changed_sources"`, and `"cached"`.
       def partial_plan(cached)
         return nil unless cached.is_a?(Hash) && partial_cache?(cached)
         return nil unless cached.key?("load_methods") && cached.key?("timings") && well_formed_timings?(cached["timings"])
@@ -131,8 +133,19 @@ module Mutineer
 
           changed_sources << rel
         end
-        return nil unless load_method_bodies_unchanged?(cached, changed_sources)
-        return nil if @boot_path && load_record_changed?(cached, changed_sources)
+        moved = moved_sources(cached["def_lines"], changed_sources)
+        return nil unless moved
+
+        cached = remap_moved_lines(cached, moved)
+        return nil unless cached
+        unless load_method_bodies_unchanged?(cached, changed_sources)
+          warn_load_change(moved.keys.first) unless moved.empty?
+          return nil
+        end
+        if @boot_path && load_record_changed?(cached, changed_sources)
+          warn_load_change(moved.keys.first) unless moved.empty?
+          return nil
+        end
 
         old_rels = tests.keys
         new_rels = current_tests.keys
@@ -147,7 +160,94 @@ module Mutineer
         # Keeping nothing is a full capture. It rebuilds load lines in one pass.
         return nil if removed.empty? && recapture.size == new_rels.size
 
-        { "removed" => removed, "recapture" => recapture, "changed_sources" => changed_sources }
+        { "removed" => removed, "recapture" => recapture, "changed_sources" => changed_sources, "cached" => cached }
+      end
+
+      # The changed sources whose method bodies gained or lost lines, each
+      # with its saved and current line tables. Nil when a saved table is
+      # missing or malformed, or the row count changed: the run then captures
+      # every test, with no message. Also nil, with a message, when a moved
+      # source reads `__LINE__` outside a method body (#597).
+      #
+      # @api private
+      # @param saved [Object] the `"def_lines"` entry of a parsed coverage.json.
+      # @param changed_sources [Array<String>] project-relative source paths.
+      # @return [Hash{String => Array(Array, Array)}, nil] rel to `[old_table, new_table]`.
+      def moved_sources(saved, changed_sources)
+        return {} if changed_sources.empty?
+        return nil unless saved.is_a?(Hash)
+
+        changed_sources.each_with_object({}) do |rel, moved|
+          old_table = saved[rel]
+          new_table = body_line_table(absolute(rel))
+          return nil unless well_formed_line_table?(old_table) && new_table && old_table.size == new_table.size
+          next if old_table == new_table
+
+          if reads_line_outside_body?(absolute(rel))
+            warn "[mutineer] coverage cache: lines moved in #{printable_path(rel)} and it reads __LINE__ " \
+                 "outside a method body; capturing every test."
+            return nil
+          end
+          moved[rel] = [old_table, new_table]
+        end
+      end
+
+      # True when `table` is an array of `[first, last]` rows of positive
+      # integers, with first not above last.
+      #
+      # @api private
+      # @param table [Object] one saved line table.
+      # @return [Boolean]
+      def well_formed_line_table?(table)
+        table.is_a?(Array) && table.all? do |row|
+          row.is_a?(Array) && row.size == 2 && row.all? { |n| n.is_a?(Integer) && n.positive? } && row[0] <= row[1]
+        end
+      end
+
+      # A copy of `cached` whose `load_lines`, `load_methods` and
+      # `load_method_bodies` keys of each moved source name the new lines. The
+      # column stays. Returns `cached` itself when nothing moved, and nil,
+      # with a message, when a key has no new place.
+      #
+      # @api private
+      # @param cached [Hash] parsed coverage.json.
+      # @param moved [Hash{String => Array(Array, Array)}] from {#moved_sources}.
+      # @return [Hash, nil]
+      def remap_moved_lines(cached, moved)
+        return cached if moved.empty?
+
+        stuck = nil
+        move = lambda do |key|
+          rel = key_source(key)
+          tables = moved[rel]
+          next key unless tables
+
+          line, *rest = key.delete_prefix("#{rel}:").split(":")
+          new_line = moved_line(*tables, line.to_i)
+          stuck ||= rel unless new_line
+          [rel, new_line, *rest].join(":")
+        end
+        copy = cached.merge(
+          "load_lines" => Array(cached["load_lines"]).map { |key| key.is_a?(String) ? move.call(key) : key },
+          "load_methods" => Array(cached["load_methods"]).map { |key| key.is_a?(String) ? move.call(key) : key }
+        )
+        bodies = cached["load_method_bodies"]
+        copy["load_method_bodies"] = bodies.to_h { |key, digest| [move.call(key), digest] } if bodies.is_a?(Hash)
+        return copy unless stuck
+
+        warn_load_change(stuck)
+        nil
+      end
+
+      # Tells the user that a moved source changed a method that ran while
+      # the file loaded, so the run captures every test (#597).
+      #
+      # @api private
+      # @param rel [String] project-relative source path.
+      # @return [void]
+      def warn_load_change(rel)
+        warn "[mutineer] coverage cache: lines moved in #{printable_path(rel)} and a method that ran " \
+             "while the file loaded changed; capturing every test."
       end
 
       # Rebuilds the tests in `plan` and keeps the rest. Returns false when the
