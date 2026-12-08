@@ -237,7 +237,8 @@ module Mutineer
         copy["load_method_bodies"] = bodies.to_h { |key, digest| [move.call(key), digest] } if bodies.is_a?(Hash)
         return copy unless stuck
 
-        warn_load_change(stuck)
+        warn "[mutineer] coverage cache: lines moved in #{printable_path(stuck)} and a line that ran while the " \
+             "file loaded holds part of a method body that gained or lost lines; capturing every test."
         nil
       end
 

@@ -120,7 +120,9 @@ module Mutineer
       # outside every old body, or on the first line of one, moves by the
       # line counts the bodies above it gained or lost. A later line of a
       # body moves the same way when that body kept its line count, and has
-      # no new place when it did not.
+      # no new place when it did not. A one-line body that gained lines has
+      # no new place either: text after it on that line moved, text before
+      # it did not.
       #
       # @api private
       # @param old_table [Array<Array(Integer, Integer)>] the saved {#body_line_table}.
@@ -130,13 +132,13 @@ module Mutineer
       def moved_line(old_table, new_table, line)
         shift = 0
         old_table.each_with_index do |(start, finish), index|
+          break if start > line
+
           delta = (new_table[index][1] - new_table[index][0]) - (finish - start)
           if finish < line
             shift += delta
-          elsif start < line
-            return delta.zero? ? line + shift : nil
-          else
-            break
+          elsif !delta.zero? && (start < line || finish == line)
+            return nil
           end
         end
         line + shift

@@ -194,8 +194,13 @@ lines (1.12.0, [#597](https://github.com/davidteren/mutineer/issues/597)). The s
 move to their new place. The map matches a full capture, except for a kept test that reads a line number at run time
 ([#723](https://github.com/davidteren/mutineer/issues/723)). These changes still recapture every test (#421):
 
-- a change outside a method body, such as a class-body line or a `def` line;
-- a change to a method that ran while the file loaded. After moved lines, the run prints
+- a change outside a method body, such as a class-body line or a `def` line. A blank or comment line added before
+  the first statement or after the last statement of a method body is outside the body for this check, so it
+  captures every test too;
+- added or removed lines in a method body that holds a line that ran while the file loaded, such as the body of a method
+  that ran while the file loaded, or a one-line body, whose line also holds the `def` line. The run prints
+  `[mutineer] coverage cache: lines moved in <file> and a line that ran while the file loaded holds part of a method body that gained or lost lines; capturing every test.`;
+- any other change to a method that ran while the file loaded. After moved lines, the run prints
   `[mutineer] coverage cache: lines moved in <file> and a method that ran while the file loaded changed; capturing every test.`;
 - added or removed lines in a source that reads `__LINE__`, inside or outside a method body. The run prints
   `[mutineer] coverage cache: lines moved in <file> and it reads __LINE__; capturing every test.`

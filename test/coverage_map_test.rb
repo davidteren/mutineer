@@ -1814,7 +1814,8 @@ class CoverageMapTest < Minitest::Test
     Dir.mktmpdir do |dir|
       files, err = recapture_after_edit(dir, STANDALONE_PRICE, STANDALONE_PRICE.sub("n + 9", "_ = 0\n    n + 9"))
       assert_equal ALL_PARTIAL_FILES, files
-      assert_includes err, "lines moved in lib/price.rb and a method that ran while the file loaded changed; capturing every test."
+      assert_includes err, "lines moved in lib/price.rb and a line that ran while the file loaded holds part of a method body " \
+                         "that gained or lost lines; capturing every test."
     end
   end
 
@@ -2063,6 +2064,18 @@ class CoverageMapTest < Minitest::Test
       assert_equal 8, moved.call(7), "the end of the changed def"
       assert_equal 12, moved.call(11), "a line in an unchanged body below the grown body"
       assert_equal 17, moved.call(16), "a line after the bodies"
+
+      # A one-line body that grows: text after it on the same line moves, so
+      # that line has no new place. A one-line body that kept its line count
+      # keeps its line.
+      File.write(path, "def a; x; end; BAR = 1\ndef b; y; end\n")
+      old = map.send(:body_line_table, path)
+      File.write(path, "def a; x\n  z; end; BAR = 1\ndef b; y; end\n")
+      grown = map.send(:body_line_table, path)
+      assert_equal [[[1, 1], [2, 2]], [[1, 2], [3, 3]]], [old, grown]
+      assert_nil map.send(:moved_line, old, grown, 1), "the line of a one-line body that grew"
+      assert_equal 3, map.send(:moved_line, old, grown, 2), "a one-line body below it moves"
+      assert_equal 1, map.send(:moved_line, old, old, 1), "a one-line body that kept its line count"
     end
   end
 
