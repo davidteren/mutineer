@@ -166,55 +166,58 @@ module Mutineer
       # @return [Mutineer::MatrixMerge::Report]
       # @raise [Mutineer::ConfigError] when the document cannot be merged, naming the problem.
       def self.from_doc(path, doc)
-        refuse = ->(problem) { raise ConfigError, "matrix merge: #{path} #{problem}" }
-        refuse.call("is not a Mutineer JSON report") unless doc.is_a?(Hash)
+        check = Check.new(path)
+        check.refuse("is not a Mutineer JSON report") unless doc.is_a?(Hash)
         if doc["merged_matrix"] == true
-          refuse.call("is a merged kill matrix. Pass the reports it was merged from together instead")
+          check.refuse("is a merged kill matrix. Pass the reports it was merged from together instead")
         end
         version = doc["schema_version"]
         unless version.is_a?(String) && (minor = version[/\A1\.(\d+)\z/, 1]) && minor.to_i >= FIRST_MATRIX_MINOR
-          refuse.call("has schema_version #{version.inspect}. matrix merge reads schema 1.5 or a later 1.x")
+          check.refuse("has schema_version #{version.inspect}. matrix merge reads schema 1.5 or a later 1.x")
         end
         unless doc.dig("summary", "id_format") == Reporter::ID_FORMAT
-          refuse.call("does not have summary.id_format #{Reporter::ID_FORMAT}. " \
-                      "Run it again with this version of Mutineer")
+          check.refuse("does not have summary.id_format #{Reporter::ID_FORMAT}. " \
+                       "Run it again with this version of Mutineer")
         end
         matrix = doc["matrix"]
-        refuse.call("has no matrix block. Run it with --matrix --format json") if matrix.nil?
-        refuse.call("has a matrix that is not an object") unless matrix.is_a?(Hash)
+        check.refuse("has no matrix block. Run it with --matrix --format json") if matrix.nil?
+        check.refuse("has a matrix that is not an object") unless matrix.is_a?(Hash)
 
-        check = Check.new(refuse)
         check.boolean(matrix["complete"], "matrix.complete")
         tests = check.list(matrix["tests"], "matrix.tests").each_with_index.map do |test, i|
           check.test(test, "matrix.tests[#{i}]", kills: true)
         end
         keys = tests.map { |file, _name, id| [file, id] }
-        keys.tally.each { |(file, id), n| refuse.call("lists the test #{file} #{id} #{n} times in matrix.tests") if n > 1 }
+        keys.tally.each { |(file, id), n| check.refuse("lists the test #{file} #{id} #{n} times in matrix.tests") if n > 1 }
         rows = check.list(matrix["mutants"], "matrix.mutants").each_with_index.map do |row, i|
           check.row(row, "matrix.mutants[#{i}]", keys)
         end
-        refuse.call("has an empty matrix: no mutant ran, so there is nothing to merge") if rows.empty?
+        check.refuse("has an empty matrix: no mutant ran, so there is nothing to merge") if rows.empty?
         # The merge reads blind[] and works out redundant[] again, but a bad
         # entry in either means the report is not what its run wrote.
-        listed_keys = lambda do |list|
-          check.list(matrix[list], "matrix.#{list}").each_with_index.map do |test, i|
-            file, _name, id = check.test(test, "matrix.#{list}[#{i}]")
-            refuse.call("lists #{file} #{id} in matrix.#{list} but not in matrix.tests") unless keys.include?([file, id])
-            [file, id]
-          end
-        end
-        listed_keys.call("redundant")
-        new(path: path, tests: tests, rows: rows, blind: listed_keys.call("blind"))
+        known = keys.to_set
+        check.listed_tests(matrix["redundant"], "matrix.redundant", known)
+        new(path: path, tests: tests, rows: rows, blind: check.listed_tests(matrix["blind"], "matrix.blind", known))
       end
     end
 
-    # The field checks of one report, each refusing with the field's path.
+    # The field checks of one report, each refusing with the report's path and
+    # the field's.
     #
     # @api private
     class Check
-      # @param refuse [Proc] raises for a problem, given its text.
-      def initialize(refuse)
-        @refuse = refuse
+      # @param path [String] the report's path, for messages.
+      def initialize(path)
+        @path = path
+      end
+
+      # Refuses the report.
+      #
+      # @param problem [String] what is wrong, worded to follow the report's path.
+      # @return [void]
+      # @raise [Mutineer::ConfigError] always.
+      def refuse(problem)
+        raise ConfigError, "matrix merge: #{@path} #{problem}"
       end
 
       # A list field.
@@ -248,6 +251,21 @@ module Mutineer
         [file, name, id]
       end
 
+      # A list of `{ file, name, id }` tests that must all be in `matrix.tests`,
+      # as `[file, id]` keys.
+      #
+      # @param value [Object] the list.
+      # @param field [String] the list's path, for the message.
+      # @param known [Set<Array(String, String)>] the report's test keys.
+      # @return [Array<Array(String, String)>]
+      def listed_tests(value, field, known)
+        list(value, field).each_with_index.map do |test, i|
+          file, _name, id = test(test, "#{field}[#{i}]")
+          refuse("lists #{file} #{id} in #{field} but not in matrix.tests") unless known.include?([file, id])
+          [file, id]
+        end
+      end
+
       # One `matrix.mutants[]` row, with its killers as `[file, id]` keys.
       # The fields the reporter can leave null may be null here too.
       #
@@ -261,10 +279,10 @@ module Mutineer
         killed_by.each do |i|
           next if i.is_a?(Integer) && i >= 0 && i < keys.size
 
-          @refuse.call("has #{i.inspect} in #{field}.killed_by, which is not an index into matrix.tests " \
-                       "(#{keys.size} tests)")
+          refuse("has #{i.inspect} in #{field}.killed_by, which is not an index into matrix.tests " \
+                 "(#{keys.size} tests)")
         end
-        @refuse.call("names one killer twice in #{field}.killed_by") unless killed_by.uniq.size == killed_by.size
+        refuse("names one killer twice in #{field}.killed_by") unless killed_by.uniq.size == killed_by.size
         {
           subject: string_or_null(row["subject"], "#{field}.subject"),
           file: string_or_null(row["file"], "#{field}.file"),
@@ -333,7 +351,7 @@ module Mutineer
       # @return [void]
       def wrong(field, expected, value)
         shown = value.nil? ? "missing or null" : JSON.generate(value)[0, 40]
-        @refuse.call("has #{field} #{shown}, which should be #{expected}")
+        refuse("has #{field} #{shown}, which should be #{expected}")
       end
     end
   end
