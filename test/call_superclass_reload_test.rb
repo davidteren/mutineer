@@ -582,7 +582,8 @@ class CallSuperclassReloadTest < Minitest::Test
   # usual. Redefine places and kills every method.
   def test_reload_marks_the_other_guard_forms_unplaceable
     [["guard_forms.rb", "guard_forms_test.rb", %w[GuardFive#five? GuardOne#one? GuardThree#three? GuardTwo#two?]],
-     ["guard_return.rb", "guard_return_test.rb", %w[GuardFour#four?]]].each do |source, test, skipped|
+     ["guard_return.rb", "guard_return_test.rb", %w[GuardFour#four?]],
+     ["guard_return_else.rb", "guard_return_else_test.rb", %w[GuardEight#eight?]]].each do |source, test, skipped|
       doc, count = reload_json_report(source, test)
       assert_operator count, :>=, skipped.size
       assert_equal count, doc["summary"]["unplaceable"]
@@ -913,6 +914,23 @@ class CallSuperclassReloadTest < Minitest::Test
         assert_empty Prism.parse(code).errors, code
         assert_equal source.lines.size, code.lines.size
       end
+    end
+  end
+
+  # #655: the guard text names a path write and a path store as written, and
+  # works inside a module body. Each text parses and keeps the line count.
+  def test_the_reload_guard_names_a_path_write_and_a_store_in_a_module
+    { "module M; end\nM::F = -> { M::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
+      "module M\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X)); F =' }.each do |source, guard|
+      at = source.index("v > 1") + 2
+      mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
+      mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
+      code, = Mutineer::JobPlan.reload_code(mutated, mutation, nil, source)
+      assert_includes code, guard
+      assert_empty Prism.parse(code).errors, code
+      assert_equal source.lines.size, code.lines.size
     end
   end
 

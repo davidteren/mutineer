@@ -1709,7 +1709,10 @@ class ProjectTest < Minitest::Test
     m66: "class C\n  F = -> { X ||= Struct.new(:a) do def m66; end end }\n  nil\nrescue StandardError\n  nil\nend\n",
     m67: "begin\n  F = -> { X ||= Struct.new(:a) do def m67; end end }\n  nil\nend rescue nil\n",
     m68: "(F = -> { X ||= Struct.new(:a) do def m68; end end }; nil) rescue nil\n",
-    m69: "while true\n  begin\n    F = -> { X ||= Struct.new(:a) do def m69; end end }\n    nil\n  ensure\n    break\n  end\nend\n"
+    m69: "while true\n  begin\n    F = -> { X ||= Struct.new(:a) do def m69; end end }\n    nil\n  ensure\n    break\n  end\nend\n",
+    m70: "if defined?(X)\n  return\nelse\n  class Y\n    def m70; end\n  end\nend\nX = 1\n",
+    m71: "defined?(X) and return\nclass Y\n  def m71; end\nend\nX = 1\n",
+    m72: "!defined?(X) or return\nclass Y\n  def m72; end\nend\nX = 1\n"
   }.freeze
 
   # #655: a store under a `rescue` is left out alone. Its lambda's calls
@@ -1764,7 +1767,8 @@ class ProjectTest < Minitest::Test
     n16: "F6 = {}\nF6[:row] ||= Struct.new(:v) do def n16; end end\n",
     n17: "def n17; end\nreturn if defined?(X)\nX = 1\n",
     n18: "return if defined?(X)\ndef n18; end\n",
-    n19: "x ||= Struct.new(:v) do def n19; end end\n"
+    n19: "x ||= Struct.new(:v) do def n19; end end\n",
+    n20: "defined?(X) or return\nclass Y\n  def n20; end\nend\nX = 1\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only
