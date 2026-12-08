@@ -407,9 +407,9 @@ module Mutineer
       end
       return code unless write
 
-      # A path can span lines (`A::\n  X`): drop the white space, so the guard adds no line.
-      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : write.target.slice.gsub(/\s+/, "")
-      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : store.target.slice.gsub(/\s+/, "")
+      # full_name, not the source text: a path can span lines or hold a comment.
+      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : write.target.full_name
+      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : store.target.full_name
       at = store.location.start_offset
       guard = "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name})); "
       code.byteslice(0...at) + guard + code.byteslice(at..)

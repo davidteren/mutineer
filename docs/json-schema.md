@@ -329,6 +329,10 @@ survive falsely. The known forms are `unless defined?(X)` that defines `X` only 
 `H[:k] ||=` and `x.y ||=`, a `const_defined?` call whose name is not a literal, a method guard such as
 `unless method_defined?(:m)` or `respond_to?`, a compound predicate such as `unless defined?(X) && y`,
 `defined?(@x)`, and a local variable `||=` (#712). `--strategy redefine` runs these methods.
+In 48,153 Ruby files of installed gems, outside a method body, 392 method guards hold at most 717
+methods and 140 compound predicates hold at most 333 methods (both branches counted). A computed
+`const_defined?`, `defined?(@x)` and a local variable `||=` guard no method there. The `require`,
+`H[:k] ||=` and `x.y ||=` forms were not counted. Mutineer's `lib/` has none of the counted forms.
 
 One constant shape can still give a false survivor. A constant whose value reload does not keep, such as
 `Config = Class.new(base) do ... end` or `Row = Struct.new(*build_fields)`, is built again on each load, so a

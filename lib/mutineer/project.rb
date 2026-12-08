@@ -1156,8 +1156,8 @@ module Mutineer
     private_class_method :taken_branch
 
     # Whether `node` holds, at any depth, a node that {guard_defines?} accepts for `name`.
-    # It does not look into a def body: that code runs only when something
-    # calls the method, so the load does not define `name` through it.
+    # It looks into def bodies too: the file can call the def while it
+    # loads, so the guard fails closed (a counted `unplaceable`).
     #
     # @param node [Prism::Node]
     # @param name [Symbol]
@@ -1167,7 +1167,7 @@ module Mutineer
       while (inner = nodes.pop)
         return true if guard_defines?(inner, name)
 
-        nodes.concat(inner.compact_child_nodes) unless inner.is_a?(Prism::DefNode)
+        nodes.concat(inner.compact_child_nodes)
       end
       false
     end
