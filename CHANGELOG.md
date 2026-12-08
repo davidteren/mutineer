@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **`--daemon` runs RSpec, so an RSpec suite on PostgreSQL runs in parallel.**
+  `--daemon` used to stop with `--daemon supports only --framework minitest`. Each mutant fork now runs its specs with the in-process RSpec runner, on its own worker database.
+  The daemon installs the RSpec seed hooks before the boot file, as the in-process run does, so a seed the suite sets is kept.
+  CI tests it on PostgreSQL only.
+
 ### Changed
 
 - **A method-body edit that adds or removes lines recaptures only the tests of that source (#597).**
