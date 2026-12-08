@@ -348,8 +348,8 @@ module Mutineer
     # So a write must have the scope of its store: one inside a `class`,
     # `module` or `class << x` statement in the lambda, or on a path whose
     # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is
-    # a store inside the body of a `begin`, `def` or class with a `rescue`,
-    # which would swallow that check (#655).
+    # a store under any `rescue` clause or `rescue` modifier, which would
+    # swallow that check (#655).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
@@ -377,7 +377,7 @@ module Mutineer
           return [] if node.is_a?(Prism::CallNode) && !load_safe_call?(node)
         end
         # A `rescue` around the store would swallow the {JobPlan.guard_built_constant} raise (#655).
-        rescued ||= node.is_a?(Prism::BeginNode) && !node.rescue_clause.nil?
+        rescued ||= (node.is_a?(Prism::BeginNode) && !node.rescue_clause.nil?) || node.is_a?(Prism::RescueModifierNode)
         if node.is_a?(Prism::StatementsNode) && !rescued
           found = lambda_stores(node, node.equal?(program.statements))
           stores.concat(found)

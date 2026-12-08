@@ -1706,7 +1706,9 @@ class ProjectTest < Minitest::Test
     # #655: the same when the store is not the last statement, so its value
     # is not read, and in a class body with a `rescue`.
     m65: "begin\n  F = -> { X ||= Struct.new(:a) do def m65; end end }\n  nil\nrescue StandardError\n  nil\nend\n",
-    m66: "class C\n  F = -> { X ||= Struct.new(:a) do def m66; end end }\n  nil\nrescue StandardError\n  nil\nend\n"
+    m66: "class C\n  F = -> { X ||= Struct.new(:a) do def m66; end end }\n  nil\nrescue StandardError\n  nil\nend\n",
+    m67: "begin\n  F = -> { X ||= Struct.new(:a) do def m67; end end }\n  nil\nend rescue nil\n",
+    m68: "(F = -> { X ||= Struct.new(:a) do def m68; end end }; nil) rescue nil\n"
   }.freeze
 
   # #655: the same for a constant under `class << self` or with a parent
