@@ -41,6 +41,10 @@ module Mutineer
     # The JSON report's `schema_version` (see docs/json-schema.md).
     SCHEMA_VERSION = "1.12"
 
+    # The `summary.id_format` of every JSON document: how mutant ids are made
+    # (see docs/json-schema.md). A report without the key has old-format ids.
+    ID_FORMAT = 2
+
     # The unrun-share hint for mutants in sources with no paired test.
     # The CLI keeps a shorter copy for the empty-run message.
     UNPAIRED_SHARE_HINT = "See unpaired_sources[] in --format json. To run them, add a test " \
@@ -329,7 +333,7 @@ module Mutineer
           # Additive (1.4, #126): ids hash the project-relative file path. A
           # baseline without this key stores old-format ids; Baseline#diff then
           # also matches on old ids.
-          id_format: 2,
+          id_format: ID_FORMAT,
           # Additive (1.4, #126): stored ids still in the old format. `ignore` is
           # the number of old-format ignore entries that matched; `baseline` the
           # survivors matched in the baseline only through their old id.
@@ -1156,7 +1160,7 @@ module Mutineer
         schema_version: SCHEMA_VERSION,
         summary: {
           # Same marker as a completed report: absent means the old id format.
-          id_format: 2,
+          id_format: ID_FORMAT,
           total: mutants.size,
           skipped_invalid: skipped_invalid,
           ignored: ignored,
