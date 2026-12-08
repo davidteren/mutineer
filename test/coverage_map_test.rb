@@ -1223,7 +1223,7 @@ class CoverageMapTest < Minitest::Test
   end
 
   # #722: when the narrowed set fails and the wide retry times out, the run
-  # reports the wide retry's timeout, not the narrow failure as a red suite.
+  # keeps the narrow failure and names the wide retry's timeout next to it.
   def test_a_wide_retry_timeout_is_reported_as_a_timeout
     map = narrow_unit_map(%w[a.rb])
     runs = []
@@ -1233,10 +1233,15 @@ class CoverageMapTest < Minitest::Test
     end
     _, err = capture_io { map.send(:verify_combined_clean) }
     assert_equal 2, runs.size
-    assert_equal ["combined suite"], map.failed_clean_tests
-    assert map.clean_timeouts.key?("combined suite"), "the wide retry timed out"
-    refute map.failed_clean_details.key?("combined suite"), "no narrow failure detail for a timeout"
+    assert_equal ["combined suite", "combined suite (every source)"], map.failed_clean_tests
+    assert_equal ["combined suite (every source)"], map.clean_timeouts.keys, "only the wide retry timed out"
+    assert_equal "narrow boom", map.failed_clean_details["combined suite"], "the narrow failure is kept"
     assert_empty err
+
+    abort = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(map) }
+    assert_includes abort.message, "Failed: combined suite."
+    assert_includes abort.message, "Also, the unmutated suite did not finish: the wide retry of the combined clean check"
+    assert_includes abort.message, "narrow boom"
   end
 
   # A timeout, or a wide set no larger than the narrow one, runs nothing again.

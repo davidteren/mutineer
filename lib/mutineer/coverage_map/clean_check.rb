@@ -146,10 +146,14 @@ module Mutineer
         ok, detail, timeout = combined_clean_pass(runnable, after_fork)
         return if ok
 
+        if timeout
+          record_clean_timeout("combined suite", timeout)
+          return
+        end
+
         wide = combined_clean_paths(narrow: false)
-        if !timeout && wide.size > runnable.size
-          # A timeout of the wide retry is reported as a timeout, not as the narrow failure.
-          wide_ok, _wide_detail, timeout = combined_clean_pass(wide, after_fork)
+        if wide.size > runnable.size
+          wide_ok, _wide_detail, wide_timeout = combined_clean_pass(wide, after_fork)
           if wide_ok
             @wide_combined_passed = true
             warn "[mutineer] clean check: the #{runnable.size} test files of the sources that hold a mutant " \
@@ -158,11 +162,9 @@ module Mutineer
             return
           end
         end
-        if timeout
-          record_clean_timeout("combined suite", timeout)
-        else
-          record_failed_clean("combined suite", detail)
-        end
+        record_failed_clean("combined suite", detail)
+        # The narrowed set failed for real; a wide retry that hit its deadline is named next to it.
+        record_clean_timeout("combined suite (every source)", wide_timeout) if wide_timeout
       end
 
       # The tests of {#clean_check_test_paths} that captured without a failure.
