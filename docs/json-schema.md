@@ -303,7 +303,7 @@ With a positive `--threshold`, the run exits 1 when more than one mutant has no 
 than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). The check sees the constant only at
 the scope of the lambda store, so a `||=` under a `class`, `module` or `class << x` statement in the
 lambda, or one whose target has a parent that is not a constant (`m::Cell ||=`), stays `unplaceable`, as
-does a store inside `begin ... rescue`. Names match by their last part, so `defined?(A::Cell)` matches a write of
+does a store inside the body of a `begin`, a `def` or a class that has a `rescue`, which could catch the check. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 branch that runs once the name is defined. Any other guard is not marked, so a mutant there can still

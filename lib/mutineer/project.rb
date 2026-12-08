@@ -347,7 +347,9 @@ module Mutineer
     # mutant scores `error` when it is ({ReloadGuards.raise_built}, #655).
     # So a write must have the scope of its store: one inside a `class`,
     # `module` or `class << x` statement in the lambda, or on a path whose
-    # parent is not a {constant_scope?} (`m::X ||=`), is left out (#655).
+    # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is
+    # a store inside the body of a `begin`, `def` or class with a `rescue`,
+    # which would swallow that check (#655).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
@@ -364,9 +366,9 @@ module Mutineer
       stores = []
       bodies = Set.new.compare_by_identity # the stored lambdas, whose calls run only when called
       named = Hash.new(0)
-      nodes = [[program, false]]
+      nodes = [[program, false, false]]
       while (entry = nodes.pop)
-        node, stored = entry
+        node, stored, rescued = entry
         # Names count everywhere: a read in any body can hand the lambda on.
         # `F ||= x`, `F &&= x` and `F += x` read `F` too, with no read node.
         named[node.name] += 1 if NAME_READ_NODES.any? { |type| node.is_a?(type) }
@@ -374,12 +376,14 @@ module Mutineer
           return [] if DISPATCH_NODES.any? { |type| node.is_a?(type) }
           return [] if node.is_a?(Prism::CallNode) && !load_safe_call?(node)
         end
-        if node.is_a?(Prism::StatementsNode)
+        # A `rescue` around the store would swallow the {JobPlan.guard_built_constant} raise (#655).
+        rescued ||= node.is_a?(Prism::BeginNode) && !node.rescue_clause.nil?
+        if node.is_a?(Prism::StatementsNode) && !rescued
           found = lambda_stores(node, node.equal?(program.statements))
           stores.concat(found)
           found.each { |store| bodies << store.value }
         end
-        node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child)] }
+        node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child), rescued] }
       end
       # One named store fails the whole file: the walk skipped the calls in
       # every stored body, and a named one may run at load (`case 1 when G`).

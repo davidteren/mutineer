@@ -1702,7 +1702,11 @@ class ProjectTest < Minitest::Test
     m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",
     # #655: a `rescue` around the store could catch the guard's raise. Such a
     # store is not a placed lambda store, so its def stays marked.
-    m64: "begin\n  F = -> { X ||= Struct.new(:a) do def m64; end end }\nrescue StandardError\n  nil\nend\n"
+    m64: "begin\n  F = -> { X ||= Struct.new(:a) do def m64; end end }\nrescue StandardError\n  nil\nend\n",
+    # #655: the same when the store is not the last statement, so its value
+    # is not read, and in a class body with a `rescue`.
+    m65: "begin\n  F = -> { X ||= Struct.new(:a) do def m65; end end }\n  nil\nrescue StandardError\n  nil\nend\n",
+    m66: "class C\n  F = -> { X ||= Struct.new(:a) do def m66; end end }\n  nil\nrescue StandardError\n  nil\nend\n"
   }.freeze
 
   # #655: the same for a constant under `class << self` or with a parent
