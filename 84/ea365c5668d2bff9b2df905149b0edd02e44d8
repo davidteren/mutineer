@@ -1,0 +1,39 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_7e32167d469d48::t_d28d056d296a5d 21
+CHANGELOG.md
+  s_7e32167d469d48::t_72f3b33167f0e8 23-25
+docs/json-schema.md
+  s_7e32167d469d48::t_0884549e0f0851 297-306
+lib/mutineer/job_plan.rb
+  s_7e32167d469d48::t_5ecc93bf26ddae 379-381,385,387-414
+lib/mutineer/project.rb
+  s_7e32167d469d48::t_b38769c2e4419b 335-340,345-353,378,428-431,436-439
+lib/mutineer/reload_guards.rb
+  s_7e32167d469d48::t_0bc561e7f82933 253-267
+test/call_superclass_reload_test.rb
+  s_7e32167d469d48::t_ab9e19523d613e 886-938
+test/fixtures/lambda_or_boot.rb
+  s_7e32167d469d48::t_929575a4830d9b 1-8
+test/fixtures/lambda_or_boot_caller.rb
+  s_7e32167d469d48::t_a5bd2594d68b6b 1-6
+test/fixtures/lambda_or_boot_test.rb
+  s_7e32167d469d48::t_df8b890c5e89cc 1-11
+test/project_test.rb
+  s_7e32167d469d48::t_3ff434f6046603 1699-1705,1708-1720
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84ea365c5668d2bff9b2df905149b0edd02e44d8",
+  "prompts": {},
+  "sessions": {
+    "s_7e32167d469d48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b76acab0-8d49-4232-8caf-fb59237e1aed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
