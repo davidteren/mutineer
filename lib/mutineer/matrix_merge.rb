@@ -176,7 +176,7 @@ module Mutineer
         check.refuse("has no matrix block. Run it with --matrix --format json") if matrix.nil?
         check.refuse("has a matrix that is not an object") unless matrix.is_a?(Hash)
 
-        check.boolean(matrix["complete"], "matrix.complete")
+        complete = check.boolean(matrix["complete"], "matrix.complete")
         tests = check.list(matrix["tests"], "matrix.tests").each_with_index.map do |test, i|
           check.test(test, "matrix.tests[#{i}]", kills: true)
         end
@@ -185,11 +185,31 @@ module Mutineer
         rows = check.list(matrix["mutants"], "matrix.mutants").each_with_index.map do |row, i|
           check.row(row, "matrix.mutants[#{i}]", keys)
         end
+        check_follows_rows(check, complete, tests, rows)
         known = keys.to_set
         # Checked only: the merge works out redundant[] again. A bad entry
         # still means the report is not what its run wrote.
         check.listed_tests(matrix["redundant"], "matrix.redundant", known)
         new(path: path, tests: tests, rows: rows, blind: check.listed_tests(matrix["blind"], "matrix.blind", known))
+      end
+
+      # Refuses a matrix whose `complete` or `tests` does not follow from its
+      # rows, as {KillMatrix} works them out: `complete` is true exactly when
+      # every row is complete, and a matrix with no rows ran no test. A report
+      # with no rows adds nothing to the merge only when its lists are empty.
+      #
+      # @param check [Mutineer::MatrixMerge::Check] the report's checks.
+      # @param complete [Boolean] the report's `matrix.complete`.
+      # @param tests [Array<Array(String, String, String)>] the report's tests.
+      # @param rows [Array<Hash>] the report's rows.
+      # @return [void]
+      # @raise [Mutineer::ConfigError] naming the problem.
+      def self.check_follows_rows(check, complete, tests, rows)
+        if complete != rows.all? { |row| row[:complete] }
+          check.refuse(complete ? "has matrix.complete true, but a row in matrix.mutants is incomplete"
+                                : "has matrix.complete false, but no row in matrix.mutants is incomplete")
+        end
+        check.refuse("lists tests in matrix.tests but has no rows in matrix.mutants") if rows.empty? && tests.any?
       end
 
       # Refuses a document that is not an unmerged report of a schema and id

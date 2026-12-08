@@ -657,8 +657,9 @@ so Mutineer cannot check this yet ([#732](https://github.com/davidteren/mutineer
 reports from different code gives a matrix that matches no run.
 
 A report whose matrix has no rows comes from a run in which no mutant ran, such as a `--since` run whose
-diff touches none of its sources. It adds nothing: the output is the same bytes as without it. Merging only
-such reports gives the matrix of a run over no mutants, with empty lists and `complete` set to `true`.
+diff touches none of its sources. A run writes such a matrix with empty lists and `complete` set to `true`.
+It adds nothing: the output is the same bytes as without it. Merging only such reports gives that same
+empty matrix.
 
 `matrix merge` exits 0 on success. It exits 2, writes nothing on stdout, and names the problem when:
 
@@ -671,5 +672,7 @@ such reports gives the matrix of a run over no mutants, with empty lists and `co
 - a report's matrix is malformed: a field has the wrong type, a `killed_by` index is outside `tests[]` or
   names one killer twice, a test is listed twice in `tests[]`, or a `blind[]` or `redundant[]` entry is not
   in `tests[]`.
+- a report's matrix does not follow from its rows: `complete` is `true` while a row is incomplete, or
+  `false` while no row is, or `tests[]` lists a test although `mutants[]` has no rows.
 
 `--baseline` and `mutineer triage` refuse a merged document with exit 2: it lists no survivors.

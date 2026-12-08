@@ -251,6 +251,28 @@ class MatrixMergeTest < Minitest::Test
     end
   end
 
+  # A run's matrix.complete is true exactly when every row is complete.
+  def test_a_matrix_whose_complete_does_not_follow_its_rows_is_refused
+    assert_report_refused(bad { |d| d["matrix"]["complete"] = false },
+                          "has matrix.complete false, but no row in matrix.mutants is incomplete")
+    assert_report_refused(report([["m1", [A], false]]).tap { |d| d["matrix"]["complete"] = true },
+                          "has matrix.complete true, but a row in matrix.mutants is incomplete")
+    assert_report_refused(report([]).tap { |d| d["matrix"]["complete"] = false },
+                          "has matrix.complete false, but no row in matrix.mutants is incomplete")
+  end
+
+  # A run's tests come from its rows, so a matrix with no rows lists none,
+  # and so no blind or redundant test either.
+  def test_a_report_with_no_rows_that_lists_tests_is_refused
+    {
+      "a test" => report([], tests: [A]),
+      "a blind test" => report([], blind: [A]),
+      "a redundant test" => report([], tests: [A]).tap { |d| d["matrix"]["redundant"] = d["matrix"]["tests"].map { |t| t.except("kills") } }
+    }.each do |label, doc|
+      assert_report_refused(doc, "in.json lists tests in matrix.tests but has no rows in matrix.mutants", label: label)
+    end
+  end
+
   # RSpec gives an example with no description and no matcher, in groups with
   # no description, an empty name, and a run writes it as it is.
   def test_a_test_with_an_empty_name_is_read
