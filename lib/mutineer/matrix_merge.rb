@@ -62,13 +62,14 @@ module Mutineer
       refuse_shared_mutants(reports)
       tests = merged_tests(reports)
       index = tests.each_with_index.to_h { |(file, _name, id), i| [[file, id], i] }
-      rows = reports.flat_map(&:rows)
-                    .map { |row| row.merge(killed_by: row[:killed_by].map { |key| index.fetch(key) }.sort) }
-                    .sort_by { |row| [row[:file].to_s, row[:line].to_i, row[:operator].to_s, row[:id]] }
+      rows = merged_rows(reports, index)
       kills = Array.new(tests.size, 0)
       rows.each { |row| row[:killed_by].each { |i| kills[i] += 1 } }
-      sole_killers = rows.filter_map { |row| row[:killed_by].first if row[:killed_by].size == 1 }.to_set
+      # Blind: ran in a complete row of some report (its blind[]) and killed
+      # nothing in any report.
       blind = reports.flat_map(&:blind).map { |key| index.fetch(key) }.uniq.select { |i| kills[i].zero? }.sort
+      # Redundant: killed a mutant, and no mutant has it as its only killer.
+      sole_killers = rows.filter_map { |row| row[:killed_by].first if row[:killed_by].size == 1 }.to_set
       redundant = tests.each_index.select { |i| kills[i].positive? && !sole_killers.include?(i) }
       {
         schema_version: Reporter::SCHEMA_VERSION,
@@ -82,6 +83,19 @@ module Mutineer
           redundant: redundant.map { |i| test_json(tests[i]) }
         }
       }
+    end
+
+    # Every report's rows, with their killers as indexes into the merged
+    # tests, sorted in the order {Reporter} writes a run's rows.
+    #
+    # @api private
+    # @param reports [Array<Mutineer::MatrixMerge::Report>]
+    # @param index [Hash{Array(String, String) => Integer}] `[file, id]` => its index in the merged tests.
+    # @return [Array<Hash>] the merged `matrix.mutants`.
+    def self.merged_rows(reports, index)
+      reports.flat_map(&:rows)
+             .map { |row| row.merge(killed_by: row[:killed_by].map { |key| index.fetch(key) }.sort) }
+             .sort_by { |row| [row[:file].to_s, row[:line].to_i, row[:operator].to_s, row[:id]] }
     end
 
     # Refuses a mutant id that two reports share, or that one report path lists
@@ -167,18 +181,7 @@ module Mutineer
       # @raise [Mutineer::ConfigError] when the document cannot be merged, naming the problem.
       def self.from_doc(path, doc)
         check = Check.new(path)
-        check.refuse("is not a Mutineer JSON report") unless doc.is_a?(Hash)
-        if doc["merged_matrix"] == true
-          check.refuse("is a merged kill matrix. Pass the reports it was merged from together instead")
-        end
-        version = doc["schema_version"]
-        unless version.is_a?(String) && (minor = version[/\A1\.(\d+)\z/, 1]) && minor.to_i >= FIRST_MATRIX_MINOR
-          check.refuse("has schema_version #{version.inspect}. matrix merge reads schema 1.5 or a later 1.x")
-        end
-        unless doc.dig("summary", "id_format") == Reporter::ID_FORMAT
-          check.refuse("does not have summary.id_format #{Reporter::ID_FORMAT}. " \
-                       "Run it again with this version of Mutineer")
-        end
+        check_header(check, doc)
         matrix = doc["matrix"]
         check.refuse("has no matrix block. Run it with --matrix --format json") if matrix.nil?
         check.refuse("has a matrix that is not an object") unless matrix.is_a?(Hash)
@@ -193,16 +196,38 @@ module Mutineer
           check.row(row, "matrix.mutants[#{i}]", keys)
         end
         check.refuse("has an empty matrix: no mutant ran, so there is nothing to merge") if rows.empty?
-        # The merge reads blind[] and works out redundant[] again, but a bad
-        # entry in either means the report is not what its run wrote.
         known = keys.to_set
+        # Checked only: the merge works out redundant[] again. A bad entry
+        # still means the report is not what its run wrote.
         check.listed_tests(matrix["redundant"], "matrix.redundant", known)
         new(path: path, tests: tests, rows: rows, blind: check.listed_tests(matrix["blind"], "matrix.blind", known))
       end
+
+      # Refuses a document that is not an unmerged report of a schema and id
+      # format the merge reads.
+      #
+      # @param check [Mutineer::MatrixMerge::Check] the report's checks.
+      # @param doc [Object] the parsed JSON.
+      # @return [void]
+      # @raise [Mutineer::ConfigError] naming the problem.
+      def self.check_header(check, doc)
+        check.refuse("is not a Mutineer JSON report") unless doc.is_a?(Hash)
+        if doc["merged_matrix"] == true
+          check.refuse("is a merged kill matrix. Pass the reports it was merged from together instead")
+        end
+        version = doc["schema_version"]
+        unless version.is_a?(String) && (minor = version[/\A1\.(\d+)\z/, 1]) && minor.to_i >= FIRST_MATRIX_MINOR
+          check.refuse("has schema_version #{version.inspect}. matrix merge reads schema 1.5 or a later 1.x")
+        end
+        return if doc.dig("summary", "id_format") == Reporter::ID_FORMAT
+
+        check.refuse("does not have summary.id_format #{Reporter::ID_FORMAT}. " \
+                     "Run it again with this version of Mutineer")
+      end
     end
 
-    # The field checks of one report, each refusing with the report's path and
-    # the field's.
+    # The field checks of one report. Each returns the field's value when it
+    # has the right shape, and otherwise refuses the report, naming the field.
     #
     # @api private
     class Check
