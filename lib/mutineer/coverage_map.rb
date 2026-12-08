@@ -220,6 +220,8 @@ module Mutineer
       @failed_clean_details = {}
       @clean_timeouts = {}
       @clean_check_seconds = nil
+      # True once a --since run's wide set passed together after its narrowed set failed (#722).
+      @wide_combined_passed = false
       @load_lines   = Set.new
       @load_methods = Set.new
       @timings      = {}

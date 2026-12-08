@@ -179,8 +179,10 @@ This gap is common in rushed tests and tests written by AI agents.
 3. **Map coverage and check unchanged tests.** Each test file runs with coverage to map lines to tests.
    `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. A fresh capture runs every
    test alone; a failure stops the run. With a cached map, only the tests that cover the sources run again,
-   alone and together, because a mutant runs only those tests. Under `--since`, only the tests of the
-   sources that hold a mutant run again. In a standalone run, a line that runs only
+   alone and together, because a mutant runs only those tests. Under `--since` (without `--only`), a reused
+   map checks only the tests of the sources that hold a mutant, so a red test outside that set does not stop
+   the run. When no test covers those sources, the wider set runs. A test that is captured (every test on a
+   fresh capture, or a test captured again) still runs alone, and its failure stops the run. In a standalone run, a line that runs only
    while the source loads does not count as coverage of every test. The conventionally paired test still
    covers that line. A `tests:` map entry does not count. With no conventionally paired test in the run,
    every test still covers it.

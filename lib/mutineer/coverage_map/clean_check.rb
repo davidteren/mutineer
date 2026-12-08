@@ -130,29 +130,59 @@ module Mutineer
 
       # Runs every successfully captured test of {#clean_check_test_paths}
       # together. Per-file capture can miss a failure that only appears when
-      # covering files share one process.
+      # covering files share one process. When the narrowed set of a --since
+      # run fails together, the wide set runs together too, as before #594.
+      # If the wide set passes, the run goes on with a warning (#722).
       #
       # @api private
       # @param after_fork [Proc, nil] boot-mode fork hook.
       # @return [void]
       def verify_combined_clean(after_fork: nil)
-        runnable = clean_check_test_paths.reject { |t| @failed_test_files.include?(relativize(t)) }
+        runnable = combined_clean_paths
         return if runnable.size < 2
         return unless @failed_clean_tests.empty?
 
-        timeout = combined_clean_timeout(runnable)
-        ok, detail, timed_out = timed_clean do
-          if @boot_path
-            fork_clean_pass?(runnable.map { |t| absolute(t) }, after_fork, timeout: timeout)
-          else
-            subprocess_clean_pass?(runnable, timeout: timeout)
-          end
-        end
-        if timed_out
+        ok, detail, timeout = combined_clean_pass(runnable, after_fork)
+        return if ok
+
+        wide = combined_clean_paths(narrow: false)
+        if !timeout && wide.size > runnable.size && combined_clean_pass(wide, after_fork).first
+          @wide_combined_passed = true
+          warn "[mutineer] clean check: the #{runnable.size} test files of the sources that hold a mutant " \
+               "failed together, but the #{wide.size} test files of every source passed together; the run goes on."
+        elsif timeout
           record_clean_timeout("combined suite", timeout)
-        elsif !ok
+        else
           record_failed_clean("combined suite", detail)
         end
+      end
+
+      # The tests of {#clean_check_test_paths} that captured without a failure.
+      #
+      # @api private
+      # @param narrow [Boolean] false gives the tests of every source.
+      # @return [Array<String>] the `--test` paths, in their order.
+      def combined_clean_paths(narrow: true)
+        clean_check_test_paths(narrow: narrow).reject { |t| @failed_test_files.include?(relativize(t)) }
+      end
+
+      # Runs `paths` together in one process, in a fork in boot mode.
+      #
+      # @api private
+      # @param paths [Array<String>] the `--test` paths to run.
+      # @param after_fork [Proc, nil] boot-mode fork hook.
+      # @return [Array(Boolean, String, Numeric)] passed, the failure detail,
+      #   and the deadline in seconds when the run timed out, else nil.
+      def combined_clean_pass(paths, after_fork)
+        timeout = combined_clean_timeout(paths)
+        ok, detail, timed_out = timed_clean do
+          if @boot_path
+            fork_clean_pass?(paths.map { |t| absolute(t) }, after_fork, timeout: timeout)
+          else
+            subprocess_clean_pass?(paths, timeout: timeout)
+          end
+        end
+        [ok, detail, (timeout if timed_out)]
       end
 
       # The combined clean check's deadline: {COMBINED_TIMEOUT_FACTOR} times the

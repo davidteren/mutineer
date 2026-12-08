@@ -1177,13 +1177,64 @@ class CoverageMapTest < Minitest::Test
     wide = narrow_unit_map(%w[c.rb])
     assert_equal %w[b_test.rb shared_test.rb a_test.rb], wide.send(:clean_check_test_paths),
                  "no test covers the source that holds a mutant: the wide set"
-    _, err = capture_io { wide.send(:warn_unchecked, "coverage cache hit", 2) }
+    _, err = capture_io { wide.send(:warn_unchecked, "coverage cache hit", %w[b_test.rb shared_test.rb]) }
     assert_includes err, "the clean check ran the 2 test files that cover the sources; 1 other test file"
     refute_includes err, "hold a mutant"
 
-    _, err = capture_io { narrow_unit_map(%w[a.rb]).send(:warn_unchecked, "coverage cache hit", 2) }
+    _, err = capture_io { narrow_unit_map(%w[a.rb]).send(:warn_unchecked, "coverage cache hit", %w[shared_test.rb a_test.rb]) }
     assert_includes err, "[mutineer] coverage cache hit: the clean check ran the 2 test files that cover the " \
                          "sources that hold a mutant; 1 other test file never runs with a mutant and was not checked."
+
+    # #722: a test captured again in this run ran alone, so it is not counted.
+    narrow = narrow_unit_map(%w[a.rb])
+    _, err = capture_io do
+      narrow.send(:warn_unchecked, "coverage cache hit", %w[shared_test.rb a_test.rb], recaptured: %w[b_test.rb])
+    end
+    assert_empty err
+    _, err = capture_io { narrow.send(:warn_unchecked, "coverage cache", %w[a_test.rb], recaptured: %w[a_test.rb]) }
+    assert_includes err, "the clean check ran the 1 test file that cover"
+    assert_includes err, "; 2 other test files never run", "a recaptured test in the set does not hide others"
+  end
+
+  # #722: a narrowed set that fails together is checked again on the wide
+  # set, as before #594. The run goes on only when the wide set passes.
+  def test_a_narrowed_combined_failure_is_checked_on_the_wide_set
+    { true => [], false => ["combined suite"] }.each do |wide_ok, failed|
+      map = narrow_unit_map(%w[a.rb])
+      runs = []
+      map.define_singleton_method(:subprocess_clean_pass?) do |paths, timeout:|
+        runs << paths
+        paths.size == 3 && wide_ok ? [true, "", false] : [false, "narrow boom", false]
+      end
+      _, err = capture_io { map.send(:verify_combined_clean) }
+      assert_equal [%w[shared_test.rb a_test.rb], %w[b_test.rb shared_test.rb a_test.rb]], runs
+      assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
+      if wide_ok
+        assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
+                             "but the 3 test files of every source passed together; the run goes on."
+        _, err = capture_io { map.send(:warn_unchecked, "coverage capture", %w[shared_test.rb a_test.rb], miss: true) }
+        assert_empty err, "the wide set ran together, so no test file was left out"
+      else
+        assert_equal "narrow boom", map.failed_clean_details["combined suite"]
+        assert_empty err
+      end
+    end
+  end
+
+  # A timeout, or a wide set no larger than the narrow one, runs nothing again.
+  def test_a_narrowed_combined_timeout_is_not_checked_again
+    map = narrow_unit_map(%w[a.rb])
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) { |paths, **| (runs << paths) && [false, "", true] }
+    map.send(:verify_combined_clean)
+    assert_equal 1, runs.size
+    assert_equal ["combined suite"], map.failed_clean_tests
+
+    map = narrow_unit_map(nil)
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) { |paths, **| (runs << paths) && [false, "boom", false] }
+    map.send(:verify_combined_clean)
+    assert_equal 1, runs.size, "no narrowing: the wide set already ran"
   end
 
   # The rule, not the example: every test a mutant of a held source can be
@@ -2807,7 +2858,7 @@ class CoverageMapTest < Minitest::Test
 
   def test_combined_clean_check_records_a_timeout_not_a_failure
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT, capture_timeout: 120)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     used = nil
     map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
       used = timeout
@@ -2825,7 +2876,7 @@ class CoverageMapTest < Minitest::Test
   def test_combined_clean_check_forwards_the_scaled_deadline
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT, capture_timeout: 120)
     map.timings.merge!("a_test.rb" => 100.0, "b_test.rb" => 60.1)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     used = nil
     map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
       used = timeout
@@ -2842,7 +2893,7 @@ class CoverageMapTest < Minitest::Test
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT,
                                     capture_timeout: 120, boot_path: "boot.rb")
     map.timings.merge!("a_test.rb" => 100.0, "b_test.rb" => 60.1)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     map.define_singleton_method(:subprocess_clean_pass?) { |*, **| flunk "boot mode must fork" }
     used = nil
     map.define_singleton_method(:fork_clean_pass?) do |_abs, _after_fork, timeout:|
