@@ -54,6 +54,37 @@ module Mutineer
       end
     end
 
+    # Records each DATABASE_URL value this process sets, so a password that
+    # code set and removed before its line was written is still hidden.
+    module EnvHook
+      # @return [String, nil]
+      def []=(key, value)
+        OutputFilter.seen_url(value) if key.to_s == "DATABASE_URL"
+        super
+      end
+
+      # @return [String, nil]
+      def store(key, value)
+        OutputFilter.seen_url(value) if key.to_s == "DATABASE_URL"
+        super
+      end
+
+      # @return [ENV]
+      def update(*, &)
+        super.tap { OutputFilter.seen_url(ENV.fetch("DATABASE_URL", nil)) }
+      end
+
+      # @return [ENV]
+      def merge!(*, &)
+        super.tap { OutputFilter.seen_url(ENV.fetch("DATABASE_URL", nil)) }
+      end
+
+      # @return [ENV]
+      def replace(*)
+        super.tap { OutputFilter.seen_url(ENV.fetch("DATABASE_URL", nil)) }
+      end
+    end
+
     # Drops a spawned program's output when its env hash sets a DATABASE_URL
     # this process's copier does not know. A URL set in ENV first is known:
     # the copier reads ENV. Process has no `system`, so it gets {SpawnHook}
@@ -133,6 +164,7 @@ module Mutineer
       @installed = true
       # What the process that reads this pipe knows, for {before_exec}.
       @install_url = ENV["DATABASE_URL"].to_s
+      seen_url(@install_url)
       hook_fork
       hook_exit!
       @thread = Thread.new { drain } # rubocop:disable ThreadSafety/NewThread
@@ -188,6 +220,7 @@ module Mutineer
       @fork_child = true
       # The parent's copier redacts with this URL, read before child code runs.
       @parent_url = ENV["DATABASE_URL"].to_s
+      seen_url(@parent_url)
       @installed = false
       @thread = nil
       @stopping = false
@@ -318,6 +351,32 @@ module Mutineer
       end
       Kernel.prepend(SystemHook)
       Kernel.singleton_class.prepend(SystemHook)
+      ENV.singleton_class.prepend(EnvHook)
+    end
+
+    # Every DATABASE_URL value this process had when it started the copier
+    # or set through ENV after that. Never cleared: a fork child inherits the
+    # list, and {uninstall} keeps it. {emit} and {diagnostic} redact with
+    # them, so a URL removed before the line was written still hides its
+    # password. Limits (#725): the newline buffer of
+    # {Redaction.take_redactable} does not use this list, and a URL set
+    # outside Ruby's ENV methods is not recorded.
+    #
+    # @return [Array<String>]
+    def seen_urls
+      @seen_urls || []
+    end
+
+    # Add `url` to {seen_urls}. Blank values are ignored. A new frozen array,
+    # so the copier thread never reads one that changes.
+    #
+    # @param url [String, nil]
+    # @return [void]
+    def seen_url(url)
+      value = url.to_s
+      return if value.empty? || seen_urls.include?(value)
+
+      @seen_urls = (seen_urls + [value]).freeze
     end
 
     # @return [void]
@@ -412,7 +471,7 @@ module Mutineer
       text = chunk.dup.force_encoding(Encoding::UTF_8)
       clean = text.dup
       clean.scrub! unless clean.valid_encoding?
-      redacted = Redaction.text(clean)
+      redacted = Redaction.text(clean, urls: seen_urls)
       # Unchanged text keeps the original bytes, including invalid ones.
       # A replaced secret is the redacted UTF-8 string.
       payload = redacted == clean ? chunk : redacted.b
@@ -431,7 +490,7 @@ module Mutineer
     def diagnostic(line)
       target = installed? ? @saved[:stderr] : nil
       if target
-        target.puts(Redaction.text(line))
+        target.puts(Redaction.text(line, urls: seen_urls))
       else
         STDERR.puts(line)
         STDERR.flush

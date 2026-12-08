@@ -349,9 +349,46 @@ class OutputFilterTest < Minitest::Test
     refute_includes err, "Qw3rTy9Zx"
   end
 
+  # A child sets DATABASE_URL, deletes it, then raises with the bare password.
+  # The error line still hides it: the copier keeps every URL the child set.
+  def test_a_child_error_line_hides_a_password_whose_url_was_deleted
+    result = nil
+    out, err = captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      result = Mutineer::Isolation.run do
+        $stderr = StringIO.new
+        ENV["DATABASE_URL"] = "postgres://u:Zq7xK9wPlm@h/db"
+        message = "connect failed Zq7xK9wPlm"
+        ENV.delete("DATABASE_URL")
+        raise message
+      end
+      Mutineer::OutputFilter.uninstall
+    end
+    assert_predicate result, :error?
+    assert_includes err, "[mutineer-child] RuntimeError: connect failed"
+    refute_includes out + err, "Zq7xK9wPlm"
+  end
+
+  # The URL the process had when it started the copier stays hidden after a
+  # test deletes it.
+  def test_the_installer_hides_a_url_it_had_at_install_after_a_delete
+    saved = ENV.fetch("DATABASE_URL", nil)
+    _, err = captured do
+      ENV["DATABASE_URL"] = "postgres://u:Hk4mPq8Vz@h/db"
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      ENV.delete("DATABASE_URL")
+      STDERR.puts "diag Hk4mPq8Vz end"
+      Mutineer::OutputFilter.uninstall
+    end
+    assert_includes err, "diag "
+    refute_includes err, "Hk4mPq8Vz"
+  ensure
+    saved ? ENV["DATABASE_URL"] = saved : ENV.delete("DATABASE_URL")
+  end
+
   # A child that replaced `$stderr` drops its descriptor bytes, so a
   # password it set and removed before the copier read the line never
-  # reaches the parent. The child's copier can no longer hide it.
+  # reaches the parent.
   def test_a_fork_child_with_a_replaced_stderr_does_not_forward_a_password
     out, err = captured do
       Mutineer::OutputFilter.install(streams: [:stderr])
