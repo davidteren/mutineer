@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "json"
 require "minitest/mock"
 require "open3"
 require "rbconfig"
@@ -281,6 +282,88 @@ class OutputFilterTest < Minitest::Test
     end
 
     assert_equal "leak [REDACTED] done\n", captured.string
+  end
+
+  # A fork child's copier runs late. Before #579 it wrote a line from the
+  # real descriptor into whatever `$stderr` held then, such as a later
+  # test's capture, which failed that test: a false kill.
+  def test_a_fork_child_does_not_copy_into_a_stream_it_replaced
+    report_r, report_w = IO.pipe
+    out, err = captured do
+      Mutineer::OutputFilter.install
+      pid = fork do
+        report_r.close
+        $stdout = StringIO.new
+        $stderr = StringIO.new
+        STDOUT.puts "late out"
+        STDERR.puts "late err"
+        Mutineer::OutputFilter.uninstall
+        report_w.write("#{$stdout.string}|#{$stderr.string}")
+        report_w.close
+        exit!(0)
+      end
+      report_w.close
+      Process.waitpid(pid)
+    end
+
+    assert_equal "|", report_r.read
+    assert_includes out, "late out"
+    assert_includes err, "late err"
+  ensure
+    [report_r, report_w].each { |io| io.close unless io.closed? }
+  end
+
+  # A child that inherits a replaced `$stderr` sends its descriptor bytes to
+  # the parent's pipe, so the parent's capture receives them (#579).
+  def test_a_parent_capture_receives_a_fork_childs_descriptor_bytes
+    capture = StringIO.new
+    captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      previous = $stderr
+      begin
+        $stderr = capture
+        pid = fork do
+          STDERR.puts "child line"
+          exit!(0)
+        end
+        Process.waitpid(pid)
+        Mutineer::OutputFilter.uninstall
+      ensure
+        $stderr = previous
+      end
+    end
+
+    assert_includes capture.string, "child line"
+  end
+
+  # The fixture of #579: a test writes to the real descriptor, then captures
+  # `$stderr` and asserts it is empty. In a plain run it passes, so every
+  # covered mutant survives. Before the fix, the mutant child's copier wrote
+  # the line into the capture, and each mutant was a false kill.
+  def test_a_line_on_the_real_stderr_does_not_kill_a_surviving_mutant
+    Dir.mktmpdir do |proj|
+      File.write(File.join(proj, "calc.rb"), "class Calc; def add(a, b) = a + b; end\n")
+      File.write(File.join(proj, "calc_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "calc"
+        class CalcTest < Minitest::Test
+          def test_add
+            Calc.new.add(1, 2)
+            _out, err = capture_io do
+              STDERR.puts "to the real descriptor" # the constant, not $stderr
+              sleep 0.3
+            end
+            assert_empty err
+          end
+        end
+      RUBY
+      out, err, status = mutineer("run", "calc.rb", "--test", "calc_test.rb", "--jobs", "1", "--format", "json",
+                                  chdir: proj, env: {})
+
+      summary = JSON.parse(out).fetch("summary")
+      assert_equal 0, summary.fetch("killed"), "#{out}\n#{err}\nexit #{status.exitstatus}"
+      assert_operator summary.fetch("survived"), :>, 0
+    end
   end
 
   # A grandchild that inherits the pipe must not make uninstall wait the way

@@ -10,7 +10,9 @@ module Mutineer
   # redacts it with the parent's environment. A program that would run with
   # a DATABASE_URL the parent does not know writes to the null device. A
   # `--test-command` Ruby process restores the captured descriptors before
-  # exec, and the next Ruby loads its own copier (#457).
+  # exec, and the next Ruby loads its own copier (#457). A fork child's
+  # copier always writes to the parent's pipe, never into a `$stdout` or
+  # `$stderr` the child replaced (#579).
   #
   # Stdlib only, so the app-side daemon can load this file. A chunk with no
   # password is copied unchanged, including its bytes.
@@ -421,13 +423,23 @@ module Mutineer
     # (a test capture). Otherwise write to the descriptor saved before
     # {install}, never back into the pipe.
     #
+    # A fork child always writes to the descriptor saved before {install},
+    # which is the parent's pipe (#579). The copier runs late, so a line a
+    # test wrote to the real descriptor could land in a later test's capture
+    # and fail it: a false kill. Two side effects: a child that inherits a
+    # replaced variable sends its bytes to the parent, whose copier writes
+    # them into the parent's replaced variable; and a child's last lines
+    # (the `[mutineer-child]` note, the flush at `exit!` or exec) reach the
+    # parent when a test left `$stderr` replaced. The process that installed
+    # the copier keeps the old rule. Issue #717 tracks that case.
+    #
     # @param stream [Symbol]
     # @param data [String]
     # @return [void]
     def write_out(stream, data)
       current = stream == :stdout ? $stdout : $stderr
       pipe = @stdio[stream]
-      target = current.equal?(pipe) ? @saved[stream] : current
+      target = @fork_child || current.equal?(pipe) ? @saved[stream] : current
       target&.write(data)
     rescue Errno::EPIPE, IOError
       nil
