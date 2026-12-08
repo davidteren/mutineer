@@ -662,7 +662,8 @@ such reports gives the matrix of a run over no mutants, with empty lists and `co
 `matrix merge` exits 0 on success. It exits 2, writes nothing on stdout, and names the problem when:
 
 - no report is given, or a report is missing, cannot be read or is not JSON.
-- a mutant `id` is in two reports, or twice in one. The message names the id and both files.
+- a mutant `id` is in two reports, or twice in one. The message names the id and the two files, or the
+  one file that lists it twice.
 - a report has no `matrix` block (run it with `--matrix --format json`).
 - a report is itself a merged document. Merge the reports it came from instead.
 - a report's `schema_version` is older than `1.5` or is not `1.x`, or its `summary.id_format` is not `2`.

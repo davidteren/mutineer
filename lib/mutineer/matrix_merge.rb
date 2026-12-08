@@ -104,7 +104,7 @@ module Mutineer
     # @api private
     # @param reports [Array<Mutineer::MatrixMerge::Report>]
     # @return [void]
-    # @raise [Mutineer::ConfigError] naming the id and both files.
+    # @raise [Mutineer::ConfigError] naming the id and the file or files it is in.
     def self.refuse_shared_mutants(reports)
       owner = {}
       reports.each do |report|

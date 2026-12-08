@@ -248,7 +248,7 @@ The merged matrix has the kill counts, blind tests and redundant tests that one 
 | Rule | Detail |
 | --- | --- |
 | Same code | Every report must come from the same code and tests. A report does not record its commit, so Mutineer cannot check this. |
-| Different mutants | A mutant in two reports, or twice in one, exits 2 and names the id and both files |
+| Different mutants | A mutant in two reports exits 2 and names the id and both files. A mutant twice in one report exits 2 and names the id and that file. |
 | Empty reports | A report whose matrix has no rows, such as a `--since` run with nothing to test, adds nothing |
 | Refused reports | A report without `--matrix`, already merged, older than schema `1.5`, or malformed exits 2 |
 | Test identity | File plus id. When reports name a test differently, the name that sorts first is kept. |
