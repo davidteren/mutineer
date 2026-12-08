@@ -153,11 +153,9 @@ class (#527). A superclass call also keeps its text in each of these cases:
 - it reads a local variable, other than a parameter of a block inside it, such as `class Row < Class.new(base)`;
 - it uses an instance, class or global variable;
 - it reads a constant that the same file builds again with a value that reload does not keep, or writes
-  with `const_set`. When a `const_set` name is computed, every constant counts, other than a core
-  constant such as `StandardError` read as `::StandardError`, `Object::StandardError`,
-  `::Object::StandardError` or a bare name outside a class or module body. When that `const_set` can
-  write into `Object`, no constant is exempt. A read through another parent, such as `IO::EOFError`, counts,
-  and so does the builder's own `Struct` or `Class` when that `const_set` may write that name;
+  with `const_set`. When a `const_set` name is computed, every constant counts, with the same core
+  constant exemption as for a kept builder (see the list below). The builder's own `Struct` or `Class`
+  counts when that `const_set` may write that name;
 - it calls a method that the same file defines, with any receiver, such as `class Point < point_base`, also
   through `send(:point_base)` or `method(:point_base).call`. A `send` or `method` call with a computed
   name counts in a file that defines a method (#533). The `Struct.new`, `Data.define` or `Class.new`
@@ -213,7 +211,7 @@ the class again on each load (#699):
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
   counts;
-- the builder's receiver is the core class: a file that opens or builds a constant named `Struct`,
+- the builder's receiver is the core class: a file that opens or rebuilds a constant named `Struct`,
   `Class`, `Module` or `Data` (`module Struct`) keeps no builder that calls it;
 - it is not a `Class.new(Parent)` whose `inherited` hook the file can change: when the file defines an
   `inherited` method, or opens the class `Parent` with a body that runs a statement other than a method
