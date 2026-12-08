@@ -2,9 +2,9 @@
 
 ## Last session handoff
 
-- **What this is:** Plans for the 13 open issues from Vladimir Dementyev's Fizzy report.
-- **What we finished:** The issue list is fixed and the planning run is in progress. No plan is validated yet.
-- **What you do next:** Read the plans in `docs/plans/` when the run ends, on branch `claude/vladimir-issues-planning-21adcb`.
+- **What this is:** Mutineer 2.0 is built on the `integration/v2.0` branch, but it is not released yet.
+- **What we finished:** Every item from Vladimir Dementyev's Fizzy report (#474) is closed or built for 2.0.
+- **What you do next:** Work through every open item on the 2.0 release checklist (#284). Start with a Postgres app test, or write down why we skip it.
 
 ## Open for Claude
 - (nothing open)
