@@ -238,12 +238,14 @@ Mutineer 1.8.x and earlier take it as a file name, so with such a gem the step s
 
 ## Reuse main's coverage map on pull requests
 
-A pull request run can reuse the coverage map that a run on `main` saved. The run then captures again only the tests that cover a source whose method bodies changed, not every test ([#558](https://github.com/davidteren/mutineer/issues/558)).
-Three rules make this work:
+A pull request run can reuse the coverage map that a run on `main` saved. When the pull request changes only method bodies of the sources and test files, the run captures again only the tests that cover a changed source, and the changed tests, not every test ([#558](https://github.com/davidteren/mutineer/issues/558)).
+Any other file that git lists as changed captures every test: a `CHANGELOG.md`, a doc, a workflow file, a view or a lock file. So the saving is largest for pull requests that change code only; a pull request that also updates the CHANGELOG captures every test, as it does today without the cache.
+Four rules make this work:
 
 1. Pass the **same source folders** on `main` and on the pull request. Let `--since` (the Action's default on `pull_request`) pick the changed lines. Do not pass only the changed files as sources: standalone capture loads every source, so another source list changes what each test ran, and the run captures every test.
 2. Only `main` saves the cache. A map that a `pull_request` run saves at its merge commit is not reused by a later run ([#603](https://github.com/davidteren/mutineer/issues/603)).
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
+4. Keep `since_paired_tests` off. It runs a different test list on the pull request, so the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
 
 The pull request restores the map that `main` saved at the base commit that GitHub merged the pull request into (`github.event.pull_request.base.sha`). The merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
 
@@ -280,18 +282,18 @@ jobs:
           key: mutineer-coverage-${{ runner.os }}-${{ github.sha }}
 ```
 
-When the map is reused, the run prints `[mutineer] coverage cache: recaptured N of M test files; kept K.`
+When the run recaptures only part of the map, it prints `[mutineer] coverage cache: recaptured N of M test files; kept K.`
 When it cannot reuse the map, it prints one line that says why and ends with `capturing every test.` The common causes:
 
 | Change in the pull request | What the line names |
 |----------------------------|---------------------|
 | A file that a test loads and that is not a source (a helper, a support file) | That file. Per-test load records would narrow this ([#738](https://github.com/davidteren/mutineer/issues/738)) |
-| A file that git lists as changed and that is not Ruby (a view, a fixture, a lock file) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
+| Any other file that git lists as changed (a view, a fixture, a lock file, a doc, the CHANGELOG, a Ruby file no test loads) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
 | A class-body edit, or a method added or removed | The source |
 | A method that ran while its file loaded | The source |
 | An added or removed source file, or another source list | The sources it adds or drops |
 | A map from an older Mutineer, or a cache file that is not a saved map | That cause |
-| A `--require` file, the boot file, the load paths, the framework, the test seed or the Mutineer version | The kind of input |
+| A `--require` file, the boot file, the strategy, the load paths, the framework, the test seed, or a Mutineer version that records the map another way | The inputs it checks |
 | Another `PARALLEL_WORKERS` value | Both values |
 | A commit that is not in the checkout | The commit, and the `fetch-depth: 0` fix |
 

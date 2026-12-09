@@ -228,7 +228,7 @@ since the run that saved it:
 - the test seed;
 - a Mutineer upgrade that changes what a capture records. Not every upgrade does. The fix for
   [#673](https://github.com/davidteren/mutineer/issues/673) does: a map saved before it may come from the base test
-  database, not a worker database. The run prints no line for this recapture. `--coverage-from` also refuses a capture saved before it;
+  database, not a worker database. The run prints one line that says why it captures every test. `--coverage-from` also refuses a capture saved before it;
 - the strategy of an in-process `--rails` or `--boot` run: `redefine` loads the class of every source before the
   capture and `reload` does not, so their maps differ (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596));
 - any other file below the project root that git lists: a tracked file that differs from the commit, or an
@@ -243,6 +243,9 @@ When a file of the last item, a file that changed during the last run, or a git 
 Mutineer prints one line on stderr that says why. With more than three paths, the line names three and counts the rest; `--verbose` then adds one
 line for each path (not for a `--coverage-from` refusal). Each line starts with `[mutineer] coverage cache: ` (an accepted `--coverage-from`
 capture uses `[mutineer] --coverage-from: ` for the no-git line, which says `capture it again`).
+Every other cause of a full capture prints one such line too, which names the cause, such as a loaded file that is not a source,
+a class-body edit or another source list (1.12.0, [#558](https://github.com/davidteren/mutineer/issues/558); the full list is in
+[Reuse main's coverage map on pull requests](ci.md#reuse-mains-coverage-map-on-pull-requests)). A missing cache file prints no line.
 
 | Line you see | What it means | What to do |
 |---|---|---|
@@ -256,7 +259,8 @@ capture uses `[mutineer] --coverage-from: ` for the no-git line, which says `cap
 | `git gives no answer for this project (no repository, git is not installed, or git ignores or refuses the folder), so an edit to a view, a fixture or a lock file is not seen; after such an edit, delete .mutineer/coverage.json (https://github.com/davidteren/mutineer/issues/602).` | The map is reused, but only the other checks ran. This line prints on each run that reuses a map. | After an edit to a file that is not Ruby, delete `coverage.json` in the cache directory once. A file under a `load_path` directory needs no such step, except a file in a folder reached through a symlink ([#602](https://github.com/davidteren/mutineer/issues/602)). |
 
 A map saved by a Mutineer older than 1.11.0 holds no git record. The first run after the upgrade captures
-every test once, with no line. A changed Ruby file that the tests loaded also captures every test with no line.
+every test once, and the line says the saved map is from an older Mutineer. A changed Ruby file that the tests
+loaded and that is not a source also captures every test, and the line names that file.
 
 For an in-process `--rails` or `--boot` run, `--coverage-from` applies the same checks to the capture.
 Instead of a capture of every test, the run exits 2

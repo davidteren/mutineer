@@ -19,8 +19,9 @@ module Mutineer
       PAIRING_CHANGED = "the tests that pair with a source by name differ from the saved map"
 
       # The reason when {#run_inputs_digest} differs from the saved map's.
-      RUN_INPUTS_CHANGED = "a --require file, the boot file, the load paths or a file in them, the framework, " \
-                           "the test seed or the Mutineer version differs from the saved map"
+      RUN_INPUTS_CHANGED = "a --require file, the boot file, the strategy, the load paths or a file in them, " \
+                           "the framework, the test seed or another run input differs from the saved map, or " \
+                           "this Mutineer version records the map another way"
 
       private
 
