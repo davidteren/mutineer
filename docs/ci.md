@@ -240,12 +240,15 @@ Mutineer 1.8.x and earlier take it as a file name, so with such a gem the step s
 
 A pull request run can reuse the coverage map that a run on `main` saved. When the pull request changes only method bodies of the sources and test files, the run captures again only the tests that cover a changed source, and the changed tests, not every test ([#558](https://github.com/davidteren/mutineer/issues/558)).
 Any other file that git lists as changed captures every test: a `CHANGELOG.md`, a doc, a workflow file, a view or a lock file. So the saving is largest for pull requests that change code only; a pull request that also updates the CHANGELOG captures every test, as it does today without the cache.
+On 133 merged pull requests of one Rails app (measured 27 Nov 2026), 26 (20%) changed only tests and method bodies. Expect a saving on about that share of pull requests.
 Four rules make this work:
 
 1. Pass the **same source folders** on `main` and on the pull request. Let `--since` (the Action's default on `pull_request`) pick the changed lines. Do not pass only the changed files as sources: standalone capture loads every source, so another source list changes what each test ran, and the run captures every test.
 2. Only `main` saves the cache. A map that a `pull_request` run saves at its merge commit is not reused by a later run ([#603](https://github.com/davidteren/mutineer/issues/603)).
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
 4. Keep `since_paired_tests` off. It runs a different test list on the pull request, so the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
+
+On a push to `main`, this workflow runs a full scan (`since: none`), because only a run with a mutant saves the map. A full scan runs every mutant of every source. Use this recipe only where a full scan fits the time limit of the job. A run that builds and saves the map with no mutant is issue [#739](https://github.com/davidteren/mutineer/issues/739).
 
 The pull request restores the map that `main` saved at the base commit that GitHub merged the pull request into (`github.event.pull_request.base.sha`). The merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
 
@@ -288,7 +291,7 @@ When it cannot reuse a restored map, it prints one line that says why and ends w
 
 | Change in the pull request | What the line names |
 |----------------------------|---------------------|
-| A file that a test loads and that is not a source (a helper, a support file) | That file. Per-test load records would narrow this ([#738](https://github.com/davidteren/mutineer/issues/738)) |
+| A file that a test loads and that is not a source (a helper, a support file) | That file. Issue [#738](https://github.com/davidteren/mutineer/issues/738) tracks this limit |
 | Any other file that git lists as changed (a view, a fixture, a lock file, a doc, the CHANGELOG, a Ruby file no test loads) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
 | A class-body edit, or a method added or removed | The source |
 | A method that ran while its file loaded | The source |

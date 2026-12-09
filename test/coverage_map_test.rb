@@ -2043,10 +2043,10 @@ class CoverageMapTest < Minitest::Test
                        Mutineer::CoverageMap::Cache::RUN_INPUTS_CHANGED],
       "class body" => [->(dir, _saved) { src_edit.(dir, "class StandalonePrice", "class StandalonePrice # edited") }, nil,
                        "lib/price.rb changed outside a method body"],
-      "method count" => [lambda do |dir, saved|
+      "line table rows" => [lambda do |dir, saved|
                            saved["def_lines"]["lib/price.rb"].pop
                            src_edit.(dir, "n * 2", "n * 2 + 0")
-                         end, nil, "a method was added or removed in lib/price.rb"],
+                         end, nil, Mutineer::CoverageMap::Cache::OLDER_MAP],
       "load method" => [->(dir, _saved) { src_edit.(dir, "n + 9", "n + 8 + 1") }, nil,
                         "a method that ran while lib/price.rb loaded changed"],
       "every test" => [lambda do |dir, _saved|

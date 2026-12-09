@@ -75,7 +75,8 @@ File: `lib/mutineer/coverage_map/cache.rb`, and the caller in
   - source list differs from the cached one.
   - skeleton changed: "the class body of <file> changed" (not only a method body).
   - `moved_sources` nil without its own message (table missing or row count
-    changed): "a method was added or removed in <file>" or the plain form.
+    changed): the older-map reason (an added or removed method changes the
+    skeleton first, so a row count that differs means a damaged table).
   - `pairing_sets_changed?`: "the tests paired with a source changed".
   - recapture covers every test: "every test changed or covers a changed source".
 - Silence stays for: no cache file, and a full cache hit.

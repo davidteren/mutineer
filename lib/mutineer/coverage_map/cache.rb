@@ -250,9 +250,10 @@ module Mutineer
 
       # The changed sources whose method bodies gained or lost lines, each
       # with its saved and current line tables, or the reason the lines
-      # cannot be moved: a saved table is missing or malformed, the row
-      # count changed (a method was added or removed), or a moved source
-      # reads `__LINE__` (#597, limit #724).
+      # cannot be moved: a saved table is missing, malformed or has another
+      # row count, or a moved source reads `__LINE__` (#597, limit #724).
+      # An added or removed method changes the skeleton, which the caller
+      # checks first, so a row count that differs means a damaged table.
       #
       # @api private
       # @param saved [Object] the `"def_lines"` entry of a parsed coverage.json.
@@ -268,7 +269,7 @@ module Mutineer
           new_table = body_line_table(absolute(rel))
           return OLDER_MAP unless well_formed_line_table?(old_table)
           return "#{printable_path(rel)} cannot be parsed" unless new_table
-          return "a method was added or removed in #{printable_path(rel)}" unless old_table.size == new_table.size
+          return OLDER_MAP unless old_table.size == new_table.size
           next if old_table == new_table
 
           return "lines moved in #{printable_path(rel)} and it reads __LINE__" if reads_line?(absolute(rel))
