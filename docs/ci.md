@@ -277,6 +277,7 @@ jobs:
         with:
           sources: lib/                     # the same folders on main and on pull requests
           since: ${{ github.event_name == 'push' && 'none' || '' }}
+          use-bundler: "true"               # mutineer and your test framework in the Gemfile
           extra-args: "--no-fail-fast"
       - uses: actions/cache/save@v6
         if: github.event_name == 'push' && always()
