@@ -385,6 +385,7 @@ module Mutineer
         return { "fallback_unchecked" => true } unless cmap && error.is_a?(StandardError)
 
         cmap.verify_fallback_clean(after_fork: coverage_after_fork)
+        Coverage.suspend if Coverage.running? # as after a build: mutants need no coverage (#228)
         { "failed_clean_tests" => cmap.failed_clean_tests, "failed_clean_details" => cmap.failed_clean_details,
           "clean_timeouts" => cmap.clean_timeouts, "clean_check_seconds" => cmap.clean_check_seconds }
       rescue StandardError => e

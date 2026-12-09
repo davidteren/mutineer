@@ -181,11 +181,10 @@ module Mutineer
       # @api private
       # @param paths [Array<String>] the `--test` paths to run.
       # @param after_fork [Proc, nil] boot-mode fork hook.
-      # @param timeout [Numeric, nil] the deadline; nil uses {#combined_clean_timeout}.
       # @return [Array(Boolean, String, Numeric, nil)] passed, the failure detail,
       #   and the deadline in seconds when the run timed out, else nil.
-      def combined_clean_pass(paths, after_fork, timeout: nil)
-        timeout ||= combined_clean_timeout(paths)
+      def combined_clean_pass(paths, after_fork)
+        timeout = combined_clean_timeout(paths)
         ok, detail, timed_out = timed_clean do
           if @boot_path
             fork_clean_pass?(paths.map { |t| absolute(t) }, after_fork, timeout: timeout)

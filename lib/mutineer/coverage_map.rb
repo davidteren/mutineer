@@ -267,10 +267,7 @@ module Mutineer
     # @param after_fork [Proc, nil] boot-mode fork hook.
     # @return [void]
     def verify_fallback_clean(after_fork: nil)
-      # A build that failed early has no timings, so allow each file its own
-      # capture deadline: a slow green suite must not stop where it ran before.
-      deadline = [combined_clean_timeout(@test_paths), @capture_timeout * @test_paths.size].max
-      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork, timeout: deadline)
+      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork)
       if timeout
         record_clean_timeout(FALLBACK_CLEAN_LABEL, timeout)
       elsif !ok

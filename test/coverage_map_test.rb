@@ -1393,6 +1393,20 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #729: a fallback check that hits its deadline stops the run with the
+  # timeout message, which names the check and --capture-timeout.
+  def test_a_fallback_check_that_times_out_names_the_check
+    cmap = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: Dir.pwd)
+    cmap.instance_variable_set(:@test_paths, %w[a_test.rb b_test.rb])
+    def cmap.combined_clean_pass(paths, _after_fork) = [false, "", paths.size * 10]
+    cmap.verify_fallback_clean
+    label = Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
+    assert_equal({ label => 20 }, cmap.clean_timeouts)
+    error = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(cmap) }
+    assert_includes error.message, "the clean check before the daemon's fallback"
+    assert_includes error.message, "--capture-timeout"
+  end
+
   # A DaemonServer set up to build the shared fixture's map by fork into a
   # temporary cache folder. Yields the server and the cache folder.
   def with_daemon_build(mutant_sources: nil)

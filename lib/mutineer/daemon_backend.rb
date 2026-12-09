@@ -344,7 +344,7 @@ module Mutineer
       # as a kill, so stop instead.
       if data.is_a?(Hash) && data["error"] && data["fallback_unchecked"]
         raise SmokeCheckError, "the daemon could not build the coverage map (" \
-                               "#{DaemonClient.with_load_env_hint(data["error"])}), and could not run the " \
+                               "#{DaemonClient.with_load_env_hint(data["error"])}), and could not check the " \
                                "unmutated --test files either. Without a map every mutant runs every --test file, " \
                                "so a failing one would count as a kill. Fix the cause and run again."
       end
