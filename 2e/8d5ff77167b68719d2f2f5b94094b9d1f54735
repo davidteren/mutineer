@@ -1,0 +1,49 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_7e32167d469d48::t_1d0abbd999de54 15
+CHANGELOG.md
+  s_7e32167d469d48::t_e54c27eaf2b393 18
+docs/json-schema.md
+  s_7e32167d469d48::t_7f8e6e53574b2e 210-211,217-218
+lib/mutineer/project.rb
+  s_7e32167d469d48::t_4fe1f4c10446d0 91-92,133-136,148-151,157-158,248-250,291-292,365-377,379
+test/call_superclass_reload_test.rb
+  s_7e32167d469d48::t_4f0c2e24202494 915-917,931-946
+test/fixtures/builder_argument_i.rb
+  s_b006c6e07444e8::t_fc46dfc85d4162 1-12
+test/fixtures/builder_argument_i_holders.rb
+  s_7e32167d469d48::t_25f09617c86907 1-10
+test/fixtures/builder_argument_i_test.rb
+  s_7e32167d469d48::t_c2746af70e7e18 1-10
+test/fixtures/builder_argument_j.rb
+  s_7e32167d469d48::t_642d94c53d41b6 1-12
+test/fixtures/builder_argument_j_holders.rb
+  s_7e32167d469d48::t_e85ed2e633d691 1-6
+test/fixtures/builder_argument_j_test.rb
+  s_7e32167d469d48::t_6909c25bb2febc 1-11
+test/project_test.rb
+  s_7e32167d469d48::t_cb917505fc8866 2107-2110,2122-2126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e8d5ff77167b68719d2f2f5b94094b9d1f54735",
+  "prompts": {},
+  "sessions": {
+    "s_7e32167d469d48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b76acab0-8d49-4232-8caf-fb59237e1aed",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    },
+    "s_b006c6e07444e8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cac02427-72c2-402e-9e19-78171981a812",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
