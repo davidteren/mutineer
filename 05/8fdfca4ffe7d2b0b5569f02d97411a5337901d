@@ -1,0 +1,19 @@
+CHANGELOG.md
+  s_fc86bbe453caa3::t_a17c214fd3beb9 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "058fdfca4ffe7d2b0b5569f02d97411a5337901d",
+  "prompts": {},
+  "sessions": {
+    "s_fc86bbe453caa3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c1a414a6-32c1-4491-be85-47bff44c7d2c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
