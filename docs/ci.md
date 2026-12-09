@@ -240,7 +240,7 @@ Mutineer 1.8.x and earlier take it as a file name, so with such a gem the step s
 
 A pull request run can reuse the coverage map that a run on `main` saved. When the pull request changes only method bodies of the sources and test files, the run captures again only the tests that cover a changed source, and the changed tests, not every test ([#558](https://github.com/davidteren/mutineer/issues/558)).
 Any other file that git lists as changed captures every test: a `CHANGELOG.md`, a doc, a workflow file, a view or a lock file. So the saving is largest for pull requests that change code only; a pull request that also updates the CHANGELOG captures every test, as it does today without the cache.
-On 133 merged pull requests of one Rails app (measured 27 Nov 2026), 26 (20%) changed only tests and method bodies. Expect a saving on about that share of pull requests.
+Of 133 merged pull requests of one Rails app that change a source (measured 27 Nov 2026), 26 (20%) changed only tests, docs and method bodies. A changed doc still captures every test, so expect a saving on at most that share.
 Four rules make this work:
 
 1. Pass the **same source folders** on `main` and on the pull request. Let `--since` (the Action's default on `pull_request`) pick the changed lines. Do not pass only the changed files as sources: standalone capture loads every source, so another source list changes what each test ran, and the run captures every test.
