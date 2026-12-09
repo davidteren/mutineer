@@ -72,10 +72,16 @@ module Mutineer
         end
 
         plan = partial_plan(cached)
-        if plan && apply_partial(plan, plan["cached"] || cached, after_fork)
-          warn "[mutineer] coverage cache: #{note}." if note
-          return self
+        if plan.is_a?(Hash)
+          if apply_partial(plan, plan["cached"], after_fork)
+            warn "[mutineer] coverage cache: #{note}." if note
+            return self
+          end
+          plan = "a recaptured test saw other lines run while the files loaded than the saved map records"
         end
+        # Every fallback to a full capture says why, so a CI run that reuses
+        # main's map can tell what to fix (#558).
+        warn "[mutineer] coverage cache: #{plan}; capturing every test." if plan
 
         yield
         verify_combined_clean(after_fork: after_fork)
