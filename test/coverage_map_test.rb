@@ -2032,6 +2032,8 @@ class CoverageMapTest < Minitest::Test
     cases = {
       "older map" => [->(_dir, saved) { saved.delete("skeletons") }, nil,
                       "the saved map is from an older Mutineer or is malformed"],
+      "no load-line pairs" => [->(_dir, saved) { saved.delete("load_line_pairs") }, nil,
+                               "the saved map is from an older Mutineer or is malformed"],
       "PARALLEL_WORKERS" => [->(_dir, saved) { saved["parallel_workers"] = "4" }, nil,
                              "PARALLEL_WORKERS is nil and the saved map has \"4\""],
       "run inputs" => [lambda do |dir, saved|
@@ -2056,8 +2058,7 @@ class CoverageMapTest < Minitest::Test
                           Mutineer::CoverageMap.new(source_paths: %w[lib/price.rb], test_paths: PARTIAL_TESTS,
                                                     cache_dir: cache, project_root: dir).build_or_load
                         end,
-                        "the run's source list differs from the saved map (it drops lib/shelf.rb); pass the " \
-                        "same source folders as the run that saved it"],
+                        "the run's source list differs from the saved map (it drops lib/shelf.rb)"],
       "pairing" => [->(_dir, _saved) {}, ->(dir, cache) { partial_map(dir, cache, tests: PARTIAL_TESTS - %w[test/shelf_test.rb]) },
                     Mutineer::CoverageMap::Cache::PAIRING_CHANGED, ALL_PARTIAL_FILES - %w[shelf_test.rb]]
     }
@@ -2836,8 +2837,11 @@ class CoverageMapTest < Minitest::Test
   def test_corrupt_cache_is_rebuilt
     dir = Dir.mktmpdir("mutineer-cache")
     File.write(File.join(dir, "coverage.json"), "{not valid json")
-    map = build([STRONG_TEST], cache_dir: dir)
+    map = nil
+    _out, err = capture_io { map = build([STRONG_TEST], cache_dir: dir) }
     assert map.phase_a_ran
+    assert_includes err, "[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; " \
+                         "capturing every test."
     refute_empty map.tests_for(CALC, line_of("a + b"))
   end
 

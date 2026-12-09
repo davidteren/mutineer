@@ -36,8 +36,12 @@ module Mutineer
         return reuse_capture(after_fork) if @coverage_from
 
         cached = read_cache
-        # A cache from before the work-tree record (#595) rebuilds once.
-        cached = nil unless cached.is_a?(Hash) && well_formed_work_tree?(cached["work_tree"])
+        # A cache from before the work-tree record (#595), or a file that is
+        # not a saved map, rebuilds once and says so (#558).
+        unless cached.is_a?(Hash) && well_formed_work_tree?(cached["work_tree"])
+          warn "[mutineer] coverage cache: #{Cache::OLDER_MAP}; capturing every test." if File.exist?(cache_path)
+          cached = nil
+        end
         reason, note, paths = cached ? work_tree_refusal(cached) : nil
         if reason
           warn "[mutineer] coverage cache: #{reason}; capturing every test."

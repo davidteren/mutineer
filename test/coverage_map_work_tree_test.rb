@@ -536,7 +536,8 @@ class CoverageMapWorkTreeTest < Minitest::Test
     assert_equal :full, kind(build)
   end
 
-  def test_a_cache_with_no_or_a_malformed_work_tree_record_captures_every_test_with_no_line
+  # It says why (#558).
+  def test_a_cache_with_no_or_a_malformed_work_tree_record_captures_every_test_and_says_why
     [->(data) { data.delete("work_tree") }, ->(data) { data["work_tree"]["dirty"] = [] },
      ->(data) { data["work_tree"] = "abc" }].each_with_index do |change, i|
       teardown
@@ -546,7 +547,8 @@ class CoverageMapWorkTreeTest < Minitest::Test
       edit_cache(&change)
       run = build
       assert_equal :full, kind(run), i
-      assert_empty lines(run), i
+      assert_equal ["[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; " \
+                    "capturing every test."], lines(run), i
     end
   end
 

@@ -245,7 +245,7 @@ Three rules make this work:
 2. Only `main` saves the cache. A map that a `pull_request` run saves at its merge commit is not reused by a later run ([#603](https://github.com/davidteren/mutineer/issues/603)).
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
 
-The pull request restores the map that `main` saved at the pull request's base commit (its merge base with `main`). When `main` saved no map at that commit, it restores the newest map from `main`.
+The pull request restores the map that `main` saved at the base commit that GitHub merged the pull request into (`github.event.pull_request.base.sha`). The merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
 
 ```yaml
 name: Mutineer
@@ -289,7 +289,8 @@ When it cannot reuse the map, it prints one line that says why and ends with `ca
 | A file that git lists as changed and that is not Ruby (a view, a fixture, a lock file) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
 | A class-body edit, or a method added or removed | The source |
 | A method that ran while its file loaded | The source |
-| An added or removed source, or another source list | The sources it adds or drops |
+| An added or removed source file, or another source list | The sources it adds or drops |
+| A map from an older Mutineer, or a cache file that is not a saved map | That cause |
 | A `--require` file, the boot file, the load paths, the framework, the test seed or the Mutineer version | The kind of input |
 | Another `PARALLEL_WORKERS` value | Both values |
 | A commit that is not in the checkout | The commit, and the `fetch-depth: 0` fix |

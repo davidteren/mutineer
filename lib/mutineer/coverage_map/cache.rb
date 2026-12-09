@@ -142,7 +142,7 @@ module Mutineer
                well_formed_timings?(cached["timings"]) && cached["dependencies"].is_a?(Hash) &&
                cached["load_method_bodies"].is_a?(Hash) &&
                tests.is_a?(Hash) && sources.is_a?(Hash) && skeletons.is_a?(Hash) &&
-               (@boot_path || cached[NARROW_LOAD_LINES] == true)
+               (@boot_path || (cached[NARROW_LOAD_LINES] == true && cached[LOAD_LINE_PAIRS].is_a?(Hash)))
           return OLDER_MAP
         end
 
@@ -209,7 +209,8 @@ module Mutineer
 
       # The reason when the run's sources are not the saved map's, or nil.
       # Standalone capture loads every source, so another source list
-      # changes what each test ran (#558).
+      # changes what each test ran (#558). A source added or removed in the
+      # same folders also differs, so the line gives no fix.
       #
       # @api private
       # @param saved [Array<String>] project-relative sources of the saved map.
@@ -228,8 +229,7 @@ module Mutineer
         parts = []
         parts << "adds #{name.(added)}" if added.any?
         parts << "drops #{name.(gone)}" if gone.any?
-        "the run's source list differs from the saved map (it #{parts.join(' and ')}); pass the same source " \
-          "folders as the run that saved it"
+        "the run's source list differs from the saved map (it #{parts.join(' and ')})"
       end
 
       # The reason when a method that ran while `rel` loaded changed (#597).
