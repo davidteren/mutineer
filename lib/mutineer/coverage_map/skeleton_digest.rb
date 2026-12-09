@@ -23,10 +23,10 @@ module Mutineer
         @source_paths.to_h { |path| [relativize(absolute(path)), source_skeleton_digest(absolute(path))] }
       end
 
-      # Digest of `abs` with each method body blanked, plus the line of every
-      # `def`. Two files match when the edit is inside method bodies and no
-      # line moved. A comment outside a body, a class-body statement, and an
-      # added or removed line do not match.
+      # Digest of `abs` with each method body blanked. Two files match when
+      # every edit is inside method bodies, also when the edit adds or removes
+      # lines (#597): {#body_line_table} then tells where each line moved. A
+      # comment outside a body or a class-body statement does not match.
       #
       # @api private
       # @param abs [String] absolute source path.
@@ -37,22 +37,150 @@ module Mutineer
         return nil unless result.errors.empty?
 
         ranges = []
-        tuples = []
         each_def(result.value) do |node|
-          loc = node.body&.location
           range = body_byte_range(node)
           ranges << range if range
-          tuples << [node.location.start_line, node.location.start_column, loc&.start_line, loc&.end_line]
         end
-        digest = Digest::SHA256.new
-        digest.update(blank_method_bodies(source, ranges))
-        tuples.sort.each do |tuple|
-          digest.update("\0")
-          digest.update(tuple.map { |part| part.nil? ? "-" : part.to_s }.join(":"))
-        end
-        digest.hexdigest
+        Digest::SHA256.hexdigest(blank_method_bodies(source, ranges))
       rescue SystemCallError
         nil
+      end
+
+      # The line table of each source, by project-relative path, for the
+      # `"def_lines"` key of the cache (#597). Nil for a file that does not parse.
+      #
+      # @api private
+      # @return [Hash{String => Array<Array(Integer, Integer)>, nil}]
+      def def_line_tables
+        @source_paths.to_h { |path| [relativize(absolute(path)), body_line_table(absolute(path))] }
+      end
+
+      # One row `[first_line, last_line]` for each outermost method-body range
+      # of `abs` ({#body_byte_range}), in source order. A `def` inside the body
+      # of another `def` has no row: the outer row covers it.
+      #
+      # @api private
+      # @param abs [String] absolute source path.
+      # @return [Array<Array(Integer, Integer)>, nil] nil when the file does not parse.
+      def body_line_table(abs)
+        result = Prism.parse(File.binread(abs))
+        return nil unless result.errors.empty?
+
+        outer_body_ranges(result.value).map do |start, finish|
+          [result.source.line(start), result.source.line(finish - 1)]
+        end
+      rescue SystemCallError
+        nil
+      end
+
+      # The outermost method-body byte ranges under `root`, in source order.
+      #
+      # @api private
+      # @param root [Prism::Node] parsed program.
+      # @return [Array<Array(Integer, Integer)>] half-open byte ranges.
+      def outer_body_ranges(root)
+        ranges = []
+        each_def(root) do |node|
+          range = body_byte_range(node)
+          next unless range
+          next if ranges.any? { |start, finish| start <= range[0] && range[1] <= finish }
+
+          ranges << range
+        end
+        ranges.sort
+      end
+
+      # Methods that read a line number at run time. A kept test can call one
+      # on a moved source with no line of that source running (#597).
+      RUN_TIME_LINE_READERS = %i[caller caller_locations source_location const_source_location].freeze
+
+      # True when `abs` reads `__LINE__` anywhere. That value changes when a
+      # body above it gains or loses a line, also inside a method that runs
+      # while the file loads, so a moved line can change what a kept test
+      # sees (#597).
+      #
+      # @api private
+      # @param abs [String] absolute source path.
+      # @return [Boolean] true also when the file cannot be read or parsed.
+      def reads_line?(abs)
+        any_node?(abs) { |node| node.is_a?(Prism::SourceLineNode) }
+      end
+
+      # The first project file, among the run's sources and tests and the
+      # project files the last capture loaded, that calls a method in
+      # {RUN_TIME_LINE_READERS}, or names one as a symbol (`&:source_location`,
+      # `send(:caller)`). Nil when nothing moved or none does.
+      #
+      # @api private
+      # @param cached [Hash] parsed coverage.json.
+      # @param moved [Hash] from {#moved_sources}.
+      # @return [String, nil] project-relative path.
+      def run_time_line_reader(cached, moved)
+        return nil if moved.empty?
+
+        deps = cached["dependencies"]
+        rels = source_rels.to_a + test_fingerprints.keys + (deps.is_a?(Hash) ? deps.keys : [])
+        rels.uniq.sort.find do |rel|
+          any_node?(absolute(rel)) do |node|
+            name = case node
+                   when Prism::CallNode then node.name
+                   when Prism::SymbolNode then node.unescaped.to_sym
+                   end
+            RUN_TIME_LINE_READERS.include?(name)
+          end
+        end
+      end
+
+      # True when a node of the parsed `abs` matches the block.
+      #
+      # @api private
+      # @param abs [String] absolute path.
+      # @yieldparam node [Prism::Node]
+      # @return [Boolean] true also when the file cannot be read or parsed.
+      def any_node?(abs)
+        result = Prism.parse(File.binread(abs))
+        return true unless result.errors.empty?
+
+        found = false
+        walk = lambda do |node|
+          next if found || !node.is_a?(Prism::Node)
+
+          found = yield(node)
+          node.child_nodes.each(&walk)
+        end
+        walk.call(result.value)
+        found
+      rescue SystemCallError
+        true
+      end
+
+      # Where `line` of the old file is in the new file, when only method
+      # bodies changed. The two tables have the same number of rows. A line
+      # outside every old body, or on the first line of one, moves by the
+      # line counts the bodies above it gained or lost. A later line of a
+      # body moves the same way when that body kept its line count, and has
+      # no new place when it did not. A one-line body that gained lines has
+      # no new place either: text after it on that line moved, text before
+      # it did not.
+      #
+      # @api private
+      # @param old_table [Array<Array(Integer, Integer)>] the saved {#body_line_table}.
+      # @param new_table [Array<Array(Integer, Integer)>] the current {#body_line_table}.
+      # @param line [Integer] a line of the old file.
+      # @return [Integer, nil] the new line, or nil when it has no new place.
+      def moved_line(old_table, new_table, line)
+        shift = 0
+        old_table.each_with_index do |(start, finish), index|
+          break if start > line
+
+          delta = (new_table[index][1] - new_table[index][0]) - (finish - start)
+          if finish < line
+            shift += delta
+          elsif !delta.zero? && (start < line || finish == line)
+            return nil
+          end
+        end
+        line + shift
       end
 
       # Byte range of the body of `node`, after its name and parameters. Nil
@@ -429,6 +557,7 @@ module Mutineer
                  NARROW_LOAD_LINES => true, "run_inputs" => run_inputs_digest,
                  "sources" => sources, "skeletons" => source_skeletons,
                  "tests" => tests, "load_method_bodies" => current_load_method_bodies,
+                 "def_lines" => def_line_tables,
                  "work_tree" => @work_tree&.merge("own" => own_rels, "during_run" => during_run_rels(sources.merge(tests))) }
         data[LOAD_LINE_PAIRS] = load_line_pairs unless @boot_path
         if @boot_path
