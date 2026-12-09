@@ -1,0 +1,22 @@
+docs/ci.md
+  s_c70a84fbfda533::t_b376a233c114ba 248,269
+  s_c70a84fbfda533::t_9d4073a4c38b6d 239-247,249-268,270-296
+README.md
+  s_c70a84fbfda533::t_fda1ec2b744937 60,188-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b9a15ec4a49c7bde63878ada755050665572fc69",
+  "prompts": {},
+  "sessions": {
+    "s_c70a84fbfda533": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9c1f732c-e7f2-44b0-86db-66788dbf4a03",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
