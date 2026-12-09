@@ -363,6 +363,7 @@ module Mutineer
     # {Runner.run} and {DaemonBackend.job_result} so both load the same text. A
     # def in a concern's hook block gets {hook_mutant}; any other mutant gets
     # the reach probe of a `:maybe` selection ({ReachProbe.wrap_mutation}).
+    # Either text gets the #655 guard of {guard_built_constant}.
     # Then each class statement whose superclass {kept_target} wraps keeps its
     # live superclass, and each kept class builder constant keeps its class
     # ({keep_live_superclasses}, #492, #512, #503, #528).
@@ -376,14 +377,67 @@ module Mutineer
     # @return [Array(String, Hash{Symbol => Object}, nil)] the text to load, and
     #   the hook-def values of {hook_mutant}, or nil.
     def self.reload_code(mutated, mutation, subject, source, reach_path: nil, reach_key: nil)
+      # The names come from the original text: a mutant inside a def can
+      # change a call there, and discovery read the original text.
+      program = Parser.parse_string(source).value
       if subject&.reload_hook_call
         code, hook_def = hook_mutant(mutated, mutation, subject, source, reach_path: reach_path, reach_key: reach_key)
+        # hook_mutant added text at the hook call, so text from there on moved by that much.
+        moved = [subject.reload_hook_call.location.start_offset, code.bytesize - mutated.bytesize]
       else
         code = ReachProbe.wrap_mutation(mutated, mutation, reach_path, reach_key)
       end
-      # The names come from the original text: a mutant inside a def can
-      # change a call there, and discovery read the original text.
-      [keep_live_superclasses(code, Project.unkept_constant_names(Parser.parse_string(source).value)), hook_def]
+      code = guard_built_constant(code, mutation, program, moved)
+      [keep_live_superclasses(code, Project.unkept_constant_names(program)), hook_def]
+    end
+
+    # `code` with a guard before the stored lambda when the mutant is in the
+    # value of one of its {Project.deferred_or_writes}: the guard raises
+    # ({ReloadGuards.raise_built}) when the constant is already set, because
+    # code outside the file called the lambda before the mutant load, and the
+    # `||=` would not build the mutated class (#655). The guard goes at the
+    # start of the store, which comes before the mutant, so its offset in the
+    # original text holds in `code`, unless {hook_mutant} added text at or
+    # before it (`moved`). It adds no line. `defined?` there sees
+    # the constant as the `||=` does: the lambda has the scope of its store.
+    #
+    # @param code [String] the mutated text.
+    # @param mutation [Mutineer::Mutation]
+    # @param program [Prism::ProgramNode] the original file, parsed.
+    # @param moved [Array(Integer, Integer), nil] the original offset where
+    #   {hook_mutant} added text, and the byte size it added; nil for none.
+    # @return [String]
+    def self.guard_built_constant(code, mutation, program, moved = nil)
+      write, store = Project.deferred_or_write_stores(program).find do |candidate, _|
+        value = candidate.value.location
+        mutation.start_offset >= value.start_offset && mutation.start_offset < value.end_offset
+      end
+      return code unless write
+
+      # From the path parts, not the source text: a path can span lines or hold a comment.
+      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : constant_path_text(write.target)
+      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
+      at = store.location.start_offset
+      at += moved.last if moved && moved.first <= at
+      guard = "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name})); "
+      code.byteslice(0...at) + guard + code.byteslice(at..)
+    end
+
+    # The text of a constant path built from its parts, for the #655 guard:
+    # `::X` for a root path and `self::X` for a `self` parent. Not
+    # `ConstantPathNode#full_name`, which raises for a `self` parent.
+    #
+    # @param node [Prism::Node, nil] a path, a part of one, or nil for the root.
+    # @return [String, nil] nil when a part is not a constant or `self`, such as a local variable.
+    def self.constant_path_text(node)
+      case node
+      when nil then ""
+      when Prism::SelfNode then "self"
+      when Prism::ConstantReadNode then node.name.to_s
+      when Prism::ConstantPathNode
+        parent = constant_path_text(node.parent)
+        "#{parent}::#{node.name}" if parent
+      end
     end
 
     # A new empty file for {ReloadGuards.callback_growth_log} (#479). The
@@ -805,7 +859,7 @@ module Mutineer
       ran = lambda do |lines|
         lines.any? { |l| l != def_line && body.cover?(l) && coverage_map.ran_at_load?(source_file, l) }
       end
-      return true if ran.call(StatementLines.for(subject.def_node, source, mutation.start_offset))
+      return true if ran.call(StatementLines.for(subject.def_node, source, mutation.start_offset, upto: mutation.end_offset))
 
       ran.call(StatementLines.stored_method_lines(subject.def_node, source, mutation.start_offset))
     end
