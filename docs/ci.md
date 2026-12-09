@@ -236,6 +236,64 @@ A glob in `test` that matches no file reaches mutineer as typed.
 Mutineer 1.9.0 and later expand it.
 Mutineer 1.8.x and earlier take it as a file name, so with such a gem the step stops with exit 2 and an error that names 1.9.0.
 
+## Reuse main's coverage map on pull requests
+
+A pull request run can reuse the coverage map that a run on `main` saved. The run then captures again only the tests that cover a source whose method bodies changed, not every test ([#558](https://github.com/davidteren/mutineer/issues/558)).
+Three rules make this work:
+
+1. Pass the **same source folders** on `main` and on the pull request. Let `--since` (the Action's default on `pull_request`) pick the changed lines. Do not pass only the changed files as sources: standalone capture loads every source, so another source list changes what each test ran, and the run captures every test.
+2. Only `main` saves the cache. A map that a `pull_request` run saves at its merge commit is not reused by a later run ([#603](https://github.com/davidteren/mutineer/issues/603)).
+3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
+
+The pull request restores the map that `main` saved at the pull request's base commit (its merge base with `main`). When `main` saved no map at that commit, it restores the newest map from `main`.
+
+```yaml
+name: Mutineer
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  mutineer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.4", bundler-cache: true }
+      - uses: actions/cache/restore@v6
+        if: github.event_name == 'pull_request'
+        with:
+          path: .mutineer/coverage.json
+          key: mutineer-coverage-${{ runner.os }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: mutineer-coverage-${{ runner.os }}-
+      - uses: davidteren/mutineer@v1
+        with:
+          sources: lib/                     # the same folders on main and on pull requests
+          since: ${{ github.event_name == 'push' && 'none' || '' }}
+          extra-args: "--no-fail-fast"
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push' && always()
+        with:
+          path: .mutineer/coverage.json
+          key: mutineer-coverage-${{ runner.os }}-${{ github.sha }}
+```
+
+When the map is reused, the run prints `[mutineer] coverage cache: recaptured N of M test files; kept K.`
+When it cannot reuse the map, it prints one line that says why and ends with `capturing every test.` The common causes:
+
+| Change in the pull request | What the line names |
+|----------------------------|---------------------|
+| A file that a test loads and that is not a source (a helper, a support file) | That file. Per-test load records would narrow this ([#738](https://github.com/davidteren/mutineer/issues/738)) |
+| A file that git lists as changed and that is not Ruby (a view, a fixture, a lock file) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
+| A class-body edit, or a method added or removed | The source |
+| A method that ran while its file loaded | The source |
+| An added or removed source, or another source list | The sources it adds or drops |
+| A `--require` file, the boot file, the load paths, the framework, the test seed or the Mutineer version | The kind of input |
+| Another `PARALLEL_WORKERS` value | Both values |
+| A commit that is not in the checkout | The commit, and the `fetch-depth: 0` fix |
+
 ## Refresh the baseline
 
 Schedule a full scan on `main`. The PR gate reads the committed `.mutineer/baseline.json`, so the refresh ends with a manual step: download the artifact, check that `summary.score` is not null and `no_verdict` is empty, then commit it as `.mutineer/baseline.json` in a pull request.
