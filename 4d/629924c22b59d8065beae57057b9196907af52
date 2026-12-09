@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_c70a84fbfda533::t_9996906bc4d87f 12
+docs/ci.md
+  s_c70a84fbfda533::t_d881fbd235c2c2 251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4d629924c22b59d8065beae57057b9196907af52",
+  "prompts": {},
+  "sessions": {
+    "s_c70a84fbfda533": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9c1f732c-e7f2-44b0-86db-66788dbf4a03",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
