@@ -2043,6 +2043,8 @@ class CoverageMapTest < Minitest::Test
                        Mutineer::CoverageMap::Cache::RUN_INPUTS_CHANGED],
       "class body" => [->(dir, _saved) { src_edit.(dir, "class StandalonePrice", "class StandalonePrice # edited") }, nil,
                        "lib/price.rb changed outside a method body"],
+      "method added" => [->(dir, _saved) { src_edit.(dir, "  def self.both(n)", "  def self.added(n) = n\n\n  def self.both(n)") }, nil,
+                         "lib/price.rb changed outside a method body"],
       "line table rows" => [lambda do |dir, saved|
                            saved["def_lines"]["lib/price.rb"].pop
                            src_edit.(dir, "n * 2", "n * 2 + 0")

@@ -248,7 +248,7 @@ Four rules make this work:
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
 4. Keep `since_paired_tests` off. It runs a different test list on the pull request, so the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
 
-On a push to `main`, this workflow runs a full scan (`since: none`), because only a run with a mutant saves the map. A full scan runs every mutant of every source. Use this recipe only where a full scan fits the time limit of the job. A run that builds and saves the map with no mutant is issue [#739](https://github.com/davidteren/mutineer/issues/739).
+On a push to `main`, this workflow runs a full scan (`since: none`, which also overrides a `since:` key in `.mutineer.yml`). A `--since` run with no mutant on a changed line, and a `--daemon` run with no mutant, stop before they save a map. A full scan runs every mutant of every source. Use this recipe only where a full scan fits the time limit of the job. A run that builds and saves the map with no mutant is issue [#739](https://github.com/davidteren/mutineer/issues/739).
 
 The pull request restores the map that `main` saved at the base commit that GitHub merged the pull request into (`github.event.pull_request.base.sha`). The merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
 
