@@ -1853,166 +1853,17 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  # An added line inside a method moves every later line (#597). The run
-  # recaptures only the tests in that source's map, moves the kept lines,
-  # and a mutant below the edit gets the tests of its new line.
-  def test_added_line_inside_a_method_recaptures_only_the_source_map_tests
+  # An added line moves every later line. The old map keys would be wrong,
+  # so the run captures every test.
+  def test_added_line_inside_a_method_recaptures_every_test
     Dir.mktmpdir do |dir|
       cache = File.join(dir, "cache")
       write_partial_app(dir)
       capture_io { partial_map(dir, cache) }
       src = File.join(dir, "lib/price.rb")
       File.write(src, File.read(src).sub("n * 2", "_ = 0\n        n * 2"))
-      partial = nil
-      events = with_sentinel(dir) { capture_io { partial = partial_map(dir, cache) } }
-      assert_equal %w[caller_test.rb price_test.rb], captured_files(events), "shelf_test.rb and mail_test.rb are kept"
-      full = nil
-      capture_io { full = partial_map(dir, File.join(dir, "fresh")) }
-      assert_same_map(partial, full)
-      endless = price_line("def self.endless") + 1
-      assert_equal %w[test/caller_test.rb test/price_test.rb], partial.tests_for(src, endless).sort
-    end
-  end
-
-  ALL_PARTIAL_FILES = %w[caller_test.rb mail_test.rb price_test.rb shelf_test.rb].freeze
-
-  # Captures `lib/price.rb` as `before`, writes `after`, and runs again.
-  # Returns the captured test files and the stderr of the second run.
-  def recapture_after_edit(dir, before, after)
-    cache = File.join(dir, "cache")
-    write_partial_app(dir)
-    src = File.join(dir, "lib/price.rb")
-    File.write(src, before)
-    capture_io { partial_map(dir, cache) }
-    yield File.join(cache, "coverage.json") if block_given?
-    File.write(src, after)
-    err = nil
-    events = with_sentinel(dir) { _out, err = capture_io { partial_map(dir, cache) } }
-    [captured_files(events), err]
-  end
-
-  # `__LINE__` in the class body changes when a body above it grows, so an
-  # added body line captures every test and says why (#597).
-  def test_line_constant_outside_a_body_refuses_moved_lines
-    Dir.mktmpdir do |dir|
-      before = STANDALONE_PRICE.sub("  LOADED =", "  AT = __LINE__\n  LOADED =")
-      files, err = recapture_after_edit(dir, before, before.sub("n * 2", "_ = 0\n    n * 2"))
-      assert_equal ALL_PARTIAL_FILES, files
-      assert_includes err, "lines moved in lib/price.rb and it reads __LINE__; capturing every test."
-    end
-  end
-
-  # A same-line edit moves no line, so `__LINE__` in the class body keeps the
-  # partial path.
-  def test_line_constant_outside_a_body_keeps_a_same_line_edit_partial
-    Dir.mktmpdir do |dir|
-      before = STANDALONE_PRICE.sub("  LOADED =", "  AT = __LINE__\n  LOADED =")
-      files, err = recapture_after_edit(dir, before, before.sub("n * 2", "n * 2 + 0"))
-      assert_equal %w[caller_test.rb price_test.rb], files
-      refute_includes err, "lines moved"
-    end
-  end
-
-  # `__LINE__` inside a method body also refuses: the method can run while
-  # the file loads, and a body above it that grows changes the value.
-  def test_line_constant_inside_a_body_refuses_moved_lines
-    Dir.mktmpdir do |dir|
-      before = STANDALONE_PRICE.sub("n * 2", "__LINE__ && n * 2")
-      files, err = recapture_after_edit(dir, before, before.sub("__LINE__ && n * 2", "_ = 0\n    __LINE__ && n * 2"))
-      assert_equal ALL_PARTIAL_FILES, files
-      assert_includes err, "lines moved in lib/price.rb and it reads __LINE__; capturing every test."
-    end
-  end
-
-  # A kept test can read a line of a moved source at run time with no line
-  # of that source running, here through `source_location` in another
-  # source. Its map entry could then go stale, so moved lines capture every
-  # test and say why (#597, review of #726).
-  # A symbol that names the reader (`&:source_location`, `send(:...)`) counts too.
-  def test_run_time_line_read_refuses_moved_lines
-    ["StandalonePrice.method(:both).source_location[1]",
-     "[StandalonePrice.method(:both)].map(&:source_location).first[1]",
-     "StandalonePrice.method(:both).public_send(:source_location)[1]"].each do |read|
-      assert_run_time_read_refuses(read)
-    end
-  end
-
-  # Writes a shelf whose branch compares `read` with the line of
-  # `def self.both`, adds a line above it, and checks that every test is captured.
-  def assert_run_time_read_refuses(read)
-    Dir.mktmpdir do |dir|
-      cache = File.join(dir, "cache")
-      write_partial_app(dir)
-      shelf = <<~RUBY
-        require_relative "price"
-        class StandaloneShelf
-          def self.bump(n)
-            if #{read} > #{price_line("def self.both")}
-              n + 1
-            else
-              n + 1
-            end
-          end
-
-          MARK = 1
-        end
-      RUBY
-      File.write(File.join(dir, "lib/shelf.rb"), shelf)
-      capture_io { partial_map(dir, cache) }
-      src = File.join(dir, "lib/price.rb")
-      File.write(src, File.read(src).sub("n * 2", "_ = 0\n    n * 2"))
-      partial = nil
-      err = nil
-      events = with_sentinel(dir) { _out, err = capture_io { partial = partial_map(dir, cache) } }
-      full = nil
-      capture_io { full = partial_map(dir, File.join(dir, "fresh")) }
-      assert_same_map(partial, full)
-      assert_equal ALL_PARTIAL_FILES, captured_files(events)
-      assert_includes err, "lines moved in lib/price.rb and lib/shelf.rb reads a line number at run time; capturing every test."
-    end
-  end
-
-  # A method that ran while the file loaded and gained a line captures every
-  # test and says why (#597).
-  def test_added_line_in_a_load_method_refuses_moved_lines
-    Dir.mktmpdir do |dir|
-      files, err = recapture_after_edit(dir, STANDALONE_PRICE, STANDALONE_PRICE.sub("n + 9", "_ = 0\n    n + 9"))
-      assert_equal ALL_PARTIAL_FILES, files
-      assert_includes err, "lines moved in lib/price.rb and a line that ran while the file loaded holds part of a method body " \
-                         "that gained or lost lines; capturing every test."
-    end
-  end
-
-  # The load-time change is in price.rb, whose lines did not move, so the
-  # line does not blame shelf.rb, whose lines moved.
-  def test_load_change_in_another_source_does_not_blame_the_moved_source
-    Dir.mktmpdir do |dir|
-      cache = File.join(dir, "cache")
-      write_partial_app(dir)
-      capture_io { partial_map(dir, cache) }
-      File.write(File.join(dir, "lib/shelf.rb"), SHELF_SOURCE.sub("n + 1", "_ = 0\n    n + 1"))
-      File.write(File.join(dir, "lib/price.rb"), STANDALONE_PRICE.sub("n + 9", "n + 10"))
-      err = nil
-      events = with_sentinel(dir) { _out, err = capture_io { partial_map(dir, cache) } }
-      assert_equal ALL_PARTIAL_FILES, captured_files(events)
-      refute_includes err, "lines moved"
-    end
-  end
-
-  # A cache from before #597 has no line table, or a broken one. An added
-  # body line then captures every test once, with no message.
-  def test_cache_without_a_valid_line_table_recaptures_every_test
-    [:delete, "broken"].each do |table|
-      Dir.mktmpdir do |dir|
-        after = STANDALONE_PRICE.sub("n * 2", "_ = 0\n    n * 2")
-        files, err = recapture_after_edit(dir, STANDALONE_PRICE, after) do |path|
-          saved = JSON.parse(File.read(path))
-          table == :delete ? saved.delete("def_lines") : saved["def_lines"] = table
-          File.write(path, JSON.generate(saved))
-        end
-        assert_equal ALL_PARTIAL_FILES, files, "def_lines #{table}"
-        refute_includes err, "lines moved"
-      end
+      events = with_sentinel(dir) { capture_io { partial_map(dir, cache) } }
+      assert_equal %w[caller_test.rb mail_test.rb price_test.rb shelf_test.rb], captured_files(events)
     end
   end
 
@@ -2171,8 +2022,8 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  # The skeleton ignores a body edit, also one that adds a line (#597), and
-  # changes when the class body changes.
+  # The skeleton ignores a same-line body edit and changes when a line is
+  # added or the class body changes.
   def test_source_skeleton_ignores_a_same_line_method_body
     Dir.mktmpdir do |dir|
       path = File.join(dir, "price.rb")
@@ -2182,71 +2033,16 @@ class CoverageMapTest < Minitest::Test
       File.write(path, STANDALONE_PRICE.sub("n * 2", "n * 2 + 0"))
       assert_equal original, map.send(:source_skeleton_digest, path)
       File.write(path, STANDALONE_PRICE.sub("n * 2", "_ = 0\n        n * 2"))
-      assert_equal original, map.send(:source_skeleton_digest, path)
+      refute_equal original, map.send(:source_skeleton_digest, path)
       File.write(path, STANDALONE_PRICE.sub("class StandalonePrice", "class StandalonePrice # edited"))
       refute_equal original, map.send(:source_skeleton_digest, path)
     end
   end
 
-  MOVED_LINE_SOURCE = <<~RUBY
-    class Moved
-      def self.one(n) = n + 1
-
-      def self.two(n)
-        x = n
-        x
-      end
-
-      def self.outer(n)
-        def self.inner(m)
-          m
-        end
-        inner(n)
-      end
-    end
-  RUBY
-
-  # The line table has one row per outer body; a nested def has no row. A
-  # line moves by what the bodies above it gained, and a later line of a body
-  # that changed its line count has no new place (#597).
-  def test_moved_line_follows_the_body_line_table
-    Dir.mktmpdir do |dir|
-      path = File.join(dir, "moved.rb")
-      File.write(path, MOVED_LINE_SOURCE)
-      map = Mutineer::CoverageMap.new(source_paths: [path], test_paths: [], cache_dir: dir, project_root: dir)
-      old = map.send(:body_line_table, path)
-      assert_equal [[2, 2], [5, 6], [10, 13]], old, "one row each for one, two and outer; none for inner"
-      File.write(path, MOVED_LINE_SOURCE.sub("x = n", "x = n\n    x = x"))
-      grown = map.send(:body_line_table, path)
-      assert_equal [[2, 2], [5, 7], [11, 14]], grown
-      moved = ->(line) { map.send(:moved_line, old, grown, line) }
-      assert_equal 1, moved.call(1), "a line before the bodies"
-      assert_equal 2, moved.call(2), "a one-line def above the edit"
-      assert_equal 3, moved.call(3), "a line between bodies, above the edit"
-      assert_equal 5, moved.call(5), "the first line of the changed body"
-      assert_nil moved.call(6), "a later line of the changed body"
-      assert_equal 8, moved.call(7), "the end of the changed def"
-      assert_equal 12, moved.call(11), "a line in an unchanged body below the grown body"
-      assert_equal 17, moved.call(16), "a line after the bodies"
-
-      # A one-line body that grows: text after it on the same line moves, so
-      # that line has no new place. A one-line body that kept its line count
-      # keeps its line.
-      File.write(path, "def a; x; end; BAR = 1\ndef b; y; end\n")
-      old = map.send(:body_line_table, path)
-      File.write(path, "def a; x\n  z; end; BAR = 1\ndef b; y; end\n")
-      grown = map.send(:body_line_table, path)
-      assert_equal [[[1, 1], [2, 2]], [[1, 2], [3, 3]]], [old, grown]
-      assert_nil map.send(:moved_line, old, grown, 1), "the line of a one-line body that grew"
-      assert_equal 3, map.send(:moved_line, old, grown, 2), "a one-line body below it moves"
-      assert_equal 1, map.send(:moved_line, old, old, 1), "a one-line body that kept its line count"
-    end
-  end
-
   # The skeleton rule across real files, not one example: for defs in every
-  # `lib/` and fixture file, a same-line edit and a new line inside the body
-  # keep the skeleton (#597). An edit or a new line just before a `def` that
-  # is not inside another body changes it, and so does a same-line rename.
+  # `lib/` and fixture file, a same-line edit inside the body keeps the
+  # skeleton, a new line inside the body changes it, and so do an edit just
+  # before a `def` that is not inside another body and a same-line rename.
   def test_source_skeleton_rule_holds_across_real_ruby_files
     root = File.expand_path("..", __dir__)
     files = Dir[File.join(root, "{lib,test/fixtures}/**/*.rb")].sort
@@ -2285,19 +2081,17 @@ class CoverageMapTest < Minitest::Test
             !other.equal?(node) && loc && loc.start_offset <= start && start < loc.end_offset
           end
           before_def = source.byteslice(0, start) + "nil; " + source.byteslice(start..)
-          line_before_def = source.byteslice(0, start) + "nil\n" + source.byteslice(start..)
           name_end = node.name_loc.end_offset
           renamed = source.byteslice(0, name_end) + "_x" + source.byteslice(name_end..)
-          edited = [same_line, new_line, before_def, line_before_def, renamed].map { |text| [text, Prism.parse(text).errors.empty?] }
+          edited = [same_line, new_line, before_def, renamed].map { |text| [text, Prism.parse(text).errors.empty?] }
           next skipped += 1 unless edited.all?(&:last)
 
           label = "#{file.delete_prefix("#{root}/")}:#{node.location.start_line}"
           # A nested def on the edited line moves; its position is part of the skeleton.
           shifts_def = defs.any? { |other| other.location.start_line == first.start_line && other.location.start_offset >= at }
           assert_equal original, digest.call(same_line), "same-line body edit at #{label}" unless shifts_def
-          assert_equal original, digest.call(new_line), "added body line at #{label}"
+          refute_equal original, digest.call(new_line), "added body line at #{label}"
           refute_equal original, digest.call(before_def), "edit before def at #{label}" unless nested
-          refute_equal original, digest.call(line_before_def), "added line before def at #{label}" unless nested
           refute_equal original, digest.call(renamed), "same-line rename at #{label}" unless nested
           checked += 1
         end
