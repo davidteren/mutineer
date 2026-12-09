@@ -1,0 +1,19 @@
+docs/plans/2026-12-09-558-feat-reuse-main-coverage-map-plan.md
+  s_c70a84fbfda533::t_82679905c00382 1-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0275efed3d90ee97a761105cc94e10f4649ebc80",
+  "prompts": {},
+  "sessions": {
+    "s_c70a84fbfda533": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9c1f732c-e7f2-44b0-86db-66788dbf4a03",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
