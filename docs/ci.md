@@ -283,7 +283,8 @@ jobs:
 ```
 
 When the run recaptures only part of the map, it prints `[mutineer] coverage cache: recaptured N of M test files; kept K.`
-When it cannot reuse the map, it prints one line that says why and ends with `capturing every test.` The common causes:
+When no map was restored, the run captures every test with no line; the log of the restore step says it found no cache. A map that the `restore-keys` fallback takes from a newer `main` commit sees `main`'s later changes as changed files, so that run usually captures every test.
+When it cannot reuse a restored map, it prints one line that says why and ends with `capturing every test.` The common causes:
 
 | Change in the pull request | What the line names |
 |----------------------------|---------------------|
@@ -294,6 +295,7 @@ When it cannot reuse the map, it prints one line that says why and ends with `ca
 | An added or removed source file, or another source list | The sources it adds or drops |
 | A map from an older Mutineer, or a cache file that is not a saved map | That cause |
 | A `--require` file, the boot file, the strategy, the load paths, the framework, the test seed, or a Mutineer version that records the map another way | The inputs it checks |
+| An added or removed test that pairs with a source by name (`test/models/card_test.rb` for `app/models/card.rb`) | That the paired tests differ |
 | Another `PARALLEL_WORKERS` value | Both values |
 | A commit that is not in the checkout | The commit, and the `fetch-depth: 0` fix |
 

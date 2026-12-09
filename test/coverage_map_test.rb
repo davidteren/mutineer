@@ -2035,7 +2035,7 @@ class CoverageMapTest < Minitest::Test
       "no load-line pairs" => [->(_dir, saved) { saved.delete("load_line_pairs") }, nil,
                                "the saved map is from an older Mutineer or is malformed"],
       "PARALLEL_WORKERS" => [->(_dir, saved) { saved["parallel_workers"] = "4" }, nil,
-                             "PARALLEL_WORKERS is nil and the saved map has \"4\""],
+                             "PARALLEL_WORKERS is unset and the saved map has \"4\""],
       "run inputs" => [lambda do |dir, saved|
                          saved["run_inputs"] = "0"
                          src_edit.(dir, "n * 2", "n * 2 + 0")
@@ -2052,7 +2052,7 @@ class CoverageMapTest < Minitest::Test
       "every test" => [lambda do |dir, _saved|
                          src_edit.(dir, "n * 2", "n * 2 + 0")
                          %w[mail shelf].each { |name| File.write(File.join(dir, "test/#{name}_test.rb"), "\n", mode: "a") }
-                       end, nil, "every test changed or covers a changed source"],
+                       end, nil, "every test is new, changed, failed in the last capture or covers a changed source"],
       "source list" => [->(_dir, _saved) {},
                         ->(dir, cache) do
                           Mutineer::CoverageMap.new(source_paths: %w[lib/price.rb], test_paths: PARTIAL_TESTS,
@@ -2105,7 +2105,7 @@ class CoverageMapTest < Minitest::Test
   end
 
   # A cache from before #597 has no line table, or a broken one. An added
-  # body line then captures every test once, with no message.
+  # body line then captures every test once, and says why (#558).
   def test_cache_without_a_valid_line_table_recaptures_every_test
     [:delete, "broken"].each do |table|
       Dir.mktmpdir do |dir|
@@ -2117,6 +2117,8 @@ class CoverageMapTest < Minitest::Test
         end
         assert_equal ALL_PARTIAL_FILES, files, "def_lines #{table}"
         refute_includes err, "lines moved"
+        assert_includes err, "[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; " \
+                             "capturing every test.", "def_lines #{table}"
       end
     end
   end

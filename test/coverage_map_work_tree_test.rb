@@ -221,9 +221,9 @@ class CoverageMapWorkTreeTest < Minitest::Test
                                                                      ->(t) { t.write("lib/shelf.rb", "class Shelf\n  def self.size\n    2 + 1\n  end\nend\n") },
                                                                      ->(t) { t.commit_all }],
     "a run test is edited" => [:partial, nil, nil, ->(t) { t.write("test/shelf_test.rb", "#{File.read(t.path('test/shelf_test.rb'))}# c\n") }],
-    # A loaded Ruby file is left to the dependency check: it captures every
-    # test with no reason line, as before #595 (limit #603).
-    "a Ruby file a test loads is edited" => [:full, nil, nil, ->(t) { t.write("lib/util.rb", "module Util\n  def self.one = 1 * 1\nend\n") }],
+    # A loaded Ruby file is left to the dependency check, whose line names
+    # it (#558).
+    "a Ruby file a test loads is edited" => [:full, "lib/util.rb", nil, ->(t) { t.write("lib/util.rb", "module Util\n  def self.one = 1 * 1\nend\n") }],
     "an edited view with the assume-unchanged flag" => [:full, "app/views/show.html.erb", nil,
                                                         lambda { |t|
                                                           t.git(t.path(""), "update-index", "--assume-unchanged", "app/views/show.html.erb")
@@ -254,7 +254,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       run = build
       assert_equal expect, kind(run), name
       if named
-        assert_includes run.err, "coverage cache: #{named} changed since the saved map", name
+        assert_includes run.err, "coverage cache: #{named} changed", name
         assert_includes run.err, "capturing every test.", name
       else
         refute_includes run.err, "capturing every test", name
@@ -313,7 +313,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
     edit_cache { |data| data["work_tree"]["commit"] = "--output=#{pwned}" }
     run = build
     assert_equal :full, kind(run)
-    assert_empty lines(run)
+    assert_equal ["[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; capturing every test."], lines(run)
     refute_path_exists pwned
   end
 
@@ -389,7 +389,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       edit_cache { |data| data["work_tree"]["dirty"][bad] = "x" }
       run = build
       assert_equal :full, kind(run), bad
-      assert_empty lines(run), bad
+      assert_equal ["[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; capturing every test."], lines(run), bad
     end
   end
 

@@ -151,11 +151,12 @@ module Mutineer
         list = source_list_change(sources.keys, current_sources.keys)
         return list if list
         unless parallel_workers_match?(cached)
-          return "PARALLEL_WORKERS is #{ENV.fetch('PARALLEL_WORKERS', nil).inspect} and the saved map has " \
-                 "#{cached['parallel_workers'].inspect}"
+          shown = ->(value) { value.nil? ? "unset" : value.inspect }
+          return "PARALLEL_WORKERS is #{shown.(ENV.fetch('PARALLEL_WORKERS', nil))} and the saved map has " \
+                 "#{cached.key?('parallel_workers') ? shown.(cached['parallel_workers']) : 'no value'}"
         end
-        return PAIRING_CHANGED unless standalone_load_lines_current?(cached)
         return RUN_INPUTS_CHANGED unless cached["run_inputs"] == run_inputs_digest
+        return PAIRING_CHANGED unless standalone_load_lines_current?(cached)
 
         outside = changed_dependency(cached, except: source_rels.to_a)
         if outside
@@ -203,7 +204,9 @@ module Mutineer
         touching = tests_in_source_entries(cached["map"], changed_sources) & new_rels
         recapture = (added + edited + failed + touching).uniq
         # Keeping nothing is a full capture. It rebuilds load lines in one pass.
-        return "every test changed or covers a changed source" if removed.empty? && recapture.size == new_rels.size
+        if removed.empty? && recapture.size == new_rels.size
+          return "every test is new, changed, failed in the last capture or covers a changed source"
+        end
 
         { "removed" => removed, "recapture" => recapture, "changed_sources" => changed_sources, "cached" => cached }
       end
