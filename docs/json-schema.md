@@ -207,13 +207,15 @@ the class again on each load (#699):
   (`klass.const_set`). A `Struct.new`, `Data.define` or `Class.new` with literal arguments only is still
   kept, as before #575. Any other builder is left as written when that `const_set` may write the
   builder's own name: into `Object`, into the builder's namespace, or into a namespace it cannot name.
-  A receiverless `const_set` in a builder block writes into the new class. A constant with a data literal
+  A receiverless `const_set` in a builder block writes into the new class, which may have any name but
+  `Object`, so then a builder written into any named namespace is left as written. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
   counts;
 - the builder's receiver is the core class: a file that opens or rebuilds a constant named `Struct`,
-  `Class`, `Module` or `Data` (`module Struct`) keeps no builder that calls it;
+  `Class`, `Module` or `Data` (`module Struct` in another body) keeps no builder that calls it. A
+  top-level `class Struct` or `class ::Struct` reopens the core class itself and does not count;
 - it is not a `Class.new(Parent)` whose `inherited` hook the file can change: when the file defines an
   `inherited` method, or opens the class `Parent` with a body that runs a statement other than a method
   definition (`@children = []`), the child is left as written, because a kept child

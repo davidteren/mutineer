@@ -912,7 +912,9 @@ class CallSuperclassReloadTest < Minitest::Test
     # PR #711: a computed `const_set` in a builder block, or on a parameter,
     # leaves a builder with literal arguments kept, as before #575.
     "builder_argument_g" => ["reopened_constant(::Module.nesting.first, :GRow,", "killed"],
-    "builder_argument_h" => ["reopened_constant(::Module.nesting.first, :HRow,", "killed"]
+    "builder_argument_h" => ["reopened_constant(::Module.nesting.first, :HRow,", "killed"],
+    # A top-level `class Struct` reopens the core class and shadows nothing.
+    "builder_argument_j" => ["reopened_constant(::Module.nesting.first, :JRow,", "killed"]
   }.freeze
 
   def test_reload_keeps_a_builder_whose_arguments_are_constants
@@ -924,6 +926,22 @@ class CallSuperclassReloadTest < Minitest::Test
       assert_equal fresh, reload, name
       assert_equal [status], reload.values.flatten.uniq, name
     end
+  end
+
+  # PR #711, probe i: a computed `const_set` in a builder block writes into
+  # the named new class, so reload does not keep a builder written into it
+  # by name. A kept `IOuter::Inner` was the replacing module, and its block
+  # ran again on it: a false kill that a fresh process does not give.
+  def test_reload_does_not_keep_a_builder_a_builder_block_const_set_may_replace
+    text = File.read(File.join(ROOT, "builder_argument_i.rb"))
+    refute_match(/ReloadGuards\.\w+\([^()]*, :Inner[,)]/, Mutineer::JobPlan.keep_live_superclasses(text))
+    sources = %w[builder_argument_i.rb builder_argument_i_holders.rb]
+    reload = run_strategy("reload", sources: sources, test: "builder_argument_i_test.rb")
+    fresh = run_strategy("reload", sources: sources, test: "builder_argument_i_test.rb", test_command: "#{RbConfig.ruby} %{files}")
+    # `IOuter.add` runs from the holders file, which reload does not load
+    # again, so only the builder's own subject is compared here.
+    assert_equal fresh["IOuter::Inner#big?"], reload["IOuter::Inner#big?"]
+    assert_equal ["survived"], reload["IOuter::Inner#big?"]
   end
 
   # #533, R11, test the rule: a superclass that can name a class the file

@@ -2104,6 +2104,10 @@ class ProjectTest < Minitest::Test
     "Tags = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(StandardError)\n" => [],
     "Row = Module.new do\nconst_set(name, 1)\nend\n" => [],
     "Outer = Class.new do\nconst_set(name, 1)\nself::Row = Class.new(::StandardError)\nend\n" => %i[Row],
+    # That new class has a name, so a builder written into it by name is not kept (PR #711).
+    "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nX::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nX::Row = Class.new(::StandardError) do\nend\n" => %i[Row],
+    "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nclass X\nRow = Module.new\nend\n" => %i[Row],
     # Constant lookup in a builder block stays lexical: a bare core read there is exempt.
     "Errs.const_set(name, make)\nOuter = Class.new do\nE = Class.new(StandardError)\nend\n" => [],
     "module Enum\ndef self.define(klass, names) = names.each { |n| klass.const_set(n, n.size) }\nend\n" \
@@ -2115,6 +2119,11 @@ class ProjectTest < Minitest::Test
     # A builder receiver the file opens or writes is not the core builder.
     "module Errs\nmodule Module\ndef self.new = make\nend\nN = Module.new\nend\n" => %i[N],
     "module Errs\nStruct = make\nRow = Struct.new(:a)\nend\n" => %i[Row],
+    # A top-level reopen of the core class shadows nothing, so a literal builder stays kept (PR #711).
+    "class Struct\ndef pairs = to_h.to_a\nend\nRow = Struct.new(:v) do\nend\n" => [],
+    "class Class\ndef tagged? = true\nend\nRow = Class.new do\nend\n" => [],
+    "class ::Struct\nend\nRow = Struct.new(:v)\n" => [],
+    "module Errs\nclass Struct\nend\nRow = Struct.new(:a)\nend\n" => %i[Row],
     # A `Class.new(Parent)` whose `Parent.inherited` hook the file can change.
     "class Base\n@children = []\nend\nRow = Class.new(Base)\n" => %i[Row],
     "module Hooks\ndef self.inherited(k) = super\nend\nRow = Class.new(Base)\n" => %i[Row],
