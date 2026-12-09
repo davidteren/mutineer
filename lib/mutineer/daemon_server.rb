@@ -40,7 +40,9 @@ module Mutineer
   #               load_path directories; boot! unshifts each in turn, #491;
   #               "extra_load_paths" repeats those directories in order for
   #               the coverage cache key; "own_paths" holds the report and the
-  #               baseline, which the cache does not count as changed files, #595)
+  #               baseline, which the cache does not count as changed files, #595;
+  #               "mutant_sources" holds the sources that hold a mutant under
+  #               --since, or null, and narrows the clean check, #594)
   #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","hash_route":false},"active_record":true}
   #              ("databases" is null with no worker-DB adapter, {"error":"...","primary":"primary"|null} when the lookup fails)
   #              ("active_record" is true when the booted app defines ActiveRecord::Base, #640, #625)
@@ -336,20 +338,25 @@ module Mutineer
       # it as `{map, failed_test_files, load_lines, load_methods}` for the tool to select covering tests.
       # Capture forks route to worker 0's DB (isolated, serial). On any failure
       # return an empty map + an error string. The tool then falls back to the
-      # full test set rather than mis-scoring everything as no_coverage.
+      # full test set rather than mis-scoring everything as no_coverage. When
+      # --since narrowed the clean check, the reply says so, and the tool stops
+      # the run instead: the fallback would run tests that check skipped (#722).
       def build_coverage_map
         require_relative "coverage_map"
         root = @cfg["project_root"] || Dir.pwd
+        cmap = nil
         cmap = CoverageMap.new(
           source_paths: Array(@cfg["sources"]), test_paths: Array(@cfg["tests"]),
           load_paths: Array(@cfg["load_paths"]), project_root: root,
           extra_load_paths: Array(@cfg["extra_load_paths"]),
           own_paths: Array(@cfg["own_paths"]), work_tree: @work_tree, # #595
+          mutant_sources: @cfg["mutant_sources"], # nil stays nil: not known (#594)
           boot_path: @cfg["boot"], require_paths: Array(@cfg["require_paths"]),
           framework: @framework, cache_dir: @cfg["cache_dir"] || File.join(root, ".mutineer"),
           capture_timeout: @cfg["capture_timeout"] || CoverageMap::DEFAULT_CAPTURE_TIMEOUT,
           verbose: @cfg["verbose"] == true # the capture warning shows the real error (#517)
-        ).build_via_fork(after_fork: coverage_after_fork)
+        )
+        cmap.build_via_fork(after_fork: coverage_after_fork)
         # Nothing reads Coverage after the map, so a mutant forked from this
         # daemon does not pay for it (#228).
         Coverage.suspend if Coverage.running?
@@ -364,7 +371,20 @@ module Mutineer
       rescue Exception => e # rubocop:disable Lint/RescueException
         error = describe_error(e)
         @errio.puts("[daemon] coverage build failed: #{error}")
-        { "map" => {}, "failed_test_files" => [], "error" => error }
+        { "map" => {}, "failed_test_files" => [], "error" => error,
+          "clean_check_narrowed" => narrowed_clean_check?(cmap) }
+      end
+
+      # {CoverageMap#clean_check_narrowed?} of a failed build's map, or false
+      # when no map was made. A map it cannot read counts as narrowed when the
+      # run knew its mutant sources, so the tool stops rather than guess (#722).
+      #
+      # @param cmap [CoverageMap, nil]
+      # @return [Boolean]
+      def narrowed_clean_check?(cmap)
+        cmap ? cmap.clean_check_narrowed? : false
+      rescue StandardError
+        !@cfg["mutant_sources"].nil?
       end
 
       # `Class: message` for an error the daemon reports, with credentials hidden.

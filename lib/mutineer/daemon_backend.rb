@@ -93,8 +93,11 @@ module Mutineer
       # #495: phase seconds for the report. The worker daemons' boots add to boot_seconds.
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
       begin
+        # Under --since the clean check runs only the tests of the sources
+        # that hold a mutant, as in-process (#594). --only keeps the wide check.
+        mutant_sources = jobs.map { |subject,| subject.file }.uniq if config.since && !config.only
         coverage_map, worker_count, prepare_client = prepare_run(config, abs_tests, worker_count, timing,
-                                                                 narrowed: narrowed)
+                                                                 narrowed: narrowed, mutant_sources: mutant_sources)
 
         results =
           if worker_count > 1
@@ -183,11 +186,12 @@ module Mutineer
     #   when this process could not boot one.
     # @param timing [Hash] phase seconds; this fills boot, coverage and clean check.
     # @param narrowed [Boolean] passed to {coverage_map_from_client} (#496).
-    def self.prepare_run(config, abs_tests, worker_count, timing = {}, narrowed: false)
+    # @param mutant_sources [Array<String>, nil] passed to {boot_config} (#594).
+    def self.prepare_run(config, abs_tests, worker_count, timing = {}, narrowed: false, mutant_sources: nil)
       client = nil
       boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       begin
-        client = DaemonClient.new(boot: boot_config(config, abs_tests, coverage: true),
+        client = DaemonClient.new(boot: boot_config(config, abs_tests, coverage: true, mutant_sources: mutant_sources),
                                   app_root: config.project_root).start
       rescue DaemonBootTimeout
         raise
@@ -333,6 +337,16 @@ module Mutineer
           # After the cut of the failure report, so the note is never cut off (#500).
           raise SmokeCheckError, DaemonClient.with_load_env_hint(e.message)
         end
+      end
+
+      # #722: the --since clean check skipped tests that the fallback would run
+      # with each mutant, so a red one would count as a kill. Stop instead.
+      if data.is_a?(Hash) && data["error"] && data["clean_check_narrowed"]
+        raise SmokeCheckError, "the daemon could not build the coverage map (" \
+                               "#{DaemonClient.with_load_env_hint(data["error"])}). Under --since the clean check " \
+                               "runs only the tests that cover the sources that hold a mutant. Without a map every " \
+                               "mutant runs every --test file, so a failing test it skipped would count as a kill. " \
+                               "Fix the cause and run again, or run without --since."
       end
 
       if narrowed && data.is_a?(Hash) && data["map"] == {} && data["error"].nil?
@@ -624,8 +638,10 @@ module Mutineer
     #   from `coverage`.
     # @param parallel [Boolean] whether this daemon is one of several workers.
     #   Only then does it check `shared_databases` after each mutant.
+    # @param mutant_sources [Array<String>, nil] the sources that hold a mutant
+    #   of this run, under --since only (#594); nil when not known.
     # @return [Hash] the boot config shipped to the daemon.
-    def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false)
+    def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false, mutant_sources: nil)
       extra_dirs = JobPlan.extra_load_dirs(config)
       {
         project_root: config.project_root,
@@ -664,8 +680,25 @@ module Mutineer
         # error, as in-process (#517). Not part of the coverage digest.
         verbose: config.verbose,
         sources: config.sources.map { |s| File.expand_path(s, config.project_root) },
+        # The sources that hold a mutant: the clean check runs only their tests
+        # (#594). nil when not known. A name that is not UTF-8 sends nil, the
+        # wide check: dropping that name would leave its tests unchecked.
+        mutant_sources: mutant_sources && mutant_daemon_sources(mutant_sources, config.project_root),
         tests: abs_tests
       }
+    end
+
+    # The sources that hold a mutant, as absolute paths for the daemon boot
+    # config (#594), or nil when one name is not UTF-8: JSON cannot hold it, and
+    # nil keeps the wide clean check.
+    #
+    # @api private
+    # @param paths [Array<String>] the files of the run's mutants.
+    # @param root [String] the project root.
+    # @return [Array<String>, nil]
+    def self.mutant_daemon_sources(paths, root)
+      abs = paths.map { |path| File.expand_path(FsPath.read(path), root) }
+      abs.all? { |path| WorkTree.json_name(path).equal?(path) } ? abs : nil
     end
 
     # Map a daemon verdict string to a Result. The daemon reports the four
@@ -690,6 +723,7 @@ module Mutineer
     # {build_coverage_map} from the daemon suite. Everything else is daemon-pipeline
     # internals with no caller outside this file.
     private_class_method :sweep_daemon_temps, :run_serial, :run_parallel, :job_result, :result_for,
-                         :prepare_run, :coverage_map_from_client, :worker_count_for, :warn_unrouted_workers
+                         :prepare_run, :coverage_map_from_client, :worker_count_for, :warn_unrouted_workers,
+                         :mutant_daemon_sources
   end
 end

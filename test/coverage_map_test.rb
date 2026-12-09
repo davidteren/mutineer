@@ -1155,6 +1155,247 @@ class CoverageMapTest < Minitest::Test
                  "no source key: every test, as for an empty map"
   end
 
+  # --- #594: under --since the clean check runs only the tests of the sources that hold a mutant ---
+
+  def narrow_unit_map(mutant_sources)
+    map = Mutineer::CoverageMap.new(source_paths: %w[a.rb b.rb], test_paths: %w[b_test.rb shared_test.rb a_test.rb],
+                                    project_root: Dir.pwd, mutant_sources: mutant_sources)
+    map.instance_variable_set(:@map, { "a.rb:1" => %w[a_test.rb], "a.rb:2" => %w[shared_test.rb],
+                                       "b.rb:1" => %w[b_test.rb] })
+    map
+  end
+
+  def test_the_clean_check_takes_the_tests_of_the_sources_that_hold_a_mutant
+    assert_equal %w[shared_test.rb a_test.rb], narrow_unit_map(%w[a.rb]).send(:clean_check_test_paths),
+                 "the tests of a.rb, in --test order"
+    assert_equal %w[b_test.rb shared_test.rb a_test.rb], narrow_unit_map(nil).send(:clean_check_test_paths),
+                 "nil: not known, the tests of every source"
+    assert_equal %w[shared_test.rb a_test.rb],
+                 narrow_unit_map([File.join(Dir.pwd, "a.rb")]).send(:clean_check_test_paths),
+                 "an absolute path names the same source"
+
+    wide = narrow_unit_map(%w[c.rb])
+    assert_equal %w[b_test.rb shared_test.rb a_test.rb], wide.send(:clean_check_test_paths),
+                 "no test covers the source that holds a mutant: the wide set"
+    _, err = capture_io { wide.send(:warn_unchecked, "coverage cache hit", %w[b_test.rb shared_test.rb]) }
+    assert_includes err, "the clean check ran the 2 test files that cover the sources; 1 other test file"
+    refute_includes err, "hold a mutant"
+
+    _, err = capture_io { narrow_unit_map(%w[a.rb]).send(:warn_unchecked, "coverage cache hit", %w[shared_test.rb a_test.rb]) }
+    assert_includes err, "[mutineer] coverage cache hit: the clean check ran the 2 test files that cover the " \
+                         "sources that hold a mutant; 1 other test file never runs with a mutant and was not checked."
+
+    # #722: a test captured again in this run ran alone, so it is not counted.
+    narrow = narrow_unit_map(%w[a.rb])
+    _, err = capture_io do
+      narrow.send(:warn_unchecked, "coverage cache hit", %w[shared_test.rb a_test.rb], recaptured: %w[b_test.rb])
+    end
+    assert_empty err
+    _, err = capture_io { narrow.send(:warn_unchecked, "coverage cache", %w[a_test.rb], recaptured: %w[a_test.rb]) }
+    assert_includes err, "the clean check ran the 1 test file that cover"
+    assert_includes err, "; 2 other test files never run", "a recaptured test in the set does not hide others"
+  end
+
+  # #722: a narrowed set that fails together is checked again on the wide
+  # set, as before #594. The run goes on only when the wide set passes.
+  def test_a_narrowed_combined_failure_is_checked_on_the_wide_set
+    { true => [], false => ["combined suite"] }.each do |wide_ok, failed|
+      map = narrow_unit_map(%w[a.rb])
+      runs = []
+      map.define_singleton_method(:subprocess_clean_pass?) do |paths, timeout:|
+        runs << paths
+        paths.size == 3 && wide_ok ? [true, "", false] : [false, "narrow boom", false]
+      end
+      _, err = capture_io { map.send(:verify_combined_clean) }
+      assert_equal [%w[shared_test.rb a_test.rb], %w[b_test.rb shared_test.rb a_test.rb]], runs
+      assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
+      if wide_ok
+        assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
+                             "but the 3 test files of every source passed together; the run goes on. A mutant " \
+                             "that runs several of those 2 files together can count as killed by mistake."
+        _, err = capture_io { map.send(:warn_unchecked, "coverage capture", %w[shared_test.rb a_test.rb], miss: true) }
+        assert_empty err, "the wide set ran together, so no test file was left out"
+      else
+        assert_equal "narrow boom", map.failed_clean_details["combined suite"]
+        assert_empty err
+      end
+    end
+  end
+
+  # #722: when the narrowed set fails and the wide retry times out, the run
+  # keeps the narrow failure and names the wide retry's timeout next to it.
+  def test_a_wide_retry_timeout_is_reported_as_a_timeout
+    map = narrow_unit_map(%w[a.rb])
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) do |paths, timeout:|
+      runs << paths
+      paths.size == 3 ? [false, "", true] : [false, "narrow boom", false]
+    end
+    _, err = capture_io { map.send(:verify_combined_clean) }
+    assert_equal 2, runs.size
+    assert_equal ["combined suite", "combined suite (every source)"], map.failed_clean_tests
+    assert_equal ["combined suite (every source)"], map.clean_timeouts.keys, "only the wide retry timed out"
+    assert_equal "narrow boom", map.failed_clean_details["combined suite"], "the narrow failure is kept"
+    assert_empty err
+
+    abort = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(map) }
+    assert_includes abort.message, "Failed: combined suite."
+    assert_includes abort.message, "Also, the unmutated suite did not finish: the wide retry of the combined clean check"
+    assert_includes abort.message, "narrow boom"
+  end
+
+  # A timeout, or a wide set no larger than the narrow one, runs nothing again.
+  def test_a_narrowed_combined_timeout_is_not_checked_again
+    map = narrow_unit_map(%w[a.rb])
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) { |paths, **| (runs << paths) && [false, "", true] }
+    map.send(:verify_combined_clean)
+    assert_equal 1, runs.size
+    assert_equal ["combined suite"], map.failed_clean_tests
+
+    map = narrow_unit_map(nil)
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) { |paths, **| (runs << paths) && [false, "boom", false] }
+    map.send(:verify_combined_clean)
+    assert_equal 1, runs.size, "no narrowing: the wide set already ran"
+  end
+
+  # The rule, not the example: every test a mutant of a held source can be
+  # given is in the narrow check, and the check is exactly those tests.
+  def test_every_test_a_mutant_can_run_is_in_the_narrowed_clean_check
+    sources = %w[s0.rb s1.rb s2.rb s3.rb]
+    tests = %w[t0.rb t1.rb t2.rb t3.rb t4.rb t5.rb]
+    200.times do |seed|
+      rng = Random.new(seed)
+      held = sources.select { rng.rand < 0.5 }
+      held = [sources.sample(random: rng)] if held.empty?
+      entries = {}
+      sources.each do |src|
+        (1..8).each do |line|
+          picked = tests.select { rng.rand < 0.2 }
+          entries["#{src}:#{line}"] = picked unless picked.empty?
+        end
+      end
+      map = Mutineer::CoverageMap.new(source_paths: sources, test_paths: tests, project_root: Dir.pwd,
+                                      mutant_sources: held)
+      map.instance_variable_set(:@map, entries)
+      checked = map.send(:clean_check_test_paths)
+      union = entries.select { |key, _| held.include?(key.split(":").first) }.values.flatten.uniq
+      entries.each_key do |key|
+        file, line = key.split(":")
+        next unless held.include?(file)
+
+        assert_empty map.tests_for(file, line.to_i) - checked, "seed #{seed}: #{key}"
+      end
+      next if union.empty?
+
+      assert_equal tests.select { |t| union.include?(t) }, checked, "seed #{seed}"
+    end
+  end
+
+  def test_since_clean_check_runs_only_the_tests_of_the_source_that_holds_a_mutant
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      err = nil
+      first = nil
+      misses = sentinel_processes(dir) do
+        _, err = capture_io { first = shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: %w[alpha.rb]) }
+      end
+      assert first.phase_a_ran
+      assert_includes misses, %w[alpha_test.rb], "a miss still runs every test alone"
+      assert_includes misses, %w[beta_test.rb], "a miss still runs every test alone"
+      assert_includes err, "[mutineer] coverage capture: the together check covers only the 1 test file that " \
+                           "covers the sources that hold a mutant; 1 other test file ran alone only."
+
+      hits = sentinel_processes(dir) do
+        _, err = capture_io { shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: %w[alpha.rb]) }
+      end
+      assert_equal [%w[alpha_test.rb]], hits, "no mutant is in beta.rb, so beta_test.rb is not run"
+      assert_includes err, "[mutineer] coverage cache hit: the clean check ran the 1 test file that covers " \
+                           "the sources that hold a mutant; 1 other test file never runs with a mutant and was " \
+                           "not checked."
+    end
+  end
+
+  # Behaviour change: a red test that covers only sources with no mutant no
+  # longer stops a --since run that reuses the map. No mutant can run it.
+  def test_since_cache_hit_skips_a_red_test_of_a_source_with_no_mutant
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      capture_io { shared_map(%w[alpha.rb beta.rb], cache) }
+      narrow = nil
+      wide = nil
+      with_env("MUTINEER_FLUNK_BETA" => "1") do
+        capture_io { narrow = shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: %w[alpha.rb]) }
+        capture_io { wide = shared_map(%w[alpha.rb beta.rb], cache) }
+      end
+      refute narrow.phase_a_ran
+      assert_empty narrow.failed_clean_tests
+      refute wide.phase_a_ran
+      assert_equal %w[beta_test.rb], wide.failed_clean_tests, "without --since the red test still stops the run"
+    end
+  end
+
+  # #722: the probe. A --since cache hit checks only alpha_test.rb, so the red
+  # beta_test.rb is not checked. When the save then fails (a read-only cache
+  # folder), the daemon used to fall back to every --test file for each
+  # mutant, so the red test killed every mutant and the run exited 0. The
+  # map now says its check was narrowed, and the daemon reply carries that.
+  def test_a_failed_since_build_says_its_clean_check_was_narrowed
+    skip "root can write a read-only folder" if Process.uid.zero?
+    require "mutineer/daemon_server"
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      server = Mutineer::DaemonServer
+      server.instance_variable_set(:@cfg, { "project_root" => SHARED, "sources" => %w[alpha.rb beta.rb],
+                                            "tests" => SHARED_TESTS, "boot" => File.join(SHARED, "boot.rb"),
+                                            "cache_dir" => cache, "mutant_sources" => %w[alpha.rb] })
+      server.instance_variable_set(:@errio, StringIO.new)
+      reply = nil
+      capture_io { reply = server.send(:build_coverage_map) }
+      assert_nil reply["error"], "the first build saves the map"
+      File.chmod(0o555, cache)
+      with_env("MUTINEER_FLUNK_BETA" => "1") { capture_io { reply = server.send(:build_coverage_map) } }
+      assert_match(/Errno::EACCES/, reply["error"])
+      assert_equal true, reply["clean_check_narrowed"], "the tool must stop, not run every --test file"
+
+      server.instance_variable_get(:@cfg).delete("mutant_sources")
+      with_env("MUTINEER_FLUNK_BETA" => "1") { capture_io { reply = server.send(:build_coverage_map) } }
+      assert_nil reply["error"], "the wide check finds the red test, so nothing is saved"
+      assert_equal %w[beta_test.rb], reply["failed_clean_tests"]
+    ensure
+      File.chmod(0o755, cache) if cache && File.directory?(cache)
+      server&.instance_variable_set(:@cfg, nil)
+      server&.instance_variable_set(:@errio, nil)
+    end
+  end
+
+  def test_clean_check_narrowed_is_true_only_when_the_narrowed_set_is_smaller
+    assert_predicate narrow_unit_map(%w[a.rb]), :clean_check_narrowed?
+    refute_predicate narrow_unit_map(nil), :clean_check_narrowed?, "nil: not known, the wide set"
+    refute_predicate narrow_unit_map(%w[c.rb]), :clean_check_narrowed?, "no covering test: the wide set"
+    refute_predicate narrow_unit_map(%w[a.rb b.rb]), :clean_check_narrowed?, "every test: nothing skipped"
+  end
+
+  # The sources that hold a mutant do not change the map, so they are not in
+  # the cache key and are not saved.
+  def test_the_sources_that_hold_a_mutant_are_not_in_the_cache_key
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      capture_io { shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: %w[alpha.rb]) }
+      refute_includes File.read(File.join(cache, "coverage.json")), "mutant_sources"
+      [%w[beta.rb], nil].each do |held|
+        again = nil
+        capture_io { again = shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: held) }
+        refute again.phase_a_ran, "a full hit for mutant_sources #{held.inspect}"
+      end
+    end
+  end
+
   # --- #426: standalone load lines are not coverage of every test ---------
 
   # The source, the test that calls it, and a test that does not. Line numbers
@@ -1534,6 +1775,24 @@ class CoverageMapTest < Minitest::Test
       again = with_sentinel(dir) { capture_io { third = partial_map(dir, cache) } }
       refute third.phase_a_ran, "the partial save is a hit on the next run"
       assert_empty captured_files(again)
+    end
+  end
+
+  # #594: the partial path counts its clean check with the narrow set too.
+  def test_partial_recapture_counts_the_narrow_clean_check_under_since
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      src = File.join(dir, "lib/price.rb")
+      capture_io { partial_map(dir, cache) }
+      File.write(src, File.read(src).sub("n * 2", "n * 2 + 0"))
+      partial = nil
+      _, err = capture_io { partial = partial_map(dir, cache, mutant_sources: %w[lib/price.rb]) }
+      assert partial.phase_a_ran
+      assert_includes err, "[mutineer] coverage cache: recaptured 2 of 4 test files; kept 2."
+      assert_includes err, "[mutineer] coverage cache: the clean check ran the 2 test files that cover the " \
+                           "sources that hold a mutant; 2 other test files never run with a mutant and were " \
+                           "not checked."
     end
   end
 
@@ -2664,7 +2923,7 @@ class CoverageMapTest < Minitest::Test
 
   def test_combined_clean_check_records_a_timeout_not_a_failure
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT, capture_timeout: 120)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     used = nil
     map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
       used = timeout
@@ -2682,7 +2941,7 @@ class CoverageMapTest < Minitest::Test
   def test_combined_clean_check_forwards_the_scaled_deadline
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT, capture_timeout: 120)
     map.timings.merge!("a_test.rb" => 100.0, "b_test.rb" => 60.1)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     used = nil
     map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
       used = timeout
@@ -2699,7 +2958,7 @@ class CoverageMapTest < Minitest::Test
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT,
                                     capture_timeout: 120, boot_path: "boot.rb")
     map.timings.merge!("a_test.rb" => 100.0, "b_test.rb" => 60.1)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     map.define_singleton_method(:subprocess_clean_pass?) { |*, **| flunk "boot mode must fork" }
     used = nil
     map.define_singleton_method(:fork_clean_pass?) do |_abs, _after_fork, timeout:|

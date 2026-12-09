@@ -188,6 +188,20 @@ class DaemonBackendContractTest < Minitest::Test
     JSON.generate(boot)
   end
 
+  # #594: only a --since run sends the sources that hold a mutant; a run
+  # without it sends nil, so the daemon's clean check keeps every source.
+  # A name that is not UTF-8 sends nil too: the wide check is the safe side.
+  def test_boot_config_sends_the_sources_that_hold_a_mutant_only_when_given
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest")
+    assert_nil Mutineer::DaemonBackend.boot_config(config, [], coverage: true)[:mutant_sources]
+    assert_equal [File.expand_path("app/a.rb")],
+                 Mutineer::DaemonBackend.boot_config(config, [], coverage: true, mutant_sources: ["app/a.rb"])[:mutant_sources]
+    odd = (+"/abs/a-\xFF.rb").force_encoding(Encoding::UTF_8)
+    boot = Mutineer::DaemonBackend.boot_config(config, [], coverage: true, mutant_sources: ["/abs/b.rb", odd])
+    assert_nil boot[:mutant_sources]
+    JSON.generate(boot)
+  end
+
   # The daemon's database report, as RailsWorkerDb.database_names gives it.
   TWO_DATABASES = { "names" => %w[primary cable], "primary" => "primary" }.freeze
 
@@ -415,15 +429,38 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # #722: a build that failed after a --since clean check that skipped tests
+  # stops the run. The fallback would run those tests with each mutant, so a
+  # red one would count as a kill. Without the flag the fallback stays.
+  def test_a_failed_build_after_a_narrowed_clean_check_stops_the_run
+    with_jobs do |_jobs, config, _source_map|
+      reply = { "map" => {}, "failed_test_files" => [], "clean_check_narrowed" => true,
+                "error" => "Errno::EACCES: Permission denied @ rb_sysopen - .mutineer/coverage.json.tmp" }
+      error = assert_raises(Mutineer::SmokeCheckError) do
+        Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {})
+      end
+      assert_includes error.message, "Errno::EACCES"
+      assert_includes error.message, "a failing test it skipped would count as a kill"
+
+      reply["clean_check_narrowed"] = false
+      capture_io do
+        assert_nil Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply),
+                                                config, {}), "a wide clean check keeps the fallback"
+      end
+    end
+  end
+
   # #496: with `since_paired_tests`, the coverage daemon gets only the tests
   # paired with the source that has a job, and still gets every source. With
   # `--baseline` (#552 item 3), it gets every test and nothing narrows.
+  # With `--only`, the clean check keeps the tests of every source (#722).
   def test_since_paired_tests_narrows_the_tests_sent_to_the_daemon
     [nil, "base.json"].each { |baseline| assert_daemon_since_tests(baseline) }
+    assert_daemon_since_tests(nil, only: "ScopeA#t")
   end
 
   # One `--daemon` run of {test_since_paired_tests_narrows_the_tests_sent_to_the_daemon}.
-  def assert_daemon_since_tests(baseline)
+  def assert_daemon_since_tests(baseline, only: nil)
     Dir.mktmpdir("mutineer-daemon-since") do |root|
       FileUtils.mkdir_p(File.join(root, "app"))
       %w[a b].each { |n| File.write(File.join(root, "app/#{n}.rb"), "class Scope#{n.upcase}\n  def t(x) = x + 1\nend\n") }
@@ -431,7 +468,7 @@ class DaemonBackendContractTest < Minitest::Test
       tests = %w[test/a_test.rb test/b_test.rb]
       config = Mutineer::Config.new(sources: sources, tests: tests, project_root: root, framework: "minitest",
                                     since: "HEAD", since_paired_tests: true, rails: true, daemon: true,
-                                    baseline: baseline, tests_by_source: sources.zip(tests.map { |t| [t] }).to_h)
+                                    baseline: baseline, only: only, tests_by_source: sources.zip(tests.map { |t| [t] }).to_h)
       stop = Class.new(StandardError)
       boots = []
       narrowed_flags = []
@@ -447,9 +484,9 @@ class DaemonBackendContractTest < Minitest::Test
             boots << boot
             raise stop
           }) do
-            Mutineer::DaemonBackend.stub(:prepare_run, lambda { |*args, narrowed: false|
+            Mutineer::DaemonBackend.stub(:prepare_run, lambda { |*args, narrowed: false, **kw|
               narrowed_flags << narrowed
-              real_prepare.call(*args, narrowed: narrowed)
+              real_prepare.call(*args, narrowed: narrowed, **kw)
             }) do
               assert_raises(stop) { Mutineer::DaemonBackend.execute(config, [Mutineer::Mutators::Arithmetic]) }
             end
@@ -458,6 +495,13 @@ class DaemonBackendContractTest < Minitest::Test
       end
 
       assert_equal sources, boots.first[:sources]
+      # #594: the daemon's clean check gets the source that holds a mutant,
+      # and nil under --only, so the check keeps every source (#722).
+      if only
+        assert_nil boots.first[:mutant_sources]
+      else
+        assert_equal [File.join(root, "app/a.rb")], boots.first[:mutant_sources]
+      end
       assert_equal tests, config.tests, "the caller's config keeps the full list"
       if baseline
         assert_equal tests.map { |t| File.join(root, t) }, boots.first[:tests]

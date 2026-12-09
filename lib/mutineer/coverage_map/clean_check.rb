@@ -15,7 +15,7 @@ module Mutineer
       # Notes a red unmutated suite for {JobPlan.abort_if_unclean!} (issue #360).
       #
       # @api private
-      # @param rel [String] project-relative test path, or `"combined suite"`.
+      # @param rel [String] project-relative test path, `"combined suite"`, or `"combined suite (every source)"`.
       # @param detail [String, nil] failing test names / first error, capped.
       # @return [void]
       def record_failed_clean(rel, detail = nil)
@@ -130,29 +130,69 @@ module Mutineer
 
       # Runs every successfully captured test of {#clean_check_test_paths}
       # together. Per-file capture can miss a failure that only appears when
-      # covering files share one process.
+      # covering files share one process. When the narrowed set of a --since
+      # run fails together, the wide set runs together too, as before #594.
+      # If the wide set passes, the run goes on with a warning that names the
+      # risk of a false kill (#722).
       #
       # @api private
       # @param after_fork [Proc, nil] boot-mode fork hook.
       # @return [void]
       def verify_combined_clean(after_fork: nil)
-        runnable = clean_check_test_paths.reject { |t| @failed_test_files.include?(relativize(t)) }
+        runnable = combined_clean_paths
         return if runnable.size < 2
         return unless @failed_clean_tests.empty?
 
-        timeout = combined_clean_timeout(runnable)
-        ok, detail, timed_out = timed_clean do
-          if @boot_path
-            fork_clean_pass?(runnable.map { |t| absolute(t) }, after_fork, timeout: timeout)
-          else
-            subprocess_clean_pass?(runnable, timeout: timeout)
+        ok, detail, timeout = combined_clean_pass(runnable, after_fork)
+        return if ok
+
+        if timeout
+          record_clean_timeout("combined suite", timeout)
+          return
+        end
+
+        wide = combined_clean_paths(narrow: false)
+        if wide.size > runnable.size
+          wide_ok, _wide_detail, wide_timeout = combined_clean_pass(wide, after_fork)
+          if wide_ok
+            @wide_combined_passed = true
+            warn "[mutineer] clean check: the #{runnable.size} test files of the sources that hold a mutant " \
+                 "failed together, but the #{wide.size} test files of every source passed together; the run goes on. " \
+                 "A mutant that runs several of those #{runnable.size} files together can count as killed by mistake."
+            return
           end
         end
-        if timed_out
-          record_clean_timeout("combined suite", timeout)
-        elsif !ok
-          record_failed_clean("combined suite", detail)
+        record_failed_clean("combined suite", detail)
+        # The narrowed set failed for real; a wide retry that hit its deadline is named next to it.
+        record_clean_timeout("combined suite (every source)", wide_timeout) if wide_timeout
+      end
+
+      # The tests of {#clean_check_test_paths} that captured without a failure.
+      #
+      # @api private
+      # @param narrow [Boolean] false gives the tests of every source.
+      # @return [Array<String>] the `--test` paths, in their order.
+      def combined_clean_paths(narrow: true)
+        clean_check_test_paths(narrow: narrow).reject { |t| @failed_test_files.include?(relativize(t)) }
+      end
+
+      # Runs `paths` together in one process, in a fork in boot mode.
+      #
+      # @api private
+      # @param paths [Array<String>] the `--test` paths to run.
+      # @param after_fork [Proc, nil] boot-mode fork hook.
+      # @return [Array(Boolean, String, Numeric, nil)] passed, the failure detail,
+      #   and the deadline in seconds when the run timed out, else nil.
+      def combined_clean_pass(paths, after_fork)
+        timeout = combined_clean_timeout(paths)
+        ok, detail, timed_out = timed_clean do
+          if @boot_path
+            fork_clean_pass?(paths.map { |t| absolute(t) }, after_fork, timeout: timeout)
+          else
+            subprocess_clean_pass?(paths, timeout: timeout)
+          end
         end
+        [ok, detail, (timeout if timed_out)]
       end
 
       # The combined clean check's deadline: {COMBINED_TIMEOUT_FACTOR} times the
@@ -172,7 +212,7 @@ module Mutineer
       # red suite, but the message says it timed out.
       #
       # @api private
-      # @param rel [String] project-relative test path, or `"combined suite"`.
+      # @param rel [String] project-relative test path, `"combined suite"`, or `"combined suite (every source)"`.
       # @param seconds [Numeric] the deadline that passed.
       # @return [void]
       def record_clean_timeout(rel, seconds)

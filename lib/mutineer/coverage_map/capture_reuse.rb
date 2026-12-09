@@ -66,7 +66,7 @@ module Mutineer
           verify_cached_clean(after_fork: after_fork,
                               test_paths: checked.reject { |t| recaptured.include?(relativize(t)) })
           verify_combined_clean(after_fork: after_fork)
-          warn_unchecked("coverage cache hit", checked.size)
+          warn_unchecked("coverage cache hit", checked, recaptured: recaptured)
           save
           return self
         end
@@ -79,13 +79,16 @@ module Mutineer
 
         yield
         verify_combined_clean(after_fork: after_fork)
-        warn_unchecked("coverage capture", clean_check_test_paths.size, miss: true)
+        warn_unchecked("coverage capture", clean_check_test_paths, miss: true)
         save
         self
       end
 
       # The tests the clean check runs: the tests that cover a line of this run's
-      # sources (#398). A mutant runs only tests from the map
+      # sources (#398). Under --since, when the run knows the sources that hold
+      # a mutant, only the tests that cover a line of those sources (#594); when
+      # no test covers them, the wider set (#718). Without --since the run does
+      # not know them, and --only keeps the wider set too (#719, #722). A mutant runs only tests from the map
       # ({JobPlan.coverage_selection}), so a test outside this set never runs
       # with a mutant and cannot change a verdict. Mutants exist only in the
       # sources, so only source keys count: standalone capture also maps the
@@ -95,33 +98,58 @@ module Mutineer
       # or a red test could reach a mutant run.
       #
       # @api private
+      # @param narrow [Boolean] false skips the --since narrowing, so the set
+      #   holds the tests of every source.
       # @return [Array<String>] the `--test` paths in this set, in their order.
-      def clean_check_test_paths
+      def clean_check_test_paths(narrow: true)
         @source_rels ||= @source_paths.to_set { |p| relativize(absolute(p)) }
         covering = @map.each_with_object(Set.new) do |(key, tests), set|
           set.merge(tests) if @source_rels.include?(key_source(key))
         end
         return @test_paths if covering.empty?
 
+        covering = narrow_clean_check_tests || covering if narrow
         @test_paths.select { |t| covering.include?(relativize(t)) }
       end
 
+      # The tests that cover a line of a source that holds a mutant of this run
+      # (#594). Not memoized: {#apply_partial} changes the map between calls.
+      #
+      # @api private
+      # @return [Set<String>, nil] the relative test paths, or nil when the
+      #   sources that hold a mutant are not known (no --since) or no test
+      #   covers them.
+      def narrow_clean_check_tests
+        return nil unless @mutant_sources
+
+        held = @mutant_sources.to_set { |p| relativize(absolute(p)) }
+        narrow = @map.each_with_object(Set.new) do |(key, tests), set|
+          set.merge(tests) if held.include?(key_source(key))
+        end
+        narrow.empty? ? nil : narrow
+      end
+
       # Tells the user on stderr how many test files the clean check left out
-      # (#398). Prints nothing when it left out none.
+      # (#398). A test captured again in this run ran alone, so it is not left
+      # out. After the wide set ran together ({#verify_combined_clean}), the
+      # count is against the wide set (#722). Prints nothing when it left out none.
       #
       # @api private
       # @param label [String] what the run did: "coverage cache hit",
-      #   "--coverage-from" or "coverage capture".
-      # @param checked [Integer] the number of test files in {#clean_check_test_paths}.
+      #   "coverage cache", "--coverage-from" or "coverage capture".
+      # @param checked [Array<String>] the test files of {#clean_check_test_paths}.
       # @param miss [Boolean] true after a fresh capture, which ran every test
       #   alone, so only the together check leaves files out.
+      # @param recaptured [Array<String>] the project-relative tests captured
+      #   again in this run.
       # @return [void]
-      def warn_unchecked(label, checked, miss: false)
-        others = @test_paths.size - checked
+      def warn_unchecked(label, checked, miss: false, recaptured: [])
+        checked = clean_check_test_paths(narrow: false) if @wide_combined_passed
+        others = (@test_paths - checked).count { |t| !recaptured.include?(relativize(t)) }
         return unless others.positive?
 
         one = others == 1
-        covering = checked == 1 ? "1 test file that covers" : "#{checked} test files that cover"
+        covering = checked.size == 1 ? "1 test file that covers" : "#{checked.size} test files that cover"
         head, tail =
           if miss
             ["the together check covers only the #{covering}", "ran alone only"]
@@ -129,7 +157,8 @@ module Mutineer
             ["the clean check ran the #{covering}",
              "never #{one ? 'runs' : 'run'} with a mutant and #{one ? 'was' : 'were'} not checked"]
           end
-        warn "[mutineer] #{label}: #{head} the sources; #{others} other #{one ? 'test file' : 'test files'} #{tail}."
+        sources = narrow_clean_check_tests && !@wide_combined_passed ? "the sources that hold a mutant" : "the sources"
+        warn "[mutineer] #{label}: #{head} #{sources}; #{others} other #{one ? 'test file' : 'test files'} #{tail}."
       end
 
       # Takes the map from the `--coverage-from` capture instead of capturing,
@@ -159,7 +188,7 @@ module Mutineer
         checked = clean_check_test_paths
         verify_cached_clean(after_fork: after_fork, test_paths: checked)
         verify_combined_clean(after_fork: after_fork)
-        warn_unchecked("--coverage-from", checked.size)
+        warn_unchecked("--coverage-from", checked)
         save
         self
       end

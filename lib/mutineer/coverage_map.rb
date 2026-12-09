@@ -186,12 +186,17 @@ module Mutineer
                    load_paths: ["lib"], project_root: Dir.pwd,
                    capture_timeout: DEFAULT_CAPTURE_TIMEOUT, boot_path: nil,
                    framework: "minitest", verbose: false, require_paths: [], coverage_from: nil,
-                   extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false)
+                   extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false,
+                   mutant_sources: nil)
       # True when the parent loaded every source's class before the capture
       # (redefine with a boot file, Runner.preload_owners). Those class bodies
       # then run in no test, so the map differs from one without the preload;
       # part of the cache key (#596).
       @preloaded_owners = preloaded_owners
+      # The sources that hold a mutant of this run, known first only under
+      # --since (#594); nil means not known. It narrows the clean check and is
+      # not part of the cache key: it does not change the map.
+      @mutant_sources = mutant_sources && Array(mutant_sources).map { |path| FsPath.read(path) }
       # Files of this run that no test reads: the report and the baseline (#595).
       @own_paths = Array(own_paths).compact.map { |path| FsPath.read(path) }
       # The work-tree record of this run (#595), taken before the app booted.
@@ -215,6 +220,8 @@ module Mutineer
       @failed_clean_details = {}
       @clean_timeouts = {}
       @clean_check_seconds = nil
+      # True once a --since run's wide set passed together after its narrowed set failed (#722).
+      @wide_combined_passed = false
       @load_lines   = Set.new
       @load_methods = Set.new
       @timings      = {}
@@ -245,6 +252,18 @@ module Mutineer
       booted = Coverage.running? ? Coverage.peek_result : {}
       record_load(booted.transform_values { |v| v.is_a?(Hash) ? load_entry(v[:lines], v[:methods]) : v })
       cached_or(after_fork: after_fork) { run_phase_a_via_fork(after_fork: after_fork) }
+    end
+
+    # True when --since narrowed this run's clean check: it checks only the
+    # tests that cover a source that holds a mutant, and other tests cover a
+    # source too (#594). The daemon reads it when the build raises, because
+    # its fallback then runs every --test file for each mutant (#722).
+    #
+    # @return [Boolean]
+    def clean_check_narrowed?
+      return false unless @mutant_sources
+
+      clean_check_test_paths.size < clean_check_test_paths(narrow: false).size
     end
 
     # True for the map the daemon returns when it could not build one: it
