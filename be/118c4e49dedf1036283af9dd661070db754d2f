@@ -1,0 +1,21 @@
+test/coverage_map_test.rb
+  s_c70a84fbfda533::t_3f098bff5d8712 2046-2047
+docs/ci.md
+  s_c70a84fbfda533::t_3f098bff5d8712 251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be118c4e49dedf1036283af9dd661070db754d2f",
+  "prompts": {},
+  "sessions": {
+    "s_c70a84fbfda533": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9c1f732c-e7f2-44b0-86db-66788dbf4a03",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
