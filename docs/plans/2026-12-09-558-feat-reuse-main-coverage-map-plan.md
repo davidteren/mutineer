@@ -41,7 +41,7 @@ partial recapture. Three gaps stop the issue's "Done when":
   run's merge commit is not in a later checkout (#603).
 - **A changed file outside the sources** (open question 1): keep the current
   rule, capture every test, and now say which file. Per-test load records stay
-  out of scope. File a follow-up issue for them (labels: `enhancement`,
+  out of scope (#738). File a follow-up issue for them (labels: `enhancement`,
   `priority: medium`, `risk: medium`, `backlog`) and name it in the docs limit.
 
 ## Build order (one commit each)
@@ -116,7 +116,7 @@ Test in `test/coverage_map_work_tree_test.rb` (it already makes git repos).
   - List when the run still captures every test, each with its message: a
     changed file outside the sources (a helper, a view, a lock file), a class
     body edit, a new or removed source, a changed boot file or run option,
-    a different PARALLEL_WORKERS. Point at the follow-up issue for per-test
+    a different PARALLEL_WORKERS. Point at the follow-up issue (#738) for per-test
     load records.
   - Say: do not pass only the changed files as sources; that changes the
     source list and every test is captured.
@@ -149,8 +149,8 @@ main's map. Follow the existing CHANGELOG style.
   clean, then follow "After the pull request is open" in AGENTS.md.
   Never merge.
 
-## Out of scope
+## Out of scope (#738 and the Decisions above)
 
 - Superset-of-sources reuse (see Decisions).
-- Per-test load records (follow-up issue).
+- Per-test load records (follow-up issue #738).
 - A cache input in the GitHub Action itself.
