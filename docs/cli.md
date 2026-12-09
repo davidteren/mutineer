@@ -293,9 +293,9 @@ test of a changed source). When no test covers any of those sources, the set is 
 narrowed set fails together (not by a timeout), the wider set runs together too, as before #594. If the wider set passes,
 the run goes on with a warning: a mutant that runs several of the narrowed files together can count as
 killed by mistake. Otherwise the failure stops the run. If the wider set times out, the stop message
-names the failure and the timeout. With `--daemon`, when the map build fails and the check is narrowed (for
-example, the `.mutineer` folder is read-only), the run stops with exit 1. Without a map, every mutant would
-run every `--test` file, and a red test that the check skipped would count as a kill (#722). A test file that was
+names the failure and the timeout. With `--daemon`, when the map build fails (for example, the `.mutineer`
+folder is read-only), every mutant runs every `--test` file. The daemon first runs all of them together,
+unmutated, so a red test stops the run rather than count as a kill (#729). A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 
 - **Fresh capture.** Every test file runs alone. A failure stops the run. The test files that cover a

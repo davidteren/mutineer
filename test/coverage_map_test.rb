@@ -1338,46 +1338,66 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  # #722: the probe. A --since cache hit checks only alpha_test.rb, so the red
-  # beta_test.rb is not checked. When the save then fails (a read-only cache
-  # folder), the daemon used to fall back to every --test file for each
-  # mutant, so the red test killed every mutant and the run exited 0. The
-  # map now says its check was narrowed, and the daemon reply carries that.
-  def test_a_failed_since_build_says_its_clean_check_was_narrowed
+  # #729 and #730: the probe. A --since cache hit checks only alpha_test.rb,
+  # so the red beta_test.rb is not checked. When the save then fails (a
+  # read-only cache folder), the daemon falls back to every --test file for
+  # each mutant. It now runs them all clean first, so the red test stops the
+  # run, and a green suite keeps the fallback instead of stopping (#730).
+  def test_a_failed_daemon_build_checks_every_test_before_the_fallback
     skip "root can write a read-only folder" if Process.uid.zero?
-    require "mutineer/daemon_server"
-    boot_shared
-    Dir.mktmpdir do |dir|
-      cache = File.join(dir, "cache")
-      server = Mutineer::DaemonServer
-      server.instance_variable_set(:@cfg, { "project_root" => SHARED, "sources" => %w[alpha.rb beta.rb],
-                                            "tests" => SHARED_TESTS, "boot" => File.join(SHARED, "boot.rb"),
-                                            "cache_dir" => cache, "mutant_sources" => %w[alpha.rb] })
-      server.instance_variable_set(:@errio, StringIO.new)
+    with_daemon_build(mutant_sources: %w[alpha.rb]) do |server, cache|
       reply = nil
       capture_io { reply = server.send(:build_coverage_map) }
       assert_nil reply["error"], "the first build saves the map"
       File.chmod(0o555, cache)
       with_env("MUTINEER_FLUNK_BETA" => "1") { capture_io { reply = server.send(:build_coverage_map) } }
       assert_match(/Errno::EACCES/, reply["error"])
-      assert_equal true, reply["clean_check_narrowed"], "the tool must stop, not run every --test file"
+      assert_equal [Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL], reply["failed_clean_tests"],
+                   "the red test the narrowed check skipped stops the run"
+      refute reply.key?("fallback_unchecked")
 
-      server.instance_variable_get(:@cfg).delete("mutant_sources")
+      capture_io { reply = server.send(:build_coverage_map) }
+      assert_match(/Errno::EACCES/, reply["error"])
+      assert_empty reply["failed_clean_tests"], "a green suite keeps the fallback (#730)"
+    end
+  end
+
+  # #729 case B: the build raises before any clean check (an unreadable cache
+  # file). The fallback check still finds the red test.
+  def test_a_build_that_fails_before_its_clean_check_still_checks_every_test
+    skip "root can read an unreadable file" if Process.uid.zero?
+    with_daemon_build do |server, cache|
+      capture_io { server.send(:build_coverage_map) }
+      cache_file = Dir[File.join(cache, "*.json")].first
+      File.chmod(0o000, cache_file)
+      reply = nil
       with_env("MUTINEER_FLUNK_BETA" => "1") { capture_io { reply = server.send(:build_coverage_map) } }
-      assert_nil reply["error"], "the wide check finds the red test, so nothing is saved"
-      assert_equal %w[beta_test.rb], reply["failed_clean_tests"]
+      assert_match(/Errno::EACCES/, reply["error"])
+      assert_equal [Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL], reply["failed_clean_tests"]
+    ensure
+      File.chmod(0o644, cache_file) if cache_file
+    end
+  end
+
+  # A DaemonServer set up to build the shared fixture's map by fork into a
+  # temporary cache folder. Yields the server and the cache folder.
+  def with_daemon_build(mutant_sources: nil)
+    require "mutineer/daemon_server"
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      server = Mutineer::DaemonServer
+      cfg = { "project_root" => SHARED, "sources" => %w[alpha.rb beta.rb], "tests" => SHARED_TESTS,
+              "boot" => File.join(SHARED, "boot.rb"), "cache_dir" => cache }
+      cfg["mutant_sources"] = mutant_sources if mutant_sources
+      server.instance_variable_set(:@cfg, cfg)
+      server.instance_variable_set(:@errio, StringIO.new)
+      yield server, cache
     ensure
       File.chmod(0o755, cache) if cache && File.directory?(cache)
       server&.instance_variable_set(:@cfg, nil)
       server&.instance_variable_set(:@errio, nil)
     end
-  end
-
-  def test_clean_check_narrowed_is_true_only_when_the_narrowed_set_is_smaller
-    assert_predicate narrow_unit_map(%w[a.rb]), :clean_check_narrowed?
-    refute_predicate narrow_unit_map(nil), :clean_check_narrowed?, "nil: not known, the wide set"
-    refute_predicate narrow_unit_map(%w[c.rb]), :clean_check_narrowed?, "no covering test: the wide set"
-    refute_predicate narrow_unit_map(%w[a.rb b.rb]), :clean_check_narrowed?, "every test: nothing skipped"
   end
 
   # The sources that hold a mutant do not change the map, so they are not in

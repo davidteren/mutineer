@@ -60,6 +60,10 @@ module Mutineer
     # files, and never less than the capture timeout.
     COMBINED_TIMEOUT_FACTOR = 1.5
 
+    # The name {#verify_fallback_clean} gives a red or timed-out check in
+    # {#failed_clean_tests}: it ran every --test file together (#729).
+    FALLBACK_CLEAN_LABEL = "combined suite (every --test file)"
+
     # File descriptor in a capture subprocess that carries the JSON result to
     # the parent. Stdout stays free for test output, which goes to File::NULL.
     RESULT_FD = 3
@@ -254,16 +258,21 @@ module Mutineer
       cached_or(after_fork: after_fork) { run_phase_a_via_fork(after_fork: after_fork) }
     end
 
-    # True when --since narrowed this run's clean check: it checks only the
-    # tests that cover a source that holds a mutant, and other tests cover a
-    # source too (#594). The daemon reads it when the build raises, because
-    # its fallback then runs every --test file for each mutant (#722).
+    # Runs every --test file together once, unmutated, and records a red
+    # result or a timeout in {#failed_clean_tests}. The daemon calls it when
+    # the map build raised: its fallback then runs every --test file with each
+    # mutant, and the build's own clean check may have skipped some of them
+    # (--since) or not run at all, so a red test would read as a kill (#729).
     #
-    # @return [Boolean]
-    def clean_check_narrowed?
-      return false unless @mutant_sources
-
-      clean_check_test_paths.size < clean_check_test_paths(narrow: false).size
+    # @param after_fork [Proc, nil] boot-mode fork hook.
+    # @return [void]
+    def verify_fallback_clean(after_fork: nil)
+      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork)
+      if timeout
+        record_clean_timeout(FALLBACK_CLEAN_LABEL, timeout)
+      elsif !ok
+        record_failed_clean(FALLBACK_CLEAN_LABEL, detail)
+      end
     end
 
     # True for the map the daemon returns when it could not build one: it
