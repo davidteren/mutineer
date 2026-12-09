@@ -215,7 +215,7 @@ the class again on each load (#699):
   counts;
 - the builder's receiver is the core class: a file that opens or rebuilds a constant named `Struct`,
   `Class`, `Module` or `Data` (`module Struct` in another body) keeps no builder that calls it. A
-  top-level `class Struct` or `class ::Struct` reopens the core class itself and does not count;
+  top-level `class Struct`, or a `class ::Struct` anywhere, reopens the core class itself and does not count;
 - it is not a `Class.new(Parent)` whose `inherited` hook the file can change: when the file defines an
   `inherited` method, or opens the class `Parent` with a body that runs a statement other than a method
   definition (`@children = []`), the child is left as written, because a kept child
