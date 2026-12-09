@@ -1379,6 +1379,20 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #729: when the daemon cannot run the fallback check (no map object, or an
+  # interrupt), its reply says so, and the tool stops the run.
+  def test_a_failed_build_with_no_check_says_the_fallback_is_unchecked
+    with_daemon_build do |server, _cache|
+      assert_equal({ "fallback_unchecked" => true }, server.send(:fallback_clean_check, nil, RuntimeError.new))
+      cmap = Object.new
+      def cmap.verify_fallback_clean(**) = raise("must not run on an interrupt")
+      assert_equal({ "fallback_unchecked" => true }, server.send(:fallback_clean_check, cmap, Interrupt.new))
+      def cmap.verify_fallback_clean(**) = raise(IOError, "pipe closed")
+      assert_equal({ "fallback_unchecked" => true }, server.send(:fallback_clean_check, cmap, RuntimeError.new))
+      assert_includes server.instance_variable_get(:@errio).string, "fallback clean check failed: IOError: pipe closed"
+    end
+  end
+
   # A DaemonServer set up to build the shared fixture's map by fork into a
   # temporary cache folder. Yields the server and the cache folder.
   def with_daemon_build(mutant_sources: nil)

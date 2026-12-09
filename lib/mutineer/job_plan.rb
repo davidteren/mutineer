@@ -257,6 +257,8 @@ module Mutineer
                when "combined suite" then "the combined clean check (the clean-check test files in one process)"
                when "combined suite (every source)"
                  "the wide retry of the combined clean check (the test files of every source in one process)"
+               when CoverageMap::FALLBACK_CLEAN_LABEL
+                 "the clean check before the daemon's fallback (every --test file the run kept, in one process)"
                else rel
                end
         "#{what} timed out after #{seconds}s"

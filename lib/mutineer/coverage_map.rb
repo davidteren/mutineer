@@ -258,7 +258,7 @@ module Mutineer
       cached_or(after_fork: after_fork) { run_phase_a_via_fork(after_fork: after_fork) }
     end
 
-    # Runs every --test file together once, unmutated, and records a red
+    # Runs every --test file the run kept together once, unmutated, and records a red
     # result or a timeout in {#failed_clean_tests}. The daemon calls it when
     # the map build raised: its fallback then runs every --test file with each
     # mutant, and the build's own clean check may have skipped some of them
@@ -267,7 +267,10 @@ module Mutineer
     # @param after_fork [Proc, nil] boot-mode fork hook.
     # @return [void]
     def verify_fallback_clean(after_fork: nil)
-      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork)
+      # A build that failed early has no timings, so allow each file its own
+      # capture deadline: a slow green suite must not stop where it ran before.
+      deadline = [combined_clean_timeout(@test_paths), @capture_timeout * @test_paths.size].max
+      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork, timeout: deadline)
       if timeout
         record_clean_timeout(FALLBACK_CLEAN_LABEL, timeout)
       elsif !ok
