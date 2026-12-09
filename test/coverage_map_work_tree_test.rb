@@ -864,4 +864,44 @@ class CoverageMapWorkTreeTest < Minitest::Test
     build_with_edit(tests)
     assert_equal :full, kind(build(tests: tests), tests)
   end
+
+  # #558, the CI flow: main saves its map, a pull request clone restores it,
+  # and the pull request commit changes one source and nothing else.
+  # Returns the run on the clone.
+  def pull_request_run(edits)
+    write_app
+    build
+    pr = File.join(@tmp, "pr")
+    git(@tmp, "clone", "-q", @root, pr)
+    git(pr, "checkout", "-qb", "feature")
+    edits.each { |rel, text| File.write(File.join(pr, rel), text) }
+    commit_all(pr, "pull request")
+    # The cache restore runs after the checkout, as actions/cache does.
+    FileUtils.cp_r(path(".mutineer"), pr)
+    [pr, build(root: pr, mutant_sources: %w[lib/shelf.rb])]
+  end
+
+  SHELF_TWO_LINES = "class Shelf\n  def self.size\n    two = 2\n    two + 1\n  end\nend\n"
+
+  # A method-body edit that adds a line recaptures only the tests that
+  # cover that source, and the map equals a fresh capture of the clone.
+  def test_a_pull_request_clone_reuses_mains_map_and_recaptures_one_source
+    pr, run = pull_request_run("lib/shelf.rb" => SHELF_TWO_LINES)
+    assert_equal ["test/shelf_test.rb"], run.captured
+    assert_includes lines(run), "[mutineer] coverage cache: recaptured 1 of 3 test files; kept 2."
+    refute(lines(run).any? { |line| line.include?("capturing every test") }, run.err)
+    full = build(root: pr, cache: ".mutineer/fresh").map
+    assert_equal full.map, run.map.map
+    assert_equal full.load_lines, run.map.load_lines
+  end
+
+  # The same pull request also edits a file a test loads that is not a
+  # source: every test is captured, and the line names that file.
+  def test_a_pull_request_that_edits_a_loaded_helper_captures_every_test_and_names_it
+    _pr, run = pull_request_run("lib/shelf.rb" => SHELF_TWO_LINES,
+                                "lib/util.rb" => "module Util\n  def self.one = 1 * 1\nend\n")
+    assert_equal :full, kind(run)
+    assert_equal ["[mutineer] coverage cache: lib/util.rb changed or is gone since the saved map; it is not one " \
+                  "of the run's sources, and Mutineer cannot tell which tests load it; capturing every test."], lines(run)
+  end
 end
