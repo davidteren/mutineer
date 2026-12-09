@@ -10,6 +10,7 @@ require_relative "kill_channel"
 require_relative "concern_blocks"
 require_relative "redaction"
 require_relative "child_cause"
+require_relative "output_filter"
 require_relative "reach_probe"
 
 module Mutineer
@@ -80,8 +81,8 @@ module Mutineer
         rescue SystemExit => e
           code = e.status
         rescue Exception => e # rubocop:disable Lint/RescueException
-          # STDERR, not `warn`: a test may have left `$stderr` as a StringIO.
-          STDERR.puts "[mutineer-child] #{Redaction.describe(e)}"
+          # Not `warn`: a test may have left `$stderr` as a StringIO.
+          OutputFilter.diagnostic("[mutineer-child] #{Redaction.describe(e)}")
           ChildCause.write(cause_wr, e, child)
           code = 2
         ensure
