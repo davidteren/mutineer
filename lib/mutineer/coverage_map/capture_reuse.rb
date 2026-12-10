@@ -81,7 +81,7 @@ module Mutineer
             warn "[mutineer] coverage cache: #{note}." if note
             return self
           end
-          plan = "a recaptured test saw other lines run while the files loaded than the saved map records"
+          plan = Cache::LOAD_LINES_DIVERGED
         end
         # Every fallback to a full capture says why, so a CI run that reuses
         # main's map can tell what to fix (#558).

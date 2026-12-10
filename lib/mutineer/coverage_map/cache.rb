@@ -18,6 +18,10 @@ module Mutineer
       # from the saved map's: load-only lines would move (#426, #421).
       PAIRING_CHANGED = "the tests that pair with a source by name differ from the saved map"
 
+      # The reason when a recaptured test ran other lines while the files
+      # loaded than the saved map records, so the kept entries may be stale.
+      LOAD_LINES_DIVERGED = "a recaptured test ran other lines while the files loaded than the saved map records"
+
       # The reason when {#run_inputs_digest} differs from the saved map's.
       RUN_INPUTS_CHANGED = "a --require file, the boot file, the strategy, the load paths or a file in them, " \
                            "the framework, the test seed or another run input differs from the saved map, or " \

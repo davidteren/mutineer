@@ -5,7 +5,7 @@ Build on: Claude Opus 5.5, effort medium.
 
 ## What is left
 
-The issue named four steps. Three are merged on `main` (c107e3a8):
+These steps are merged on `main` (c107e3a8):
 
 - #595 (closed): the cache sees an edit to a file that is not Ruby.
 - #594 (closed, #722): under `--since`, the clean check runs only the tests of
@@ -41,8 +41,7 @@ partial recapture. Three gaps stop the issue's "Done when":
   run's merge commit is not in a later checkout (#603).
 - **A changed file outside the sources** (open question 1): keep the current
   rule, capture every test, and now say which file. Per-test load records stay
-  out of scope (#738). File a follow-up issue for them (labels: `enhancement`,
-  `priority: medium`, `risk: medium`, `backlog`) and name it in the docs limit.
+  out of scope; #738 tracks them, and the docs limit names it.
 
 ## Build order (one commit each)
 
@@ -66,7 +65,8 @@ File: `lib/mutineer/coverage_map/cache.rb`, and the caller in
   - `parallel_workers_match?` false: "PARALLEL_WORKERS differs from the saved map".
   - `standalone_load_lines_current?` false: say the load-line record is out of date.
   - `run_inputs` differs: "the sources, --require files, boot file, load
-    paths, framework or test seed differ from the saved map". If cheap, name
+    paths, framework, test seed or another run input (such as the preload
+    state) differ from the saved map". If cheap, name
     the source list case separately ("the run's source list differs"), because
     that is the CI mistake this issue is about.
   - `dependencies_match?(except: sources)` false: name the first changed

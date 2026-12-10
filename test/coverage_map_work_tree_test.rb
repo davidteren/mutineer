@@ -254,7 +254,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       run = build
       assert_equal expect, kind(run), name
       if named
-        assert_includes run.err, "coverage cache: #{named} changed", name
+        assert_match(/coverage cache: #{Regexp.escape(named)} changed (since |or is gone since the saved map)/, run.err, name)
         assert_includes run.err, "capturing every test.", name
       else
         refute_includes run.err, "capturing every test", name

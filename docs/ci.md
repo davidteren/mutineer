@@ -246,7 +246,7 @@ Four rules make this work:
 1. Pass the **same source folders** on `main` and on the pull request. Let `--since` (the Action's default on `pull_request`) pick the changed lines. Do not pass only the changed files as sources: standalone capture loads every source, so another source list changes what each test ran, and the run captures every test.
 2. Only `main` saves the cache. A map that a `pull_request` run saves at its merge commit is not reused by a later run ([#603](https://github.com/davidteren/mutineer/issues/603)).
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
-4. Keep `since_paired_tests` off. It runs a different test list on the pull request, so the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
+4. Keep `since_paired_tests` off. It can change the test list on the pull request, and then the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
 
 On a push to `main`, this workflow runs a full scan (`since: none`, which also overrides a `since:` key in `.mutineer.yml`). A `--since` run with no mutant on a changed line, and a `--daemon` run with no mutant, stop before they save a map. A full scan runs every mutant of every source. Use this recipe only where a full scan fits the time limit of the job. A run that saves the map and skips the mutants (`run --capture-only`) is issue [#739](https://github.com/davidteren/mutineer/issues/739).
 
@@ -296,6 +296,7 @@ When it cannot reuse a restored map, it prints one line that says why and ends w
 | Any other file that git lists as changed (a view, a fixture, a lock file, a doc, the CHANGELOG, a Ruby file no test loads) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
 | A class-body edit, or a method added or removed | The source |
 | A method that ran while its file loaded | The source |
+| Lines that moved in a source that reads `__LINE__`, or in a run where a project file calls `caller`, `caller_locations`, `source_location` or `const_source_location` ([#724](https://github.com/davidteren/mutineer/issues/724)) | The source, and the file that reads the line |
 | An added or removed source file, or another source list | The sources it adds or drops |
 | A map from an older Mutineer, or a cache file that is not a saved map | That cause |
 | A `--require` file, the boot file, the strategy, the load paths, the framework, the test seed, or a Mutineer version that records the map another way | The inputs it checks |

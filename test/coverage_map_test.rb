@@ -2064,6 +2064,7 @@ class CoverageMapTest < Minitest::Test
       "pairing" => [->(_dir, _saved) {}, ->(dir, cache) { partial_map(dir, cache, tests: PARTIAL_TESTS - %w[test/shelf_test.rb]) },
                     Mutineer::CoverageMap::Cache::PAIRING_CHANGED, ALL_PARTIAL_FILES - %w[shelf_test.rb]]
     }
+    workers = ENV.delete("PARALLEL_WORKERS")
     cases.each do |name, (change, run, reason, all)|
       Dir.mktmpdir do |dir|
         options = run ? { run: ->(cache) { run.(dir, cache) } } : {}
@@ -2073,6 +2074,8 @@ class CoverageMapTest < Minitest::Test
         raise e.class, "#{name}: #{e.message}"
       end
     end
+  ensure
+    ENV["PARALLEL_WORKERS"] = workers if workers
   end
 
   # A changed file that a test loads and that is not a source is named.
@@ -2101,8 +2104,8 @@ class CoverageMapTest < Minitest::Test
       _files, err = rerun_after(dir, run: run) do
         File.write(File.join(dir, "lib/price.rb"), STANDALONE_PRICE.sub("n * 2", "n * 2 + 0"))
       end
-      assert_includes err, "[mutineer] coverage cache: a recaptured test saw other lines run while the files loaded " \
-                           "than the saved map records; capturing every test."
+      assert_includes err, "[mutineer] coverage cache: #{Mutineer::CoverageMap::Cache::LOAD_LINES_DIVERGED}; " \
+                           "capturing every test."
     end
   end
 
