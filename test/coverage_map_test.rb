@@ -1996,11 +1996,121 @@ class CoverageMapTest < Minitest::Test
       events = with_sentinel(dir) { _out, err = capture_io { partial_map(dir, cache) } }
       assert_equal ALL_PARTIAL_FILES, captured_files(events)
       refute_includes err, "lines moved"
+      assert_includes err, "[mutineer] coverage cache: a method that ran while lib/price.rb loaded changed; " \
+                           "capturing every test."
+    end
+  end
+
+  # --- #558: every fallback to a full capture says why ---------------
+
+  # Saves the partial app's map, lets the block change the project or the
+  # saved JSON (yielded as a Hash, written back), and runs again. Returns the
+  # captured test files and the stderr of the second run.
+  def rerun_after(dir, run: ->(cache) { partial_map(dir, cache) }, mail_extra: nil)
+    cache = File.join(dir, "cache")
+    write_partial_app(dir, mail_extra: mail_extra)
+    capture_io { partial_map(dir, cache) }
+    path = File.join(cache, "coverage.json")
+    saved = JSON.parse(File.read(path))
+    yield saved
+    File.write(path, JSON.generate(saved))
+    err = nil
+    events = with_sentinel(dir) { _out, err = capture_io { run.(cache) } }
+    [captured_files(events), err]
+  end
+
+  # Asserts the run captured every test and printed `reason` once.
+  def assert_full_capture_reason(files, err, reason, all: ALL_PARTIAL_FILES)
+    assert_equal all, files
+    line = "[mutineer] coverage cache: #{reason}; capturing every test."
+    assert_equal 1, err.lines.count { |l| l.chomp == line }, "expected #{line.inspect} once in:\n#{err}"
+  end
+
+  # Each cause of a full capture names itself on stderr (#558).
+  def test_each_full_capture_fallback_says_why
+    src_edit = ->(dir, from, to) { File.write(File.join(dir, "lib/price.rb"), File.read(File.join(dir, "lib/price.rb")).sub(from, to)) }
+    cases = {
+      "older map" => [->(_dir, saved) { saved.delete("skeletons") }, nil,
+                      "the saved map is from an older Mutineer or is malformed"],
+      "no load-line pairs" => [->(_dir, saved) { saved.delete("load_line_pairs") }, nil,
+                               "the saved map is from an older Mutineer or is malformed"],
+      "PARALLEL_WORKERS" => [->(_dir, saved) { saved["parallel_workers"] = "4" }, nil,
+                             "PARALLEL_WORKERS is unset and the saved map has \"4\""],
+      "run inputs" => [lambda do |dir, saved|
+                         saved["run_inputs"] = "0"
+                         src_edit.(dir, "n * 2", "n * 2 + 0")
+                       end, nil,
+                       Mutineer::CoverageMap::Cache::RUN_INPUTS_CHANGED],
+      "class body" => [->(dir, _saved) { src_edit.(dir, "class StandalonePrice", "class StandalonePrice # edited") }, nil,
+                       "lib/price.rb changed outside a method body"],
+      "method added" => [->(dir, _saved) { src_edit.(dir, "  def self.both(n)", "  def self.added(n) = n\n\n  def self.both(n)") }, nil,
+                         "lib/price.rb changed outside a method body"],
+      "line table rows" => [lambda do |dir, saved|
+                           saved["def_lines"]["lib/price.rb"].pop
+                           src_edit.(dir, "n * 2", "n * 2 + 0")
+                         end, nil, Mutineer::CoverageMap::Cache::OLDER_MAP],
+      "load method" => [->(dir, _saved) { src_edit.(dir, "n + 9", "n + 8 + 1") }, nil,
+                        "a method that ran while lib/price.rb loaded changed"],
+      "every test" => [lambda do |dir, _saved|
+                         src_edit.(dir, "n * 2", "n * 2 + 0")
+                         %w[mail shelf].each { |name| File.write(File.join(dir, "test/#{name}_test.rb"), "\n", mode: "a") }
+                       end, nil, "every test is new, changed, failed in the last capture or covers a changed source"],
+      "source list" => [->(_dir, _saved) {},
+                        ->(dir, cache) do
+                          Mutineer::CoverageMap.new(source_paths: %w[lib/price.rb], test_paths: PARTIAL_TESTS,
+                                                    cache_dir: cache, project_root: dir).build_or_load
+                        end,
+                        "the run's source list differs from the saved map (it drops lib/shelf.rb)"],
+      "pairing" => [->(_dir, _saved) {}, ->(dir, cache) { partial_map(dir, cache, tests: PARTIAL_TESTS - %w[test/shelf_test.rb]) },
+                    Mutineer::CoverageMap::Cache::PAIRING_CHANGED, ALL_PARTIAL_FILES - %w[shelf_test.rb]]
+    }
+    workers = ENV.delete("PARALLEL_WORKERS")
+    cases.each do |name, (change, run, reason, all)|
+      Dir.mktmpdir do |dir|
+        options = run ? { run: ->(cache) { run.(dir, cache) } } : {}
+        files, err = rerun_after(dir, **options) { |saved| change.(dir, saved) }
+        assert_full_capture_reason(files, err, reason, all: all || ALL_PARTIAL_FILES)
+      rescue Minitest::Assertion => e
+        raise e.class, "#{name}: #{e.message}"
+      end
+    end
+  ensure
+    ENV["PARALLEL_WORKERS"] = workers if workers
+  end
+
+  # A changed file that a test loads and that is not a source is named.
+  def test_changed_file_outside_the_sources_is_named
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "lib"))
+      File.write(File.join(dir, "lib/helper.rb"), "HELPER = 1\n")
+      files, err = rerun_after(dir, mail_extra: 'require_relative "../lib/helper"') do
+        File.write(File.join(dir, "lib/helper.rb"), "HELPER = 2\n")
+      end
+      assert_full_capture_reason(files, err, "lib/helper.rb changed or is gone since the saved map; it is not one " \
+                                             "of the run's sources, and Mutineer cannot tell which tests load it")
+    end
+  end
+
+  # A recapture whose load lines differ from the saved map's falls back to a
+  # full capture and says why.
+  def test_diverged_load_lines_after_a_recapture_say_why
+    Dir.mktmpdir do |dir|
+      run = lambda do |cache|
+        map = Mutineer::CoverageMap.new(source_paths: %w[lib/price.rb lib/shelf.rb], test_paths: PARTIAL_TESTS,
+                                        cache_dir: cache, project_root: dir)
+        map.define_singleton_method(:partial_load_diverged?) { |_cached| true }
+        map.build_or_load
+      end
+      _files, err = rerun_after(dir, run: run) do
+        File.write(File.join(dir, "lib/price.rb"), STANDALONE_PRICE.sub("n * 2", "n * 2 + 0"))
+      end
+      assert_includes err, "[mutineer] coverage cache: #{Mutineer::CoverageMap::Cache::LOAD_LINES_DIVERGED}; " \
+                           "capturing every test."
     end
   end
 
   # A cache from before #597 has no line table, or a broken one. An added
-  # body line then captures every test once, with no message.
+  # body line then captures every test once, and says why (#558).
   def test_cache_without_a_valid_line_table_recaptures_every_test
     [:delete, "broken"].each do |table|
       Dir.mktmpdir do |dir|
@@ -2012,6 +2122,8 @@ class CoverageMapTest < Minitest::Test
         end
         assert_equal ALL_PARTIAL_FILES, files, "def_lines #{table}"
         refute_includes err, "lines moved"
+        assert_includes err, "[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; " \
+                             "capturing every test.", "def_lines #{table}"
       end
     end
   end
@@ -2732,8 +2844,11 @@ class CoverageMapTest < Minitest::Test
   def test_corrupt_cache_is_rebuilt
     dir = Dir.mktmpdir("mutineer-cache")
     File.write(File.join(dir, "coverage.json"), "{not valid json")
-    map = build([STRONG_TEST], cache_dir: dir)
+    map = nil
+    _out, err = capture_io { map = build([STRONG_TEST], cache_dir: dir) }
     assert map.phase_a_ran
+    assert_includes err, "[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; " \
+                         "capturing every test."
     refute_empty map.tests_for(CALC, line_of("a + b"))
   end
 
