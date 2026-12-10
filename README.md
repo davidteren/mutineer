@@ -185,7 +185,7 @@ This gap is common in rushed tests and tests written by AI agents.
    fresh capture, or a test captured again) still runs alone, and its failure stops the run. In a standalone run, a line that runs only
    while the source loads does not count as coverage of every test. The conventionally paired test still
    covers that line. A `tests:` map entry does not count. With no conventionally paired test in the run,
-   every test still covers it. When a saved map is not reused, a line on stderr says why. In CI, a pull request
+   every test still covers it. When a saved map exists but is not reused, a line on stderr says why. In CI, a pull request
    can reuse the map that `main` saved: see [Reuse main's coverage map on pull requests](https://github.com/davidteren/mutineer/blob/main/docs/ci.md#reuse-mains-coverage-map-on-pull-requests).
 4. **Run each mutant in a fork.** The parent loads code once, including the app with `--rails`.
    A source that needs other files loaded first can use `--boot` or `boot:`, or be listed after the file that loads them.

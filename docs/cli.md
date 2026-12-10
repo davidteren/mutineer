@@ -259,7 +259,7 @@ a class-body edit or another source list (1.12.0, [#558](https://github.com/davi
 | `git gives no answer for this project (no repository, git is not installed, or git ignores or refuses the folder), so an edit to a view, a fixture or a lock file is not seen; after such an edit, delete .mutineer/coverage.json (https://github.com/davidteren/mutineer/issues/602).` | The map is reused, but only the other checks ran. This line prints on each run that reuses a map. | After an edit to a file that is not Ruby, delete `coverage.json` in the cache directory once. A file under a `load_path` directory needs no such step, except a file in a folder reached through a symlink ([#602](https://github.com/davidteren/mutineer/issues/602)). |
 
 A map saved by a Mutineer older than 1.11.0 holds no git record. The first run after the upgrade captures
-every test once, and the line says the saved map is from an older Mutineer. A changed Ruby file that the tests
+every test once, and the line says the saved map is from an older Mutineer or is malformed. A changed Ruby file that the tests
 loaded and that is not a source also captures every test, and the line names that file.
 
 For an in-process `--rails` or `--boot` run, `--coverage-from` applies the same checks to the capture.

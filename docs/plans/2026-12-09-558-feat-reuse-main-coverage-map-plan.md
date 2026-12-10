@@ -3,6 +3,9 @@
 Planned by: Claude Opus 5.5, effort medium, 2026-12-09.
 Build on: Claude Opus 5.5, effort medium.
 
+This plan describes `main` at c107e3a8, before the build. Pull request #740
+built it; where the build differs, a "Built:" note says how.
+
 ## What is left
 
 These steps are merged on `main` (c107e3a8):
@@ -39,6 +42,8 @@ partial recapture. Three gaps stop the issue's "Done when":
   restores the cache saved at `git merge-base origin/main HEAD`, with a prefix
   fallback to the newest main cache. Only main saves the cache: a pull request
   run's merge commit is not in a later checkout (#603).
+  Built: the key is `github.event.pull_request.base.sha`, the base commit
+  that the merge checkout holds, so no merge-base step is needed.
 - **A changed file outside the sources** (open question 1): keep the current
   rule, capture every test, and now say which file. Per-test load records stay
   out of scope; #738 tracks them, and the docs limit names it.
