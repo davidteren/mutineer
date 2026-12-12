@@ -47,7 +47,6 @@ class DaemonSeedTest < Minitest::Test
 
   # A seed that the boot file sets reaches the RSpec mutant fork, as in process.
   def test_daemon_rspec_run_keeps_a_seed_the_boot_file_set
-    ENV.delete("SPEC_OPTS")
     Dir.mktmpdir("mutineer-daemon-rspec-seed") do |dir|
       log = File.join(dir, "seed")
       boot = File.join(dir, "boot.rb")
@@ -58,6 +57,7 @@ class DaemonSeedTest < Minitest::Test
       load boot
       pid = fork do
         Mutineer::ChildStdout.silence
+        ENV.delete("SPEC_OPTS")
         Mutineer::DaemonServer.instance_variable_set(:@framework, "rspec")
         exit!(Mutineer::DaemonServer.send(:run_tests, [spec]))
       end

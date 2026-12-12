@@ -51,9 +51,9 @@ This comparison covers Mutant 0.17.1, checked on 26 October 2026. See [Mutant's 
 | Cost | MIT, free for every use; mutant charges private or commercial apps |
 | Dependencies | No runtime gems |
 | GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors. A full scan (`since: none`) also fails on score drops |
-| Rails isolation | With `--daemon` (Minitest, or RSpec on PostgreSQL), each parallel worker gets its own test database, including MySQL 8 |
+| Rails isolation | With `--daemon`, each parallel worker gets its own test database: SQLite, PostgreSQL, or MySQL 8 with Minitest, and PostgreSQL with RSpec |
 | Ruby | Requires 3.4+; older apps use serial `--test-command` |
-| RSpec | `--daemon` on PostgreSQL; other Rails runs are serial |
+| RSpec | `--daemon` is tested on PostgreSQL only, and not tested on other databases; `--rails` without `--daemon` is serial |
 | Mutant's strengths | Most mature tool; supports more frameworks |
 
 ## Does Mutineer fit my app?

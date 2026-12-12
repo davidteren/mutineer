@@ -158,7 +158,7 @@ Loading the schema removes copied rows from tables it defines.
 | Missing file or `structure.sql` | Leaves the copy unchanged. |
 | `schema_dump: false` | Leaves the copy unchanged unless `SCHEMA` is set. |
 
-Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minitest.
+Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minitest. With RSpec, PostgreSQL is tested and the others are not ([#744](https://github.com/davidteren/mutineer/issues/744)).
 
 | Database | Worker provisioning and cleanup |
 | --- | --- |
