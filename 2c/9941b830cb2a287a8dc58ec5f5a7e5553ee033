@@ -1,0 +1,21 @@
+lib/mutineer/coverage_map/cache.rb
+  s_dc7c8b01ba1cf6::t_81d668de43ef22 145,158-163
+test/coverage_map_test.rb
+  s_dc7c8b01ba1cf6::t_c64ef2df0f06e9 1954-1959
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c9941b830cb2a287a8dc58ec5f5a7e5553ee033",
+  "prompts": {},
+  "sessions": {
+    "s_dc7c8b01ba1cf6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5af0ca95-e848-482f-b292-4605c3c185f4",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
