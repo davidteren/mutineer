@@ -1,0 +1,19 @@
+test/coverage_map_test.rb
+  s_47a1dbe1c68bb5::t_f44bd711625478 2301-2302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e771b1cb8c30e12f208719553818d5da8287666",
+  "prompts": {},
+  "sessions": {
+    "s_47a1dbe1c68bb5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "882a2db6-0957-492b-8ffa-0ce0dad8e766",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
