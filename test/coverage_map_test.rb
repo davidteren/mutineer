@@ -2298,7 +2298,8 @@ class CoverageMapTest < Minitest::Test
   end
 
   # A map from before a capture change (#673: a daemon worker keeps its
-  # database after a connects_to) is not reused, in full or in part.
+  # database after a connects_to; #741: the #726 partial recapture is
+  # reverted) is not reused, in full or in part.
   def test_digest_holds_the_capture_revision
     Dir.mktmpdir do |dir|
       map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], cache_dir: dir, project_root: dir,
