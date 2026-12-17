@@ -124,6 +124,11 @@ module Mutineer
       end
 
       doc = JSON.parse(File.read(path, encoding: "UTF-8"))
+      if doc.is_a?(Hash) && doc["merged_matrix"] == true
+        err.puts "mutineer: triage report is a merged kill matrix from mutineer matrix merge and lists " \
+                 "no survivors; use the --format json report of a mutineer run"
+        return nil
+      end
       rows = doc.is_a?(Hash) ? doc["survivors"] : nil
       unless rows.is_a?(Array)
         err.puts "mutineer: triage report has no survivors list"

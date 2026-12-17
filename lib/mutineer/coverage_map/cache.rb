@@ -125,17 +125,13 @@ module Mutineer
       # How to recapture part of `cached`, or why the run must capture every
       # test (#558). The reason covers a class-body edit, a load-time method
       # whose body changed, a loaded file outside the run's sources, a run
-      # input, and a change to which tests pair with a source (#421). A body
-      # edit that adds or removes lines moves the saved load lines of that
-      # source to their new place (#597), in a copy of `cached` under
-      # `"cached"`. A project file that calls `caller`, `caller_locations`,
-      # `source_location` or `const_source_location` refuses moved lines. A
-      # line number read outside the project can still keep an old entry (#723).
+      # input, a moved line, and a change to which tests pair with a source
+      # (#421).
       #
       # @api private
       # @param cached [Hash, nil] parsed coverage.json.
-      # @return [Hash, String, nil] a plan with `"removed"`, `"recapture"`,
-      #   `"changed_sources"` and `"cached"`; a reason String for the
+      # @return [Hash, String, nil] a plan with `"removed"`, `"recapture"`
+      #   and `"changed_sources"`; a reason String for the
       #   `[mutineer] coverage cache:` line; nil when there is no saved map.
       def partial_plan(cached)
         return nil unless cached.is_a?(Hash)
@@ -176,26 +172,16 @@ module Mutineer
 
           skeleton = current_skeletons[rel]
           return "#{printable_path(rel)} cannot be parsed" if skeleton.nil?
-          return "#{printable_path(rel)} changed outside a method body" if skeletons[rel] != skeleton
+          if skeletons[rel] != skeleton
+            return "#{printable_path(rel)} changed outside a method body, or a method body gained or lost lines"
+          end
 
           changed_sources << rel
         end
-        moved = moved_sources(cached["def_lines"], changed_sources)
-        return moved if moved.is_a?(String)
-
-        reader = run_time_line_reader(cached, moved)
-        if reader
-          return "lines moved in #{printable_path(moved.keys.first)} and #{printable_path(reader)} " \
-                 "reads a line number at run time"
-        end
-
-        cached = remap_moved_lines(cached, moved)
-        return cached if cached.is_a?(String)
-
         changed_load = changed_sources.find do |rel|
           !load_method_bodies_unchanged?(cached, [rel]) || (@boot_path && load_record_changed?(cached, [rel]))
         end
-        return load_change_reason(changed_load, moved) if changed_load
+        return "a method that ran while #{printable_path(changed_load)} loaded changed" if changed_load
 
         old_rels = tests.keys
         new_rels = current_tests.keys
@@ -212,7 +198,7 @@ module Mutineer
           return "every test is new, changed, failed in the last capture or covers a changed source"
         end
 
-        { "removed" => removed, "recapture" => recapture, "changed_sources" => changed_sources, "cached" => cached }
+        { "removed" => removed, "recapture" => recapture, "changed_sources" => changed_sources }
       end
 
       # The reason when the run's sources are not the saved map's, or nil.
@@ -238,95 +224,6 @@ module Mutineer
         parts << "adds #{name.(added)}" if added.any?
         parts << "drops #{name.(gone)}" if gone.any?
         "the run's source list differs from the saved map (it #{parts.join(' and ')})"
-      end
-
-      # The reason when a method that ran while `rel` loaded changed (#597).
-      #
-      # @api private
-      # @param rel [String] project-relative source path.
-      # @param moved [Hash] from {#moved_sources}.
-      # @return [String]
-      def load_change_reason(rel, moved)
-        return "a method that ran while #{printable_path(rel)} loaded changed" unless moved.key?(rel)
-
-        "lines moved in #{printable_path(rel)} and a method that ran while the file loaded changed"
-      end
-
-      # The changed sources whose method bodies gained or lost lines, each
-      # with its saved and current line tables, or the reason the lines
-      # cannot be moved: a saved table is missing, malformed or has another
-      # row count, or a moved source reads `__LINE__` (#597, limit #724).
-      # An added or removed method changes the skeleton, which the caller
-      # checks first, so a row count that differs means a damaged table.
-      #
-      # @api private
-      # @param saved [Object] the `"def_lines"` entry of a parsed coverage.json.
-      # @param changed_sources [Array<String>] project-relative source paths.
-      # @return [Hash{String => Array(Array, Array)}, String] rel to
-      #   `[old_table, new_table]`, or a reason.
-      def moved_sources(saved, changed_sources)
-        return {} if changed_sources.empty?
-        return OLDER_MAP unless saved.is_a?(Hash)
-
-        changed_sources.each_with_object({}) do |rel, moved|
-          old_table = saved[rel]
-          new_table = body_line_table(absolute(rel))
-          return OLDER_MAP unless well_formed_line_table?(old_table)
-          return "#{printable_path(rel)} cannot be parsed" unless new_table
-          return OLDER_MAP unless old_table.size == new_table.size
-          next if old_table == new_table
-
-          return "lines moved in #{printable_path(rel)} and it reads __LINE__" if reads_line?(absolute(rel))
-
-          moved[rel] = [old_table, new_table]
-        end
-      end
-
-      # True when `table` is an array of `[first, last]` rows of positive
-      # integers, with first not above last.
-      #
-      # @api private
-      # @param table [Object] one saved line table.
-      # @return [Boolean]
-      def well_formed_line_table?(table)
-        table.is_a?(Array) && table.all? do |row|
-          row.is_a?(Array) && row.size == 2 && row.all? { |n| n.is_a?(Integer) && n.positive? } && row[0] <= row[1]
-        end
-      end
-
-      # A copy of `cached` whose `load_lines`, `load_methods` and
-      # `load_method_bodies` keys of each moved source name the new lines. The
-      # column stays. Returns `cached` itself when nothing moved, and the
-      # reason when a key has no new place.
-      #
-      # @api private
-      # @param cached [Hash] parsed coverage.json.
-      # @param moved [Hash{String => Array(Array, Array)}] from {#moved_sources}.
-      # @return [Hash, String]
-      def remap_moved_lines(cached, moved)
-        return cached if moved.empty?
-
-        stuck = nil
-        move = lambda do |key|
-          rel = key_source(key)
-          tables = moved[rel]
-          next key unless tables
-
-          line, *rest = key.delete_prefix("#{rel}:").split(":")
-          new_line = moved_line(*tables, line.to_i)
-          stuck ||= rel unless new_line
-          [rel, new_line, *rest].join(":")
-        end
-        copy = cached.merge(
-          "load_lines" => Array(cached["load_lines"]).map { |key| key.is_a?(String) ? move.call(key) : key },
-          "load_methods" => Array(cached["load_methods"]).map { |key| key.is_a?(String) ? move.call(key) : key }
-        )
-        bodies = cached["load_method_bodies"]
-        copy["load_method_bodies"] = bodies.to_h { |key, digest| [move.call(key), digest] } if bodies.is_a?(Hash)
-        return copy unless stuck
-
-        "lines moved in #{printable_path(stuck)} and a line that ran while the file loaded holds part of a " \
-          "method body that gained or lost lines"
       end
 
       # Rebuilds the tests in `plan` and keeps the rest. Returns false when the

@@ -429,24 +429,31 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
-  # #722: a build that failed after a --since clean check that skipped tests
-  # stops the run. The fallback would run those tests with each mutant, so a
-  # red one would count as a kill. Without the flag the fallback stays.
-  def test_a_failed_build_after_a_narrowed_clean_check_stops_the_run
+  # #729: a failed build whose fallback clean check could not run stops the
+  # run. The fallback would run every --test file with each mutant, so a red
+  # one would count as a kill. A build whose check ran keeps the fallback (#730).
+  def test_a_failed_build_with_no_fallback_clean_check_stops_the_run
     with_jobs do |_jobs, config, _source_map|
-      reply = { "map" => {}, "failed_test_files" => [], "clean_check_narrowed" => true,
+      reply = { "map" => {}, "failed_test_files" => [], "fallback_unchecked" => true,
                 "error" => "Errno::EACCES: Permission denied @ rb_sysopen - .mutineer/coverage.json.tmp" }
       error = assert_raises(Mutineer::SmokeCheckError) do
         Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {})
       end
       assert_includes error.message, "Errno::EACCES"
-      assert_includes error.message, "a failing test it skipped would count as a kill"
+      assert_includes error.message, "a failing one would count as a kill"
 
-      reply["clean_check_narrowed"] = false
+      reply.delete("fallback_unchecked")
+      reply["failed_clean_tests"] = []
       capture_io do
         assert_nil Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply),
-                                                config, {}), "a wide clean check keeps the fallback"
+                                                config, {}), "a green fallback clean check keeps the fallback"
       end
+
+      reply["failed_clean_tests"] = [Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL]
+      error = assert_raises(Mutineer::SmokeCheckError) do
+        Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {})
+      end
+      assert_includes error.message, Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
     end
   end
 
@@ -719,21 +726,24 @@ class DaemonBackendContractTest < Minitest::Test
 
   # #529: the daemon reloads like the in-process child, so a def in the value
   # of a constant `||=` is unplaceable there too, and never reaches the daemon.
+  # #573: so is a def that a `defined?(X) || ...` guard skips.
   def test_a_def_in_an_or_constant_is_unplaceable_without_a_request
-    path = File.expand_path("fixtures/or_constant.rb", __dir__)
-    source = File.binread(path)
-    subject = Mutineer::Project.discover([path], only: "OrCell#one?").first
-    mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).first
-    config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
-    client = Object.new
-    def client.start = self
-    def client.quit = nil
-    def client.request(**) = raise("an unplaceable mutant must not reach the daemon")
-    results = Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
-      Mutineer::DaemonBackend.send(:run_serial, [[subject, mutation, "id-0"]], config, [], nil, { path => source })
+    { "or_constant.rb" => "OrCell#one?", "guard_forms.rb" => "GuardTwo#two?" }.each do |file, name|
+      path = File.expand_path("fixtures/#{file}", __dir__)
+      source = File.binread(path)
+      subject = Mutineer::Project.discover([path], only: name).first
+      mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).first
+      config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
+      client = Object.new
+      def client.start = self
+      def client.quit = nil
+      def client.request(**) = raise("an unplaceable mutant must not reach the daemon")
+      results = Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+        Mutineer::DaemonBackend.send(:run_serial, [[subject, mutation, "id-0"]], config, [], nil, { path => source })
+      end
+      assert_equal %i[unplaceable], results.map(&:status), name
+      assert results.first.subject.not_reloaded, "the cause is the #529 or #573 mark"
     end
-    assert_equal %i[unplaceable], results.map(&:status)
-    assert results.first.subject.not_reloaded, "the cause is the #529 mark"
   end
 
   # #615: a `||=` in a lambda the load only stores is not marked, so the

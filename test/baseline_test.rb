@@ -215,6 +215,17 @@ class BaselineTest < Minitest::Test
     end
   end
 
+  # A merged kill matrix lists no survivors, so it cannot stand for a run.
+  def test_load_refuses_a_merged_kill_matrix_as_baseline
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "merged.json")
+      File.write(path, JSON.generate({ "schema_version" => "1.13", "merged_matrix" => true,
+                                       "summary" => { "id_format" => 2 }, "matrix" => {} }))
+      err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+      assert_match(/is a merged kill matrix/, err.message)
+    end
+  end
+
   # --- rendering: the delta facts reach human stdout + the additive json block ---
 
   def render(results, delta, format:)
@@ -254,7 +265,7 @@ class BaselineTest < Minitest::Test
     results = [killed, survivor("ccc")]
     doc = JSON.parse(render(results, base.diff(agg(*results)), format: "json"))
 
-    assert_equal Mutineer::Reporter::SCHEMA_VERSION, doc["schema_version"] # 1.12 = tests_narrowed; 1.11 = diff on killed, unplaceable, ran_at_load, timing, seconds; 1.10 = unmutated_subjects, killed[], no_verdict operator/token; 1.9 = declined
+    assert_equal Mutineer::Reporter::SCHEMA_VERSION, doc["schema_version"] # 1.13 = merged_matrix (matrix merge); 1.12 = tests_narrowed; 1.11 = diff on killed, unplaceable, ran_at_load, timing, seconds; 1.10 = unmutated_subjects, killed[], no_verdict operator/token; 1.9 = declined
     assert doc["baseline"]["regressed"]
     assert_equal 1, doc["baseline"]["new_survivors"].size
     assert_equal "ccc", doc["baseline"]["new_survivors"].first["id"]

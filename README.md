@@ -177,7 +177,7 @@ This gap is common in rushed tests and tests written by AI agents.
 1. **Parse.** [Prism](https://github.com/ruby/prism), included in Ruby 3.4, parses source files. Mutineer uses only Prism and the standard library.
 2. **Mutate.** Operators make one change per mutant. Mutineer parses each result again and skips invalid Ruby.
 3. **Map coverage and check unchanged tests.** Each test file runs with coverage to map lines to tests.
-   `.mutineer/coverage.json` caches the map. A method-body edit, also one that adds or removes lines, recaptures the tests that cover that source (after moved lines, a kept test that depends on a line number read in a gem can keep an old entry, [#723](https://github.com/davidteren/mutineer/issues/723)); an added or edited test file recaptures that test. A class-body edit, a blank or comment line added before the first or after the last statement of a body (not in a `def` with `rescue` or `ensure`), a load-time method, added or removed lines in a one-line body, in a source that reads `__LINE__`, or in a project that calls `caller`, `caller_locations`, `source_location` or `const_source_location`, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. A fresh capture runs every
+   `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. A fresh capture runs every
    test alone; a failure stops the run. With a cached map, only the tests that cover the sources run again,
    alone and together, because a mutant runs only those tests. Under `--since` (without `--only`), a reused
    map checks only the tests of the sources that hold a mutant, so a red test outside that set does not stop
@@ -217,6 +217,7 @@ mutineer run <source...> [--test <test>...] [options]
 mutineer init [--rails] [--force]
 mutineer triage REPORT.json --reason TEXT (--id ID ... | --all)
 mutineer migrate <source...> [--dry-run] [--operators LIST]
+mutineer matrix merge REPORT.json...
 mutineer config cache_dir|baseline [run options]
 ```
 
@@ -224,6 +225,8 @@ mutineer config cache_dir|baseline [run options]
 `--id ID` selects one survivor. Repeat `--id` for several. `--all` selects every survivor.
 A copy id selects that survivor and every id in its `copies`.
 Paste every entry. An entry ignores only its own id.
+
+`mutineer matrix merge REPORT.json...` merges the `--format json` reports of `--matrix` runs over different sources, such as split CI jobs, into one kill matrix. It prints JSON with the kill counts, blind tests and redundant tests that one `--matrix` run over all those mutants would report, with no score or run totals: its `summary` holds only `id_format`. The reports must come from the same code and tests; Mutineer cannot check that yet ([#732](https://github.com/davidteren/mutineer/issues/732)). A report whose matrix has no rows, such as a `--since` run with nothing to test, adds nothing. It exits 2 when two reports share a mutant or one report lists a mutant twice, when a report has no matrix, or when a report is merged or malformed. See [Merged kill matrix](https://davidteren.github.io/mutineer/json-schema.html#merged-matrix).
 
 `migrate --dry-run` lists `ignore:` entries that match no mutant in the sources and operators you pass. It writes nothing and exits 1 when any entry matches nothing. Run it over every source. `run` warns once for each such entry in that run, lists the ids under `summary.unmatched_ignores`, and still exits 0. `--since` does not warn about an entry whose mutant sits outside the diff. A run of some files warns only about entries those files and operators do not match. A source you passed that has no paired test is skipped, but its mutants still count for ignore matching, so `run` and `run --dry-run` agree; they stay out of the score and cannot fail `--threshold` (see [unpaired counts](https://github.com/davidteren/mutineer/blob/main/docs/json-schema.md)). `--only` skips the check. See [Mutant ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids).
 

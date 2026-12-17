@@ -77,7 +77,7 @@ module Mutineer
 
         plan = partial_plan(cached)
         if plan.is_a?(Hash)
-          if apply_partial(plan, plan["cached"], after_fork)
+          if apply_partial(plan, cached, after_fork)
             warn "[mutineer] coverage cache: #{note}." if note
             return self
           end

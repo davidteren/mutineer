@@ -238,7 +238,7 @@ Mutineer 1.8.x and earlier take it as a file name, so with such a gem the step s
 
 ## Reuse main's coverage map on pull requests
 
-A pull request run can reuse the coverage map that a run on `main` saved. When the pull request changes only method bodies of the sources and test files (except a method that runs while its file loads), the run captures again only the tests that cover a changed source, and the changed tests, not every test ([#558](https://github.com/davidteren/mutineer/issues/558)).
+A pull request run can reuse the coverage map that a run on `main` saved. When the pull request changes only method bodies of the sources, with no added or removed line, and test files (except a method that runs while its file loads), the run captures again only the tests that cover a changed source, and the changed tests, not every test ([#558](https://github.com/davidteren/mutineer/issues/558)).
 Any other file that git lists as changed captures every test: a `CHANGELOG.md`, a doc, a workflow file, a view or a lock file. So the saving is largest for pull requests that change code only; a pull request that also updates the CHANGELOG captures every test, as it does today without the cache.
 Of 133 merged pull requests of one Rails app that change a source ([measured 27 Nov 2026](https://github.com/davidteren/mutineer/issues/558#issuecomment-7218718356)), 26 (20%) changed only tests, docs and method bodies. A changed doc still captures every test, so expect a saving on at most that share.
 Four rules make this work:
@@ -294,9 +294,8 @@ When it cannot reuse a restored map, it prints one line that says why and ends w
 |----------------------------|---------------------|
 | A file that a test loads and that is not a source (a helper, a support file) | That file. Issue [#738](https://github.com/davidteren/mutineer/issues/738) tracks this limit |
 | Any other file that git lists as changed (a view, a fixture, a lock file, a doc, the CHANGELOG, a Ruby file no test loads) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
-| A class-body edit, or a method added or removed | The source |
+| A class-body edit, a method added or removed, or a method body that gained or lost lines | The source |
 | A method that ran while its file loaded | The source |
-| Lines that moved in a source that reads `__LINE__`, or in a run where a project file calls `caller`, `caller_locations`, `source_location` or `const_source_location` ([#724](https://github.com/davidteren/mutineer/issues/724)) | The source, and the file that reads the line |
 | An added or removed source file, or another source list | The sources it adds or drops |
 | A map from an older Mutineer, or a cache file that is not a saved map | That cause |
 | A `--require` file, the boot file, the strategy, the load paths, the framework, the test seed, or a Mutineer version that records the map another way | The inputs it checks |
