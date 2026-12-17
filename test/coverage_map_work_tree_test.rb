@@ -883,12 +883,14 @@ class CoverageMapWorkTreeTest < Minitest::Test
     [pr, build(root: pr, mutant_sources: %w[lib/shelf.rb])]
   end
 
-  SHELF_TWO_LINES = "class Shelf\n  def self.size\n    two = 2\n    two + 1\n  end\nend\n"
+  # A same-line body edit: an added line changes the skeleton and captures
+  # every test (#597, reverted in #741).
+  SHELF_BODY_EDIT = "class Shelf\n  def self.size\n    2 + 1\n  end\nend\n"
 
-  # A method-body edit that adds a line recaptures only the tests that
+  # A method-body edit recaptures only the tests that
   # cover that source, and the map equals a fresh capture of the clone.
   def test_a_pull_request_clone_reuses_mains_map_and_recaptures_one_source
-    pr, run = pull_request_run("lib/shelf.rb" => SHELF_TWO_LINES)
+    pr, run = pull_request_run("lib/shelf.rb" => SHELF_BODY_EDIT)
     assert_equal ["test/shelf_test.rb"], run.captured
     assert_includes lines(run), "[mutineer] coverage cache: recaptured 1 of 3 test files; kept 2."
     refute(lines(run).any? { |line| line.include?("capturing every test") }, run.err)
@@ -900,7 +902,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
   # The same pull request also edits a file a test loads that is not a
   # source: every test is captured, and the line names that file.
   def test_a_pull_request_that_edits_a_loaded_helper_captures_every_test_and_names_it
-    _pr, run = pull_request_run("lib/shelf.rb" => SHELF_TWO_LINES,
+    _pr, run = pull_request_run("lib/shelf.rb" => SHELF_BODY_EDIT,
                                 "lib/util.rb" => "module Util\n  def self.one = 1 * 1\nend\n")
     assert_equal :full, kind(run)
     assert_equal ["[mutineer] coverage cache: lib/util.rb changed or is gone since the saved map; it is not one " \
