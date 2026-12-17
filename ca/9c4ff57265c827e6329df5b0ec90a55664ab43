@@ -1,0 +1,19 @@
+test/coverage_map_work_tree_test.rb
+  s_dc7c8b01ba1cf6::t_75788a6844b273 886-888,890,893,905
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ca9c4ff57265c827e6329df5b0ec90a55664ab43",
+  "prompts": {},
+  "sessions": {
+    "s_dc7c8b01ba1cf6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5af0ca95-e848-482f-b292-4605c3c185f4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
