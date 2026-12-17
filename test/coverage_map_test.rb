@@ -1155,6 +1155,247 @@ class CoverageMapTest < Minitest::Test
                  "no source key: every test, as for an empty map"
   end
 
+  # --- #594: under --since the clean check runs only the tests of the sources that hold a mutant ---
+
+  def narrow_unit_map(mutant_sources)
+    map = Mutineer::CoverageMap.new(source_paths: %w[a.rb b.rb], test_paths: %w[b_test.rb shared_test.rb a_test.rb],
+                                    project_root: Dir.pwd, mutant_sources: mutant_sources)
+    map.instance_variable_set(:@map, { "a.rb:1" => %w[a_test.rb], "a.rb:2" => %w[shared_test.rb],
+                                       "b.rb:1" => %w[b_test.rb] })
+    map
+  end
+
+  def test_the_clean_check_takes_the_tests_of_the_sources_that_hold_a_mutant
+    assert_equal %w[shared_test.rb a_test.rb], narrow_unit_map(%w[a.rb]).send(:clean_check_test_paths),
+                 "the tests of a.rb, in --test order"
+    assert_equal %w[b_test.rb shared_test.rb a_test.rb], narrow_unit_map(nil).send(:clean_check_test_paths),
+                 "nil: not known, the tests of every source"
+    assert_equal %w[shared_test.rb a_test.rb],
+                 narrow_unit_map([File.join(Dir.pwd, "a.rb")]).send(:clean_check_test_paths),
+                 "an absolute path names the same source"
+
+    wide = narrow_unit_map(%w[c.rb])
+    assert_equal %w[b_test.rb shared_test.rb a_test.rb], wide.send(:clean_check_test_paths),
+                 "no test covers the source that holds a mutant: the wide set"
+    _, err = capture_io { wide.send(:warn_unchecked, "coverage cache hit", %w[b_test.rb shared_test.rb]) }
+    assert_includes err, "the clean check ran the 2 test files that cover the sources; 1 other test file"
+    refute_includes err, "hold a mutant"
+
+    _, err = capture_io { narrow_unit_map(%w[a.rb]).send(:warn_unchecked, "coverage cache hit", %w[shared_test.rb a_test.rb]) }
+    assert_includes err, "[mutineer] coverage cache hit: the clean check ran the 2 test files that cover the " \
+                         "sources that hold a mutant; 1 other test file never runs with a mutant and was not checked."
+
+    # #722: a test captured again in this run ran alone, so it is not counted.
+    narrow = narrow_unit_map(%w[a.rb])
+    _, err = capture_io do
+      narrow.send(:warn_unchecked, "coverage cache hit", %w[shared_test.rb a_test.rb], recaptured: %w[b_test.rb])
+    end
+    assert_empty err
+    _, err = capture_io { narrow.send(:warn_unchecked, "coverage cache", %w[a_test.rb], recaptured: %w[a_test.rb]) }
+    assert_includes err, "the clean check ran the 1 test file that cover"
+    assert_includes err, "; 2 other test files never run", "a recaptured test in the set does not hide others"
+  end
+
+  # #722: a narrowed set that fails together is checked again on the wide
+  # set, as before #594. The run goes on only when the wide set passes.
+  def test_a_narrowed_combined_failure_is_checked_on_the_wide_set
+    { true => [], false => ["combined suite"] }.each do |wide_ok, failed|
+      map = narrow_unit_map(%w[a.rb])
+      runs = []
+      map.define_singleton_method(:subprocess_clean_pass?) do |paths, timeout:|
+        runs << paths
+        paths.size == 3 && wide_ok ? [true, "", false] : [false, "narrow boom", false]
+      end
+      _, err = capture_io { map.send(:verify_combined_clean) }
+      assert_equal [%w[shared_test.rb a_test.rb], %w[b_test.rb shared_test.rb a_test.rb]], runs
+      assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
+      if wide_ok
+        assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
+                             "but the 3 test files of every source passed together; the run goes on. A mutant " \
+                             "that runs several of those 2 files together can count as killed by mistake."
+        _, err = capture_io { map.send(:warn_unchecked, "coverage capture", %w[shared_test.rb a_test.rb], miss: true) }
+        assert_empty err, "the wide set ran together, so no test file was left out"
+      else
+        assert_equal "narrow boom", map.failed_clean_details["combined suite"]
+        assert_empty err
+      end
+    end
+  end
+
+  # #722: when the narrowed set fails and the wide retry times out, the run
+  # keeps the narrow failure and names the wide retry's timeout next to it.
+  def test_a_wide_retry_timeout_is_reported_as_a_timeout
+    map = narrow_unit_map(%w[a.rb])
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) do |paths, timeout:|
+      runs << paths
+      paths.size == 3 ? [false, "", true] : [false, "narrow boom", false]
+    end
+    _, err = capture_io { map.send(:verify_combined_clean) }
+    assert_equal 2, runs.size
+    assert_equal ["combined suite", "combined suite (every source)"], map.failed_clean_tests
+    assert_equal ["combined suite (every source)"], map.clean_timeouts.keys, "only the wide retry timed out"
+    assert_equal "narrow boom", map.failed_clean_details["combined suite"], "the narrow failure is kept"
+    assert_empty err
+
+    abort = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(map) }
+    assert_includes abort.message, "Failed: combined suite."
+    assert_includes abort.message, "Also, the unmutated suite did not finish: the wide retry of the combined clean check"
+    assert_includes abort.message, "narrow boom"
+  end
+
+  # A timeout, or a wide set no larger than the narrow one, runs nothing again.
+  def test_a_narrowed_combined_timeout_is_not_checked_again
+    map = narrow_unit_map(%w[a.rb])
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) { |paths, **| (runs << paths) && [false, "", true] }
+    map.send(:verify_combined_clean)
+    assert_equal 1, runs.size
+    assert_equal ["combined suite"], map.failed_clean_tests
+
+    map = narrow_unit_map(nil)
+    runs = []
+    map.define_singleton_method(:subprocess_clean_pass?) { |paths, **| (runs << paths) && [false, "boom", false] }
+    map.send(:verify_combined_clean)
+    assert_equal 1, runs.size, "no narrowing: the wide set already ran"
+  end
+
+  # The rule, not the example: every test a mutant of a held source can be
+  # given is in the narrow check, and the check is exactly those tests.
+  def test_every_test_a_mutant_can_run_is_in_the_narrowed_clean_check
+    sources = %w[s0.rb s1.rb s2.rb s3.rb]
+    tests = %w[t0.rb t1.rb t2.rb t3.rb t4.rb t5.rb]
+    200.times do |seed|
+      rng = Random.new(seed)
+      held = sources.select { rng.rand < 0.5 }
+      held = [sources.sample(random: rng)] if held.empty?
+      entries = {}
+      sources.each do |src|
+        (1..8).each do |line|
+          picked = tests.select { rng.rand < 0.2 }
+          entries["#{src}:#{line}"] = picked unless picked.empty?
+        end
+      end
+      map = Mutineer::CoverageMap.new(source_paths: sources, test_paths: tests, project_root: Dir.pwd,
+                                      mutant_sources: held)
+      map.instance_variable_set(:@map, entries)
+      checked = map.send(:clean_check_test_paths)
+      union = entries.select { |key, _| held.include?(key.split(":").first) }.values.flatten.uniq
+      entries.each_key do |key|
+        file, line = key.split(":")
+        next unless held.include?(file)
+
+        assert_empty map.tests_for(file, line.to_i) - checked, "seed #{seed}: #{key}"
+      end
+      next if union.empty?
+
+      assert_equal tests.select { |t| union.include?(t) }, checked, "seed #{seed}"
+    end
+  end
+
+  def test_since_clean_check_runs_only_the_tests_of_the_source_that_holds_a_mutant
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      err = nil
+      first = nil
+      misses = sentinel_processes(dir) do
+        _, err = capture_io { first = shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: %w[alpha.rb]) }
+      end
+      assert first.phase_a_ran
+      assert_includes misses, %w[alpha_test.rb], "a miss still runs every test alone"
+      assert_includes misses, %w[beta_test.rb], "a miss still runs every test alone"
+      assert_includes err, "[mutineer] coverage capture: the together check covers only the 1 test file that " \
+                           "covers the sources that hold a mutant; 1 other test file ran alone only."
+
+      hits = sentinel_processes(dir) do
+        _, err = capture_io { shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: %w[alpha.rb]) }
+      end
+      assert_equal [%w[alpha_test.rb]], hits, "no mutant is in beta.rb, so beta_test.rb is not run"
+      assert_includes err, "[mutineer] coverage cache hit: the clean check ran the 1 test file that covers " \
+                           "the sources that hold a mutant; 1 other test file never runs with a mutant and was " \
+                           "not checked."
+    end
+  end
+
+  # Behaviour change: a red test that covers only sources with no mutant no
+  # longer stops a --since run that reuses the map. No mutant can run it.
+  def test_since_cache_hit_skips_a_red_test_of_a_source_with_no_mutant
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      capture_io { shared_map(%w[alpha.rb beta.rb], cache) }
+      narrow = nil
+      wide = nil
+      with_env("MUTINEER_FLUNK_BETA" => "1") do
+        capture_io { narrow = shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: %w[alpha.rb]) }
+        capture_io { wide = shared_map(%w[alpha.rb beta.rb], cache) }
+      end
+      refute narrow.phase_a_ran
+      assert_empty narrow.failed_clean_tests
+      refute wide.phase_a_ran
+      assert_equal %w[beta_test.rb], wide.failed_clean_tests, "without --since the red test still stops the run"
+    end
+  end
+
+  # #722: the probe. A --since cache hit checks only alpha_test.rb, so the red
+  # beta_test.rb is not checked. When the save then fails (a read-only cache
+  # folder), the daemon used to fall back to every --test file for each
+  # mutant, so the red test killed every mutant and the run exited 0. The
+  # map now says its check was narrowed, and the daemon reply carries that.
+  def test_a_failed_since_build_says_its_clean_check_was_narrowed
+    skip "root can write a read-only folder" if Process.uid.zero?
+    require "mutineer/daemon_server"
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      server = Mutineer::DaemonServer
+      server.instance_variable_set(:@cfg, { "project_root" => SHARED, "sources" => %w[alpha.rb beta.rb],
+                                            "tests" => SHARED_TESTS, "boot" => File.join(SHARED, "boot.rb"),
+                                            "cache_dir" => cache, "mutant_sources" => %w[alpha.rb] })
+      server.instance_variable_set(:@errio, StringIO.new)
+      reply = nil
+      capture_io { reply = server.send(:build_coverage_map) }
+      assert_nil reply["error"], "the first build saves the map"
+      File.chmod(0o555, cache)
+      with_env("MUTINEER_FLUNK_BETA" => "1") { capture_io { reply = server.send(:build_coverage_map) } }
+      assert_match(/Errno::EACCES/, reply["error"])
+      assert_equal true, reply["clean_check_narrowed"], "the tool must stop, not run every --test file"
+
+      server.instance_variable_get(:@cfg).delete("mutant_sources")
+      with_env("MUTINEER_FLUNK_BETA" => "1") { capture_io { reply = server.send(:build_coverage_map) } }
+      assert_nil reply["error"], "the wide check finds the red test, so nothing is saved"
+      assert_equal %w[beta_test.rb], reply["failed_clean_tests"]
+    ensure
+      File.chmod(0o755, cache) if cache && File.directory?(cache)
+      server&.instance_variable_set(:@cfg, nil)
+      server&.instance_variable_set(:@errio, nil)
+    end
+  end
+
+  def test_clean_check_narrowed_is_true_only_when_the_narrowed_set_is_smaller
+    assert_predicate narrow_unit_map(%w[a.rb]), :clean_check_narrowed?
+    refute_predicate narrow_unit_map(nil), :clean_check_narrowed?, "nil: not known, the wide set"
+    refute_predicate narrow_unit_map(%w[c.rb]), :clean_check_narrowed?, "no covering test: the wide set"
+    refute_predicate narrow_unit_map(%w[a.rb b.rb]), :clean_check_narrowed?, "every test: nothing skipped"
+  end
+
+  # The sources that hold a mutant do not change the map, so they are not in
+  # the cache key and are not saved.
+  def test_the_sources_that_hold_a_mutant_are_not_in_the_cache_key
+    boot_shared
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      capture_io { shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: %w[alpha.rb]) }
+      refute_includes File.read(File.join(cache, "coverage.json")), "mutant_sources"
+      [%w[beta.rb], nil].each do |held|
+        again = nil
+        capture_io { again = shared_map(%w[alpha.rb beta.rb], cache, mutant_sources: held) }
+        refute again.phase_a_ran, "a full hit for mutant_sources #{held.inspect}"
+      end
+    end
+  end
+
   # --- #426: standalone load lines are not coverage of every test ---------
 
   # The source, the test that calls it, and a test that does not. Line numbers
@@ -1537,6 +1778,24 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #594: the partial path counts its clean check with the narrow set too.
+  def test_partial_recapture_counts_the_narrow_clean_check_under_since
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      src = File.join(dir, "lib/price.rb")
+      capture_io { partial_map(dir, cache) }
+      File.write(src, File.read(src).sub("n * 2", "n * 2 + 0"))
+      partial = nil
+      _, err = capture_io { partial = partial_map(dir, cache, mutant_sources: %w[lib/price.rb]) }
+      assert partial.phase_a_ran
+      assert_includes err, "[mutineer] coverage cache: recaptured 2 of 4 test files; kept 2."
+      assert_includes err, "[mutineer] coverage cache: the clean check ran the 2 test files that cover the " \
+                           "sources that hold a mutant; 2 other test files never run with a mutant and were " \
+                           "not checked."
+    end
+  end
+
   # Recapturing one new test must not credit it with a source's load-only
   # lines. The paired test keeps them.
   def test_recapturing_one_test_does_not_take_another_sources_load_lines
@@ -1594,17 +1853,166 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  # An added line moves every later line. The old map keys would be wrong,
-  # so the run captures every test.
-  def test_added_line_inside_a_method_recaptures_every_test
+  # An added line inside a method moves every later line (#597). The run
+  # recaptures only the tests in that source's map, moves the kept lines,
+  # and a mutant below the edit gets the tests of its new line.
+  def test_added_line_inside_a_method_recaptures_only_the_source_map_tests
     Dir.mktmpdir do |dir|
       cache = File.join(dir, "cache")
       write_partial_app(dir)
       capture_io { partial_map(dir, cache) }
       src = File.join(dir, "lib/price.rb")
       File.write(src, File.read(src).sub("n * 2", "_ = 0\n        n * 2"))
-      events = with_sentinel(dir) { capture_io { partial_map(dir, cache) } }
-      assert_equal %w[caller_test.rb mail_test.rb price_test.rb shelf_test.rb], captured_files(events)
+      partial = nil
+      events = with_sentinel(dir) { capture_io { partial = partial_map(dir, cache) } }
+      assert_equal %w[caller_test.rb price_test.rb], captured_files(events), "shelf_test.rb and mail_test.rb are kept"
+      full = nil
+      capture_io { full = partial_map(dir, File.join(dir, "fresh")) }
+      assert_same_map(partial, full)
+      endless = price_line("def self.endless") + 1
+      assert_equal %w[test/caller_test.rb test/price_test.rb], partial.tests_for(src, endless).sort
+    end
+  end
+
+  ALL_PARTIAL_FILES = %w[caller_test.rb mail_test.rb price_test.rb shelf_test.rb].freeze
+
+  # Captures `lib/price.rb` as `before`, writes `after`, and runs again.
+  # Returns the captured test files and the stderr of the second run.
+  def recapture_after_edit(dir, before, after)
+    cache = File.join(dir, "cache")
+    write_partial_app(dir)
+    src = File.join(dir, "lib/price.rb")
+    File.write(src, before)
+    capture_io { partial_map(dir, cache) }
+    yield File.join(cache, "coverage.json") if block_given?
+    File.write(src, after)
+    err = nil
+    events = with_sentinel(dir) { _out, err = capture_io { partial_map(dir, cache) } }
+    [captured_files(events), err]
+  end
+
+  # `__LINE__` in the class body changes when a body above it grows, so an
+  # added body line captures every test and says why (#597).
+  def test_line_constant_outside_a_body_refuses_moved_lines
+    Dir.mktmpdir do |dir|
+      before = STANDALONE_PRICE.sub("  LOADED =", "  AT = __LINE__\n  LOADED =")
+      files, err = recapture_after_edit(dir, before, before.sub("n * 2", "_ = 0\n    n * 2"))
+      assert_equal ALL_PARTIAL_FILES, files
+      assert_includes err, "lines moved in lib/price.rb and it reads __LINE__; capturing every test."
+    end
+  end
+
+  # A same-line edit moves no line, so `__LINE__` in the class body keeps the
+  # partial path.
+  def test_line_constant_outside_a_body_keeps_a_same_line_edit_partial
+    Dir.mktmpdir do |dir|
+      before = STANDALONE_PRICE.sub("  LOADED =", "  AT = __LINE__\n  LOADED =")
+      files, err = recapture_after_edit(dir, before, before.sub("n * 2", "n * 2 + 0"))
+      assert_equal %w[caller_test.rb price_test.rb], files
+      refute_includes err, "lines moved"
+    end
+  end
+
+  # `__LINE__` inside a method body also refuses: the method can run while
+  # the file loads, and a body above it that grows changes the value.
+  def test_line_constant_inside_a_body_refuses_moved_lines
+    Dir.mktmpdir do |dir|
+      before = STANDALONE_PRICE.sub("n * 2", "__LINE__ && n * 2")
+      files, err = recapture_after_edit(dir, before, before.sub("__LINE__ && n * 2", "_ = 0\n    __LINE__ && n * 2"))
+      assert_equal ALL_PARTIAL_FILES, files
+      assert_includes err, "lines moved in lib/price.rb and it reads __LINE__; capturing every test."
+    end
+  end
+
+  # A kept test can read a line of a moved source at run time with no line
+  # of that source running, here through `source_location` in another
+  # source. Its map entry could then go stale, so moved lines capture every
+  # test and say why (#597, review of #726).
+  # A symbol that names the reader (`&:source_location`, `send(:...)`) counts too.
+  def test_run_time_line_read_refuses_moved_lines
+    ["StandalonePrice.method(:both).source_location[1]",
+     "[StandalonePrice.method(:both)].map(&:source_location).first[1]",
+     "StandalonePrice.method(:both).public_send(:source_location)[1]"].each do |read|
+      assert_run_time_read_refuses(read)
+    end
+  end
+
+  # Writes a shelf whose branch compares `read` with the line of
+  # `def self.both`, adds a line above it, and checks that every test is captured.
+  def assert_run_time_read_refuses(read)
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      shelf = <<~RUBY
+        require_relative "price"
+        class StandaloneShelf
+          def self.bump(n)
+            if #{read} > #{price_line("def self.both")}
+              n + 1
+            else
+              n + 1
+            end
+          end
+
+          MARK = 1
+        end
+      RUBY
+      File.write(File.join(dir, "lib/shelf.rb"), shelf)
+      capture_io { partial_map(dir, cache) }
+      src = File.join(dir, "lib/price.rb")
+      File.write(src, File.read(src).sub("n * 2", "_ = 0\n    n * 2"))
+      partial = nil
+      err = nil
+      events = with_sentinel(dir) { _out, err = capture_io { partial = partial_map(dir, cache) } }
+      full = nil
+      capture_io { full = partial_map(dir, File.join(dir, "fresh")) }
+      assert_same_map(partial, full)
+      assert_equal ALL_PARTIAL_FILES, captured_files(events)
+      assert_includes err, "lines moved in lib/price.rb and lib/shelf.rb reads a line number at run time; capturing every test."
+    end
+  end
+
+  # A method that ran while the file loaded and gained a line captures every
+  # test and says why (#597).
+  def test_added_line_in_a_load_method_refuses_moved_lines
+    Dir.mktmpdir do |dir|
+      files, err = recapture_after_edit(dir, STANDALONE_PRICE, STANDALONE_PRICE.sub("n + 9", "_ = 0\n    n + 9"))
+      assert_equal ALL_PARTIAL_FILES, files
+      assert_includes err, "lines moved in lib/price.rb and a line that ran while the file loaded holds part of a method body " \
+                         "that gained or lost lines; capturing every test."
+    end
+  end
+
+  # The load-time change is in price.rb, whose lines did not move, so the
+  # line does not blame shelf.rb, whose lines moved.
+  def test_load_change_in_another_source_does_not_blame_the_moved_source
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      capture_io { partial_map(dir, cache) }
+      File.write(File.join(dir, "lib/shelf.rb"), SHELF_SOURCE.sub("n + 1", "_ = 0\n    n + 1"))
+      File.write(File.join(dir, "lib/price.rb"), STANDALONE_PRICE.sub("n + 9", "n + 10"))
+      err = nil
+      events = with_sentinel(dir) { _out, err = capture_io { partial_map(dir, cache) } }
+      assert_equal ALL_PARTIAL_FILES, captured_files(events)
+      refute_includes err, "lines moved"
+    end
+  end
+
+  # A cache from before #597 has no line table, or a broken one. An added
+  # body line then captures every test once, with no message.
+  def test_cache_without_a_valid_line_table_recaptures_every_test
+    [:delete, "broken"].each do |table|
+      Dir.mktmpdir do |dir|
+        after = STANDALONE_PRICE.sub("n * 2", "_ = 0\n    n * 2")
+        files, err = recapture_after_edit(dir, STANDALONE_PRICE, after) do |path|
+          saved = JSON.parse(File.read(path))
+          table == :delete ? saved.delete("def_lines") : saved["def_lines"] = table
+          File.write(path, JSON.generate(saved))
+        end
+        assert_equal ALL_PARTIAL_FILES, files, "def_lines #{table}"
+        refute_includes err, "lines moved"
+      end
     end
   end
 
@@ -1763,8 +2171,8 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  # The skeleton ignores a same-line body edit and changes when a line is
-  # added or the class body changes.
+  # The skeleton ignores a body edit, also one that adds a line (#597), and
+  # changes when the class body changes.
   def test_source_skeleton_ignores_a_same_line_method_body
     Dir.mktmpdir do |dir|
       path = File.join(dir, "price.rb")
@@ -1774,16 +2182,71 @@ class CoverageMapTest < Minitest::Test
       File.write(path, STANDALONE_PRICE.sub("n * 2", "n * 2 + 0"))
       assert_equal original, map.send(:source_skeleton_digest, path)
       File.write(path, STANDALONE_PRICE.sub("n * 2", "_ = 0\n        n * 2"))
-      refute_equal original, map.send(:source_skeleton_digest, path)
+      assert_equal original, map.send(:source_skeleton_digest, path)
       File.write(path, STANDALONE_PRICE.sub("class StandalonePrice", "class StandalonePrice # edited"))
       refute_equal original, map.send(:source_skeleton_digest, path)
     end
   end
 
+  MOVED_LINE_SOURCE = <<~RUBY
+    class Moved
+      def self.one(n) = n + 1
+
+      def self.two(n)
+        x = n
+        x
+      end
+
+      def self.outer(n)
+        def self.inner(m)
+          m
+        end
+        inner(n)
+      end
+    end
+  RUBY
+
+  # The line table has one row per outer body; a nested def has no row. A
+  # line moves by what the bodies above it gained, and a later line of a body
+  # that changed its line count has no new place (#597).
+  def test_moved_line_follows_the_body_line_table
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "moved.rb")
+      File.write(path, MOVED_LINE_SOURCE)
+      map = Mutineer::CoverageMap.new(source_paths: [path], test_paths: [], cache_dir: dir, project_root: dir)
+      old = map.send(:body_line_table, path)
+      assert_equal [[2, 2], [5, 6], [10, 13]], old, "one row each for one, two and outer; none for inner"
+      File.write(path, MOVED_LINE_SOURCE.sub("x = n", "x = n\n    x = x"))
+      grown = map.send(:body_line_table, path)
+      assert_equal [[2, 2], [5, 7], [11, 14]], grown
+      moved = ->(line) { map.send(:moved_line, old, grown, line) }
+      assert_equal 1, moved.call(1), "a line before the bodies"
+      assert_equal 2, moved.call(2), "a one-line def above the edit"
+      assert_equal 3, moved.call(3), "a line between bodies, above the edit"
+      assert_equal 5, moved.call(5), "the first line of the changed body"
+      assert_nil moved.call(6), "a later line of the changed body"
+      assert_equal 8, moved.call(7), "the end of the changed def"
+      assert_equal 12, moved.call(11), "a line in an unchanged body below the grown body"
+      assert_equal 17, moved.call(16), "a line after the bodies"
+
+      # A one-line body that grows: text after it on the same line moves, so
+      # that line has no new place. A one-line body that kept its line count
+      # keeps its line.
+      File.write(path, "def a; x; end; BAR = 1\ndef b; y; end\n")
+      old = map.send(:body_line_table, path)
+      File.write(path, "def a; x\n  z; end; BAR = 1\ndef b; y; end\n")
+      grown = map.send(:body_line_table, path)
+      assert_equal [[[1, 1], [2, 2]], [[1, 2], [3, 3]]], [old, grown]
+      assert_nil map.send(:moved_line, old, grown, 1), "the line of a one-line body that grew"
+      assert_equal 3, map.send(:moved_line, old, grown, 2), "a one-line body below it moves"
+      assert_equal 1, map.send(:moved_line, old, old, 1), "a one-line body that kept its line count"
+    end
+  end
+
   # The skeleton rule across real files, not one example: for defs in every
-  # `lib/` and fixture file, a same-line edit inside the body keeps the
-  # skeleton, a new line inside the body changes it, and so do an edit just
-  # before a `def` that is not inside another body and a same-line rename.
+  # `lib/` and fixture file, a same-line edit and a new line inside the body
+  # keep the skeleton (#597). An edit or a new line just before a `def` that
+  # is not inside another body changes it, and so does a same-line rename.
   def test_source_skeleton_rule_holds_across_real_ruby_files
     root = File.expand_path("..", __dir__)
     files = Dir[File.join(root, "{lib,test/fixtures}/**/*.rb")].sort
@@ -1822,17 +2285,19 @@ class CoverageMapTest < Minitest::Test
             !other.equal?(node) && loc && loc.start_offset <= start && start < loc.end_offset
           end
           before_def = source.byteslice(0, start) + "nil; " + source.byteslice(start..)
+          line_before_def = source.byteslice(0, start) + "nil\n" + source.byteslice(start..)
           name_end = node.name_loc.end_offset
           renamed = source.byteslice(0, name_end) + "_x" + source.byteslice(name_end..)
-          edited = [same_line, new_line, before_def, renamed].map { |text| [text, Prism.parse(text).errors.empty?] }
+          edited = [same_line, new_line, before_def, line_before_def, renamed].map { |text| [text, Prism.parse(text).errors.empty?] }
           next skipped += 1 unless edited.all?(&:last)
 
           label = "#{file.delete_prefix("#{root}/")}:#{node.location.start_line}"
           # A nested def on the edited line moves; its position is part of the skeleton.
           shifts_def = defs.any? { |other| other.location.start_line == first.start_line && other.location.start_offset >= at }
           assert_equal original, digest.call(same_line), "same-line body edit at #{label}" unless shifts_def
-          refute_equal original, digest.call(new_line), "added body line at #{label}"
+          assert_equal original, digest.call(new_line), "added body line at #{label}"
           refute_equal original, digest.call(before_def), "edit before def at #{label}" unless nested
+          refute_equal original, digest.call(line_before_def), "added line before def at #{label}" unless nested
           refute_equal original, digest.call(renamed), "same-line rename at #{label}" unless nested
           checked += 1
         end
@@ -2036,6 +2501,26 @@ class CoverageMapTest < Minitest::Test
   # change would keep the old map with nothing recaptured.
   def test_digest_is_minitest_seed_sensitive
     %i[compute_digest run_inputs_digest].each { |name| assert_seed_sensitive(name) }
+  end
+
+  # A map from before a capture change (#673: a daemon worker keeps its
+  # database after a connects_to) is not reused, in full or in part.
+  def test_digest_holds_the_capture_revision
+    Dir.mktmpdir do |dir|
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], cache_dir: dir, project_root: dir,
+                                      framework: "minitest")
+      %i[compute_digest run_inputs_digest].each do |name|
+        before = map.send(name)
+        saved = Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
+        begin
+          Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved + 1)
+          refute_equal before, map.send(name), name
+        ensure
+          Mutineer::CoverageMap.send(:remove_const, :CAPTURE_REVISION)
+          Mutineer::CoverageMap.const_set(:CAPTURE_REVISION, saved)
+        end
+      end
+    end
   end
 
   def assert_seed_sensitive(name)
@@ -2644,7 +3129,7 @@ class CoverageMapTest < Minitest::Test
 
   def test_combined_clean_check_records_a_timeout_not_a_failure
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT, capture_timeout: 120)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     used = nil
     map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
       used = timeout
@@ -2662,7 +3147,7 @@ class CoverageMapTest < Minitest::Test
   def test_combined_clean_check_forwards_the_scaled_deadline
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT, capture_timeout: 120)
     map.timings.merge!("a_test.rb" => 100.0, "b_test.rb" => 60.1)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     used = nil
     map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
       used = timeout
@@ -2679,7 +3164,7 @@ class CoverageMapTest < Minitest::Test
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], project_root: ROOT,
                                     capture_timeout: 120, boot_path: "boot.rb")
     map.timings.merge!("a_test.rb" => 100.0, "b_test.rb" => 60.1)
-    map.define_singleton_method(:clean_check_test_paths) { %w[a_test.rb b_test.rb] }
+    map.define_singleton_method(:clean_check_test_paths) { |**| %w[a_test.rb b_test.rb] }
     map.define_singleton_method(:subprocess_clean_pass?) { |*, **| flunk "boot mode must fork" }
     used = nil
     map.define_singleton_method(:fork_clean_pass?) do |_abs, _after_fork, timeout:|

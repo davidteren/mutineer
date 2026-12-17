@@ -179,6 +179,34 @@ class DaemonCoverageTest < Minitest::Test
     end
   end
 
+  # #594: under --since the daemon's clean check runs only the tests of the
+  # sources that hold a mutant. price_list_test.rb is red and covers order.rb
+  # (through `fixtures :all`), which holds no mutant: the hit goes on. Without
+  # mutant_sources the same hit checks order.rb's tests and stops on it.
+  def test_since_cache_hit_checks_only_the_tests_of_the_sources_that_hold_a_mutant_on_the_daemon_path
+    Dir.mktmpdir("mutineer-daemon-594") do |dir|
+      fee = File.join(APP, "app/models/billing/fee.rb")
+      tests = %w[billing/fee_test.rb price_list_test.rb].map { |t| File.join(APP, "test/models", t) }
+      boot = boot_config("order_test.rb").merge(sources: [fee, File.join(APP, "app/models/order.rb")], tests: tests)
+      build = lambda do |cache, mutant_sources|
+        client = Mutineer::DaemonClient.new(boot: boot.merge(cache_dir: cache, mutant_sources: mutant_sources),
+                                            app_root: APP).start
+        begin
+          client.coverage
+        ensure
+          client.quit
+        end
+      end
+      cache = File.join(dir, "cache")
+      build.(cache, [fee])
+      ENV["MUTINEER_FLUNK_PRICE_LIST"] = "1"
+      assert_empty build.(cache, [fee])["failed_clean_tests"]
+      assert_equal %w[test/models/price_list_test.rb], build.(cache, nil)["failed_clean_tests"]
+    ensure
+      ENV.delete("MUTINEER_FLUNK_PRICE_LIST")
+    end
+  end
+
   # #595: a new project file that git lists (here a YAML file the app could
   # read) refuses the saved map on the daemon path. The run captures every
   # test, so the red price_list_test.rb runs and is caught, where a cache hit
