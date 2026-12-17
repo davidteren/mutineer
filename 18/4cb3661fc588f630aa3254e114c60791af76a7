@@ -1,0 +1,21 @@
+docs/plans/2026-12-10-739-feat-capture-only-plan.md
+  s_0fc2f4efe73d7a::t_294e27eb91907a 1-176
+docs/plans/2026-12-10-739-fit-validate-plan.md
+  s_0fc2f4efe73d7a::t_3548e2879355d6 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "184cb3661fc588f630aa3254e114c60791af76a7",
+  "prompts": {},
+  "sessions": {
+    "s_0fc2f4efe73d7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dacc358c-3300-4932-9f8e-f20cde16abe6",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
