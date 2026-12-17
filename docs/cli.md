@@ -188,31 +188,11 @@ Quote a pattern with braces inside a `[...]` list.
 
 ### Coverage cache: what captures every test again
 
-Coverage uses a digest-keyed cache at `.mutineer/coverage.json`. A change inside a method body recaptures the
-tests that cover that source, plus any test file that was added or edited, also when the change adds or removes
-lines (1.12.0, [#597](https://github.com/davidteren/mutineer/issues/597)). The saved load lines of that source
-move to their new place. The map matches a full capture, except when a kept test depends on a line number read outside the project, such as in a gem, or from a saved exception backtrace
-([#723](https://github.com/davidteren/mutineer/issues/723)). These changes still recapture every test (#421):
-
-- a change outside a method body, such as a class-body line or a `def` line. A blank or comment line added before
-  the first statement or after the last statement of a method body is outside the body for this check, so it
-  captures every test too. In a `def` with `rescue` or `ensure`, such a line is inside the body;
-- added or removed lines in a method body that holds a line that ran while the file loaded after its first line, such as
-  the body of a method that ran while the file loaded, or on the line of a one-line body, which also holds the `def` line.
-  The run prints
-  `[mutineer] coverage cache: lines moved in <file> and a line that ran while the file loaded holds part of a method body that gained or lost lines; capturing every test.`;
-- any other change to a method that ran while the file loaded. After moved lines, the run prints
-  `[mutineer] coverage cache: lines moved in <file> and a method that ran while the file loaded changed; capturing every test.`;
-- added or removed lines inside a method body in a source that reads `__LINE__`. The run prints
-  `[mutineer] coverage cache: lines moved in <file> and it reads __LINE__; capturing every test.`
-  ([#724](https://github.com/davidteren/mutineer/issues/724));
-- added or removed lines inside a method body, when a run source, a test, or a project file the tests loaded calls
-  `caller`, `caller_locations`, `source_location` or `const_source_location`. The run prints
-  `[mutineer] coverage cache: lines moved in <file> and <reader> reads a line number at run time; capturing every test.`;
-- a change to which test pairs with a source, a `--require` file, or another project file the tests load.
-
-If the first run after an upgrade to 1.12.0 sees a method-body edit, it captures every test once, because the
-saved form of the source check changed.
+Coverage uses a digest-keyed cache at `.mutineer/coverage.json`. A change inside a method body, with no
+added or removed line and no change to a method that ran while the file loaded, recaptures the tests that
+cover that source, plus any test file that was added or edited. The map matches a full capture. A class-body
+edit, an added or removed source line, a load-time method, a change to which test pairs with a source, a
+`--require` file, or another project file the tests load still recaptures every test (#421).
 
 The cache key holds, among other inputs, the sources, the tests, the boot file, the `--require` files, the project's Ruby files
 that the tests load, and every file under each `load_path` directory (not only Ruby files). It also holds the test seed: the
@@ -281,8 +261,6 @@ These changes are not seen, and the map is reused ([#602](https://github.com/dav
 - any change to a file that is not Ruby and not under a `load_path` directory, in a project where git gives no answer;
 - a file edited while a run captures coverage and changed back before that run saves its map
   ([#606](https://github.com/davidteren/mutineer/issues/606));
-- after a method-body edit that adds or removes lines, a kept test whose result depends on a line number read outside the project, such as in a gem, or from a saved exception backtrace
-  ([#723](https://github.com/davidteren/mutineer/issues/723));
 - Mutineer's own files: `.mutineer.yml` in the project root, any file below the `.mutineer/` folder in the
   project root (the cache, the baseline), the cache file in another `--cache-dir`, the `--output` report, the
   `--baseline` file, the `--coverage-from` file, the file-swap locks and `.mutineer-backup` files beside each

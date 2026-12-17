@@ -29,7 +29,7 @@ module Mutineer
   # reload keeps the live superclass, so that block does not run again (#492).
   # `not_reloaded` is true for a def that a second load of its file does not
   # define again, so reload cannot place a mutant in it. It is set for a def
-  # inside the block of a literal class builder constant whose class reload
+  # inside the block of a class builder constant whose class reload
   # keeps ({Project.kept_constant_write?}) and whose block it does not run again
   # ({Project.reopened_write?}), such as `Point = Struct.new(:x) do ... end`
   # with an `alias_method` in the block (#503, #528); for a def inside the
