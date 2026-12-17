@@ -142,8 +142,7 @@ module Mutineer
         unless partial_cache?(cached) && cached.key?("load_methods") && cached.key?("timings") &&
                well_formed_timings?(cached["timings"]) && cached["dependencies"].is_a?(Hash) &&
                cached["load_method_bodies"].is_a?(Hash) &&
-               tests.is_a?(Hash) && sources.is_a?(Hash) && skeletons.is_a?(Hash) &&
-               (@boot_path || (cached[NARROW_LOAD_LINES] == true && cached[LOAD_LINE_PAIRS].is_a?(Hash)))
+               tests.is_a?(Hash) && sources.is_a?(Hash) && skeletons.is_a?(Hash)
           return OLDER_MAP
         end
 
@@ -156,6 +155,12 @@ module Mutineer
                  "#{cached.key?('parallel_workers') ? shown.(cached['parallel_workers']) : 'no value'}"
         end
         return RUN_INPUTS_CHANGED unless cached["run_inputs"] == run_inputs_digest
+        # A map saved with a boot file has no load-line pairs. Checked after
+        # the run inputs, which name the boot file, so that switch is not
+        # reported as an older map.
+        unless @boot_path || (cached[NARROW_LOAD_LINES] == true && cached[LOAD_LINE_PAIRS].is_a?(Hash))
+          return OLDER_MAP
+        end
         return PAIRING_CHANGED unless standalone_load_lines_current?(cached)
 
         outside = changed_dependency(cached, except: source_rels.to_a)
