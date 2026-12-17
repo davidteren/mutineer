@@ -324,6 +324,7 @@ When Bundler prints `RubyVersionMismatch`, Mutineer reports that cause instead o
 | Test selection | Runs the full `--test` set for every mutant, without coverage narrowing. |
 | Parallelism | Runs serially by default and forces `--jobs` to 1; a wrapper can reset `PARALLEL_WORKERS` to re-enable Rails test workers. |
 | Strategy | Supports only `reload`. Rejects `--strategy redefine`. |
+| Time limit | Three times the clean run, at least 30 and at most 300 seconds for each mutant. Ignores `--timeout`. In a container, see [In a Docker container](#in-a-docker-container). |
 | Smoke check | Aborts before mutation if the unmutated suite fails. |
 | Load paths | Gets the `load_path` directories in `RUBYLIB`, and not your own `RUBYOPT` or `RUBYLIB`. When the clean run cannot load a file, the smoke check names the file. With a `load_path`, or a load variable of yours, it also names the likely cause: a wrapper that unsets `RUBYLIB`, a Ruby that the command starts in a container, or a load variable that Mutineer did not pass. |
 | Score comparison | Uncovered mutants count as survivors. Do not compare with in-process scores. Mutineer prints this warning every run. |
@@ -340,6 +341,44 @@ When Bundler prints `RubyVersionMismatch`, Mutineer reports that cause instead o
 | SimpleCov gate message, all tests passing, and fewer summary lines than the clean run (at the start of a line, when the clean run's summary started one) | `error`, with the reason "printed 1 summary line where the clean run printed 2" ([#516](https://github.com/davidteren/mutineer/issues/516)). The gate stopped a chain of suites, and a suite that did not run could kill the mutant. Turn the coverage gate off for mutation runs. |
 | SimpleCov without a recognised summary, or with `print_error_status = false` | The coverage gate's exit scores `error`. |
 | Clean run prints no summary | Warns once, then counts every exit 1 as a kill. |
+
+#### In a Docker container
+
+Mutineer can run on the host while the tests run in a container that mounts the project folder.
+Example wrapper for a running Compose service named `app`, whose working directory is the project folder.
+Save it as `bin/mutineer-docker-test`:
+
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(pwd -P)"
+exec docker compose exec -T \
+  -e RAILS_ENV=test -e PARALLEL_WORKERS=1 -e DISABLE_SPRING=1 -e DISABLE_BOOTSNAP_COMPILE_CACHE=1 \
+  app timeout -s KILL 25 bundle exec rspec --order defined "${@#"$root"/}"
+```
+
+Make it executable, then run Mutineer on the host, from the project folder:
+
+```sh
+chmod +x bin/mutineer-docker-test
+mutineer run app/models/order.rb \
+  --test spec/models/order_spec.rb \
+  --test-command "bin/mutineer-docker-test %{files}"
+```
+
+| Part of the wrapper | Reason |
+| --- | --- |
+| `"${@#"$root"/}"` | `%{files}` expands to absolute host paths. This removes the project folder from each one, so the container finds the file. |
+| `-e NAME=value` | `docker compose exec` does not pass the host's environment, so the variables that Mutineer sets for the command do not reach the container. `RUBYLIB` with the `load_path` directories does not reach it either: pass `-I` inside the wrapper ([#580](https://github.com/davidteren/mutineer/issues/580)). |
+| `timeout -s KILL 25` | At its time limit, Mutineer kills the `docker` client on the host. The tests in the container keep running, next to those of the next mutant. |
+
+Mutineer's time limit for a mutant is three times the clean run, but at least 30 and at most 300 seconds.
+The `25` in the wrapper is an example: set it above the time of the clean run and below that limit.
+When the clean run takes 300 seconds or more, no value fits, so give `--test` fewer files.
+A mutant that `timeout` stops scores `error`, not `timeout`. Both stay out of the score.
+
+For Minitest, replace `bundle exec rspec --order defined` with `bundle exec rails test`, and add `-e SEED` to the wrapper.
+Then put `SEED=1` before the `mutineer` command. `-e SEED` passes that value to the container.
 
 #### Known limits of reading test output ([#549](https://github.com/davidteren/mutineer/issues/549))
 
