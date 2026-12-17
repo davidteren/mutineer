@@ -13,7 +13,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--since REF` / `--no-since` | Mutate lines changed since git `REF`. With a reused coverage map, and in the together check of a fresh capture, the clean check runs only the tests of the sources that hold a mutant, when a test covers them, and not with `--only` ([clean check](#clean-check-since)) | Off |
 | `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | Off |
 | `--threshold FLOAT` | Exit 1 below this score (0 to 100); see the README [options table](https://github.com/davidteren/mutineer#options) for every exit-1 case | `0` (off) |
-| `--baseline FILE` | Exit 1 for new survivors, or score drops on full runs, against a prior `--format json` report from a full run | None |
+| `--baseline FILE` | Exit 1 for new survivors, or score drops on full runs, against a prior `--format json` report from a full run. A merged kill matrix from `matrix merge` exits 2 | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
 | `--jobs N` | Parallel workers | One per CPU; `1` under `--rails` without `--daemon`, `--test-command`, or `--fail-fast`. Under `--fail-fast`, a written `--jobs` (or `jobs:`) above 1 has no effect, and Mutineer prints one line that says so (not under `--dry-run`) |
 | `--rails` | Boot `config/environment` once; reconnect Active Record per fork | Off |
@@ -82,6 +82,7 @@ Other commands:
 
 - `mutineer init [--rails] [--force]`
 - `mutineer triage REPORT.json --reason TEXT (--id ID ... | --all)`. Prints one `ignore:` entry per survivor, and one per id in that survivor's `copies`. An id from `copies` selects that whole group. It writes nothing.
+- `mutineer matrix merge REPORT.json...`: merge the `--format json` reports of `--matrix` runs over different sources into one kill matrix, with the kill counts, blind tests and redundant tests that one `--matrix` run over all those mutants would report. It prints JSON on stdout and writes no file. The reports must come from runs of the same code and tests; Mutineer cannot check that yet ([#732](https://github.com/davidteren/mutineer/issues/732)). A report whose matrix has no rows adds nothing. It exits 2 for no report, a report that is missing, unreadable or not JSON, a mutant in two reports or twice in one, a report without a `matrix` block, a merged report, a schema before `1.5` or not `1.x`, a `summary.id_format` other than `2`, and a malformed matrix. See [Merged kill matrix](https://davidteren.github.io/mutineer/json-schema.html#merged-matrix).
 - `mutineer migrate <source...> [--dry-run] [--operators LIST]`: rewrite old `ignore:` ids. `--dry-run` lists each change and every entry that matches no mutant, writes nothing, and exits 1 when any entry matches nothing. `run` warns about those entries for its own sources and operators, lists them in `summary.unmatched_ignores`, and still exits 0. `--only` skips that warning and reports an empty list, which does not mean every entry matched. See [Mutant ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids).
 - `mutineer config cache_dir|baseline [run options]`: print the value `run` would use with these options and `.mutineer.yml`. An unset baseline prints nothing. It writes nothing. The GitHub Action uses it.
 
@@ -188,31 +189,11 @@ Quote a pattern with braces inside a `[...]` list.
 
 ### Coverage cache: what captures every test again
 
-Coverage uses a digest-keyed cache at `.mutineer/coverage.json`. A change inside a method body recaptures the
-tests that cover that source, plus any test file that was added or edited, also when the change adds or removes
-lines (1.12.0, [#597](https://github.com/davidteren/mutineer/issues/597)). The saved load lines of that source
-move to their new place. The map matches a full capture, except when a kept test depends on a line number read outside the project, such as in a gem, or from a saved exception backtrace
-([#723](https://github.com/davidteren/mutineer/issues/723)). These changes still recapture every test (#421):
-
-- a change outside a method body, such as a class-body line or a `def` line. A blank or comment line added before
-  the first statement or after the last statement of a method body is outside the body for this check, so it
-  captures every test too. In a `def` with `rescue` or `ensure`, such a line is inside the body;
-- added or removed lines in a method body that holds a line that ran while the file loaded after its first line, such as
-  the body of a method that ran while the file loaded, or on the line of a one-line body, which also holds the `def` line.
-  The run prints
-  `[mutineer] coverage cache: lines moved in <file> and a line that ran while the file loaded holds part of a method body that gained or lost lines; capturing every test.`;
-- any other change to a method that ran while the file loaded. After moved lines, the run prints
-  `[mutineer] coverage cache: lines moved in <file> and a method that ran while the file loaded changed; capturing every test.`;
-- added or removed lines inside a method body in a source that reads `__LINE__`. The run prints
-  `[mutineer] coverage cache: lines moved in <file> and it reads __LINE__; capturing every test.`
-  ([#724](https://github.com/davidteren/mutineer/issues/724));
-- added or removed lines inside a method body, when a run source, a test, or a project file the tests loaded calls
-  `caller`, `caller_locations`, `source_location` or `const_source_location`. The run prints
-  `[mutineer] coverage cache: lines moved in <file> and <reader> reads a line number at run time; capturing every test.`;
-- a change to which test pairs with a source, a `--require` file, or another project file the tests load.
-
-If the first run after an upgrade to 1.12.0 sees a method-body edit, it captures every test once, because the
-saved form of the source check changed.
+Coverage uses a digest-keyed cache at `.mutineer/coverage.json`. A change inside a method body, with no
+added or removed line and no change to a method that ran while the file loaded, recaptures the tests that
+cover that source, plus any test file that was added or edited. The map matches a full capture. A class-body
+edit, an added or removed source line, a load-time method, a change to which test pairs with a source, a
+`--require` file, or another project file the tests load still recaptures every test (#421).
 
 The cache key holds, among other inputs, the sources, the tests, the boot file, the `--require` files, the project's Ruby files
 that the tests load, and every file under each `load_path` directory (not only Ruby files). It also holds the test seed: the
@@ -281,8 +262,6 @@ These changes are not seen, and the map is reused ([#602](https://github.com/dav
 - any change to a file that is not Ruby and not under a `load_path` directory, in a project where git gives no answer;
 - a file edited while a run captures coverage and changed back before that run saves its map
   ([#606](https://github.com/davidteren/mutineer/issues/606));
-- after a method-body edit that adds or removes lines, a kept test whose result depends on a line number read outside the project, such as in a gem, or from a saved exception backtrace
-  ([#723](https://github.com/davidteren/mutineer/issues/723));
 - Mutineer's own files: `.mutineer.yml` in the project root, any file below the `.mutineer/` folder in the
   project root (the cache, the baseline), the cache file in another `--cache-dir`, the `--output` report, the
   `--baseline` file, the `--coverage-from` file, the file-swap locks and `.mutineer-backup` files beside each
@@ -315,9 +294,12 @@ test of a changed source). When no test covers any of those sources, the set is 
 narrowed set fails together (not by a timeout), the wider set runs together too, as before #594. If the wider set passes,
 the run goes on with a warning: a mutant that runs several of the narrowed files together can count as
 killed by mistake. Otherwise the failure stops the run. If the wider set times out, the stop message
-names the failure and the timeout. With `--daemon`, when the map build fails and the check is narrowed (for
-example, the `.mutineer` folder is read-only), the run stops with exit 1. Without a map, every mutant would
-run every `--test` file, and a red test that the check skipped would count as a kill (#722). A test file that was
+names the failure and the timeout. With `--daemon`, when the map build fails (for example, the `.mutineer`
+folder is read-only), every mutant runs every `--test` file the run kept. The daemon first runs all of them
+together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
+run that check, the run stops with exit 1. A daemon that fails to boot with an error, or dies during the
+build, still falls back with no check, so a red test can count as a kill there (#733). A boot timeout stops
+the run. A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 
 - **Fresh capture.** Every test file runs alone. A failure stops the run. The test files that cover a

@@ -39,7 +39,11 @@ module Mutineer
     UNRUN_SHARE_LIMIT = 0.10
 
     # The JSON report's `schema_version` (see docs/json-schema.md).
-    SCHEMA_VERSION = "1.12"
+    SCHEMA_VERSION = "1.13"
+
+    # The `summary.id_format` of every JSON document: how mutant ids are made
+    # (see docs/json-schema.md). A report without the key has old-format ids.
+    ID_FORMAT = 2
 
     # The unrun-share hint for mutants in sources with no paired test.
     # The CLI keeps a shorter copy for the empty-run message.
@@ -329,7 +333,7 @@ module Mutineer
           # Additive (1.4, #126): ids hash the project-relative file path. A
           # baseline without this key stores old-format ids; Baseline#diff then
           # also matches on old ids.
-          id_format: 2,
+          id_format: ID_FORMAT,
           # Additive (1.4, #126): stored ids still in the old format. `ignore` is
           # the number of old-format ignore entries that matched; `baseline` the
           # survivors matched in the baseline only through their old id.
@@ -630,8 +634,7 @@ module Mutineer
 
     # The JSON `matrix` block: every test with its kill count, one row per
     # mutant that ran (its killers as indexes into `tests`), and the blind and
-    # redundant tests. Rows sort like survivors, then by id, so output is
-    # byte-stable regardless of --jobs.
+    # redundant tests.
     #
     # @api private
     # @return [Hash] the matrix JSON object.
@@ -640,22 +643,33 @@ module Mutineer
       index = tests.each_with_index.to_h
       {
         complete: @matrix.complete?,
-        tests: tests.map { |test| test_json(test).merge(kills: @matrix.kill_count(test)) },
-        mutants: @matrix.rows.map { |r| matrix_row_json(r, index) }
-                        .sort_by { |h| [h[:file].to_s, h[:line].to_i, h[:operator].to_s, h[:id].to_s] },
-        blind: @matrix.blind.map { |test| test_json(test) },
-        redundant: @matrix.redundant.map { |test| test_json(test) }
+        tests: tests.map { |test| Reporter.test_json(test).merge(kills: @matrix.kill_count(test)) },
+        mutants: Reporter.sort_matrix_rows(@matrix.rows.map { |r| matrix_row_json(r, index) }),
+        blind: @matrix.blind.map { |test| Reporter.test_json(test) },
+        redundant: @matrix.redundant.map { |test| Reporter.test_json(test) }
       }
     end
 
-    # One test as JSON: its file, display name and id.
+    # One test as JSON: its file, display name and id. `matrix merge` writes
+    # its tests with this too.
     #
     # @api private
     # @param test [Array(String, String, String)] a `[file, name, id]` test.
     # @return [Hash]
-    def test_json(test)
+    def self.test_json(test)
       file, name, id = test
       { file: file, name: name, id: id }
+    end
+
+    # `matrix.mutants` rows in the order a report writes them: like survivors,
+    # then by id, so the output is byte-stable regardless of --jobs. `matrix
+    # merge` sorts its rows with this too.
+    #
+    # @api private
+    # @param rows [Array<Hash>] rows with `file`, `line`, `operator` and `id`.
+    # @return [Array<Hash>] the rows, sorted.
+    def self.sort_matrix_rows(rows)
+      rows.sort_by { |row| [row[:file].to_s, row[:line].to_i, row[:operator].to_s, row[:id].to_s] }
     end
 
     # A test's name for people: the display name, plus the id when it differs
@@ -1156,7 +1170,7 @@ module Mutineer
         schema_version: SCHEMA_VERSION,
         summary: {
           # Same marker as a completed report: absent means the old id format.
-          id_format: 2,
+          id_format: ID_FORMAT,
           total: mutants.size,
           skipped_invalid: skipped_invalid,
           ignored: ignored,
