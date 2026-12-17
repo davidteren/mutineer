@@ -1,0 +1,21 @@
+lib/mutineer/coverage_map.rb
+  s_47a1dbe1c68bb5::t_3ff731aa7fea78 90-93
+CHANGELOG.md
+  s_47a1dbe1c68bb5::t_b0609889a8cb02 11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "73ca3cff25ab6f39bbc99b310cffaa09face62fa",
+  "prompts": {},
+  "sessions": {
+    "s_47a1dbe1c68bb5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "882a2db6-0957-492b-8ffa-0ce0dad8e766",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
