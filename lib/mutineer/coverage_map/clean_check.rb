@@ -15,7 +15,7 @@ module Mutineer
       # Notes a red unmutated suite for {JobPlan.abort_if_unclean!} (issue #360).
       #
       # @api private
-      # @param rel [String] project-relative test path, `"combined suite"`, or `"combined suite (every source)"`.
+      # @param rel [String] project-relative test path, `"combined suite"`, `"combined suite (every source)"`, or {FALLBACK_CLEAN_LABEL}.
       # @param detail [String, nil] failing test names / first error, capped.
       # @return [void]
       def record_failed_clean(rel, detail = nil)
@@ -212,7 +212,7 @@ module Mutineer
       # red suite, but the message says it timed out.
       #
       # @api private
-      # @param rel [String] project-relative test path, `"combined suite"`, or `"combined suite (every source)"`.
+      # @param rel [String] project-relative test path, `"combined suite"`, `"combined suite (every source)"`, or {FALLBACK_CLEAN_LABEL}.
       # @param seconds [Numeric] the deadline that passed.
       # @return [void]
       def record_clean_timeout(rel, seconds)

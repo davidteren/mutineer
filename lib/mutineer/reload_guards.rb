@@ -148,9 +148,10 @@ module Mutineer
     # "superclass mismatch" on a second load, and a subclass or an instance in
     # another file kept the old class. The reload text wraps such a value in a
     # call to this method ({JobPlan.keep_live_superclasses}). When `scope`
-    # already has a class `name`, this returns it, so every class, subclass
-    # and instance keeps pointing at one class. Otherwise it runs the block, as
-    # the original text would.
+    # already has a class or module `name` (`Module.new` builds a module,
+    # #575), this returns it, so every class, subclass, includer and instance
+    # keeps pointing at one object. Otherwise it runs the block, as the
+    # original text would.
     #
     # @param scope [Module, nil] the module the constant is assigned in; nil
     #   at the top level.
@@ -161,7 +162,7 @@ module Mutineer
       scope ||= Object
       if scope.const_defined?(name, false)
         value = scope.const_get(name, false)
-        return value if value.is_a?(Class)
+        return value if value.is_a?(Module)
       end
       yield
     end
@@ -175,9 +176,9 @@ module Mutineer
     # block stays where it was, so line numbers do not move. It takes the class
     # from {kept_constant}, runs the block on it with `class_exec`, and returns
     # it, so the mutated methods land on the class that other files hold.
-    # `Struct.new`, `Data.define` and `Class.new` also run their block on the
-    # new class after they build it, so with no live class this gives what the
-    # original text gives.
+    # `Struct.new`, `Data.define`, `Class.new` and `Module.new` also run their
+    # block on the new class or module after they build it, so with no live
+    # one this gives what the original text gives.
     #
     # Another file can change the live class (`class Point` with
     # `alias_method :raw_y, :y` and a new `def y`). A second run of the block
@@ -196,7 +197,7 @@ module Mutineer
     # @param builder [Proc] builds the class, as the original text would.
     # @yield the builder block, run on the class.
     # @raise [RuntimeError] naming each lost change.
-    # @return [Class]
+    # @return [Module] the class, or the module of a `Module.new` (#575).
     def self.reopened_constant(scope, name, builder, &body)
       owner = scope || Object
       live = owner.const_get(name, false) if owner.const_defined?(name, false)
@@ -247,6 +248,21 @@ module Mutineer
       raise "[mutineer] reloading #{name} ran its block again over a change another file made: " \
             "#{lost.join(", ")}. That change would be lost, so this mutant cannot run under reload " \
             "(#585). Run this file with --strategy redefine or --test-command."
+    end
+
+    # Raised by the guard that {JobPlan.reload_code} puts before a stored
+    # lambda when the mutant is in the value of a constant `||=` inside it,
+    # and the constant is already set (#655). The `||=` would not build the
+    # mutated class, so the mutant scores `error` instead of a false survivor.
+    #
+    # @param name [String] the constant the `||=` writes, as written.
+    # @param store [String] the constant that holds the lambda, as written.
+    # @raise [RuntimeError] always.
+    # @return [void]
+    def self.raise_built(name, store)
+      raise "[mutineer] #{name} is already set, most often because code outside this file called the lambda " \
+            "in #{store} before this mutant loaded. The lambda does not build #{name} again, so this mutant " \
+            "cannot run under reload (#655). Run this file with --strategy redefine or --test-command."
     end
 
     # Each method of `mod` itself, by name: the real path of the file that

@@ -50,6 +50,18 @@ class LoadTimeTest < Minitest::Test
     assert_equal 100.0, score
   end
 
+  # #589: `ALL = [price(3)]` runs `price` while the class loads. A mutant
+  # that removes the whole `base *= 2 if double` changes a statement that ran
+  # at load, so it is ran_at_load (it was survived), under both strategies.
+  # Reload with a strong test still kills it; the weak test shows the mark.
+  def test_a_mutant_of_a_whole_conditional_statement_that_ran_at_load
+    results, score = run_load_time("lib/load_conditional.rb", "test/load_conditional_test.rb", strategy: "redefine")
+    assert_equal [%w[Cond.price ran_at_load]] * 2, results
+    assert_nil score
+    results, = run_load_time("lib/load_conditional.rb", "test/load_conditional_weak_test.rb", strategy: "reload")
+    assert_equal [%w[Cond.price ran_at_load]] * 2, results
+  end
+
   def test_standalone_redefine_reports_ran_at_load_not_survived
     results, score = catalog(strategy: "redefine")
     assert_equal [["Catalog.price", "ran_at_load"]], results
