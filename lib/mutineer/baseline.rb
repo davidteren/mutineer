@@ -51,6 +51,10 @@ module Mutineer
     # @raise [Mutineer::ConfigError] when the file is missing or invalid.
     def self.load(path)
       doc = JSON.parse(File.read(path, encoding: "UTF-8"))
+      if doc.is_a?(Hash) && doc["merged_matrix"] == true
+        raise ConfigError, "#{path} is a merged kill matrix from mutineer matrix merge and lists no " \
+                           "survivors; use the --format json report of a mutineer run as the baseline"
+      end
       unless doc.is_a?(Hash) && doc["schema_version"] && doc["survivors"].is_a?(Array)
         raise ConfigError, "not a Mutineer JSON report: #{path}"
       end

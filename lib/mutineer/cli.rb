@@ -18,6 +18,7 @@ require_relative "baseline"
 require_relative "migrate"
 require_relative "mutator_registry"
 require_relative "triage"
+require_relative "matrix_merge"
 require_relative "init"
 require_relative "redaction"
 require_relative "database_urls"
@@ -51,6 +52,10 @@ module Mutineer
                                                      survivors and for each copy
                                                      dropped as a repeat of one.
                                                      Does not edit files.
+        matrix merge REPORT.json...                  Merge the --format json reports
+                                                     of --matrix runs over different
+                                                     sources into one kill matrix.
+                                                     Prints JSON.
         migrate [options] <source...>                Rewrite old ignore ids in
                                                      .mutineer.yml. --dry-run lists
                                                      each change and every entry
@@ -169,6 +174,13 @@ module Mutineer
 
       if argv.first == "init"
         exit Init.run(argv[1..])
+      end
+
+      if argv.first == "matrix"
+        exit MatrixMerge.run(argv[2..]) if argv[1] == "merge"
+
+        warn "mutineer: matrix takes one command, merge. #{MatrixMerge::USAGE}"
+        exit 2
       end
 
       # The CLI layer holds only the fields the user typed, so Config.resolve

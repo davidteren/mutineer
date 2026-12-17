@@ -338,13 +338,12 @@ module Mutineer
       # it as `{map, failed_test_files, load_lines, load_methods}` for the tool to select covering tests.
       # Capture forks route to worker 0's DB (isolated, serial). On any failure
       # return an empty map + an error string. The tool then falls back to the
-      # full test set rather than mis-scoring everything as no_coverage. When
-      # --since narrowed the clean check, the reply says so, and the tool stops
-      # the run instead: the fallback would run tests that check skipped (#722).
+      # full test set rather than mis-scoring everything as no_coverage. Before
+      # that reply it runs every --test file once, unmutated, so a red test the
+      # fallback would run stops the run instead of killing each mutant (#729).
       def build_coverage_map
         require_relative "coverage_map"
         root = @cfg["project_root"] || Dir.pwd
-        cmap = nil
         cmap = CoverageMap.new(
           source_paths: Array(@cfg["sources"]), test_paths: Array(@cfg["tests"]),
           load_paths: Array(@cfg["load_paths"]), project_root: root,
@@ -371,20 +370,27 @@ module Mutineer
       rescue Exception => e # rubocop:disable Lint/RescueException
         error = describe_error(e)
         @errio.puts("[daemon] coverage build failed: #{error}")
-        { "map" => {}, "failed_test_files" => [], "error" => error,
-          "clean_check_narrowed" => narrowed_clean_check?(cmap) }
+        { "map" => {}, "failed_test_files" => [], "error" => error }.merge(fallback_clean_check(cmap, e))
       end
 
-      # {CoverageMap#clean_check_narrowed?} of a failed build's map, or false
-      # when no map was made. A map it cannot read counts as narrowed when the
-      # run knew its mutant sources, so the tool stops rather than guess (#722).
+      # The clean check of a failed build: every --test file, run together and
+      # unmutated, because the tool's fallback runs all of them with each
+      # mutant (#729). When it cannot run (no map object, an interrupt, or a
+      # check that raised), the reply says so and the tool stops the run.
       #
-      # @param cmap [CoverageMap, nil]
-      # @return [Boolean]
-      def narrowed_clean_check?(cmap)
-        cmap ? cmap.clean_check_narrowed? : false
-      rescue StandardError
-        !@cfg["mutant_sources"].nil?
+      # @param cmap [CoverageMap, nil] the map whose build raised, or nil.
+      # @param error [Exception] what the build raised.
+      # @return [Hash] the clean-check keys of the reply.
+      def fallback_clean_check(cmap, error)
+        return { "fallback_unchecked" => true } unless cmap && error.is_a?(StandardError)
+
+        cmap.verify_fallback_clean(after_fork: coverage_after_fork)
+        Coverage.suspend if Coverage.running? # as after a build: mutants need no coverage (#228)
+        { "failed_clean_tests" => cmap.failed_clean_tests, "failed_clean_details" => cmap.failed_clean_details,
+          "clean_timeouts" => cmap.clean_timeouts, "clean_check_seconds" => cmap.clean_check_seconds }
+      rescue StandardError => e
+        @errio.puts("[daemon] fallback clean check failed: #{describe_error(e)}")
+        { "fallback_unchecked" => true }
       end
 
       # `Class: message` for an error the daemon reports, with credentials hidden.
