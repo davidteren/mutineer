@@ -87,8 +87,10 @@ module Mutineer
     # records with no change to a digested file, so an older map is not
     # reused, in full or in part. 1: a daemon worker keeps its own database
     # after a `connects_to` (#673), so an older map may come from the base
-    # database.
-    CAPTURE_REVISION = 1
+    # database. 2: a map that the partial recapture of #726 saved after
+    # lines moved can hold stale entries under a current digest, and that
+    # code was reverted, so every older map is rebuilt once.
+    CAPTURE_REVISION = 2
 
     # Keys a cache needs before a method-body edit can recapture part of the
     # map (#421). A cache saved before these keys existed is rebuilt once.
