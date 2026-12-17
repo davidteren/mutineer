@@ -1,0 +1,137 @@
+lib/mutineer/runner.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 173,175,242-245,265,286,345,734-771
+  s_47a1dbe1c68bb5::t_58fdad380561b9 772
+test/coverage_map_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 1158-1398,1781-1798,1856-1859,1866-2015,2174-2175,2185,2191-2245,2247-2249,2288,2291,2298,2300,2506-2525,3132,3150,3167
+STATUS.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 5-7
+docs/ci.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 80-88,217,225-231,234-237
+test/since_test_scope_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 177-195,297-298,301
+.github/workflows/ci.yml
+  s_47a1dbe1c68bb5::t_a42ea932183f18 4-6,8,10-15,22-33,37,62,83,106,119,142,182,232,269
+test/action_harness_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 16-18,26-29,39-40,72-89
+lib/mutineer/rails_worker_db.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 395-405,410-455,467-471,473-482,531-532,634,646
+test/yard_strict_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 1-43
+AGENTS.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 25-42,69-70,117,119-120,122-124,132,139-179,229,234,241-263,304-308
+test/daemon_coverage_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 182-209
+test/pairing_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 1144-1244
+test/fixtures/rails_app/app/models/application_record.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 5-14
+test/daemon_backend_contract_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 191-204,235-308,432-452,456,459,463,471,487,489,498-504,1642,1669,1714-1720
+  s_47a1dbe1c68bb5::t_96fed54de75890 1721
+Rakefile
+  s_47a1dbe1c68bb5::t_a42ea932183f18 56-59,61
+test/daemon_worker_db_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 198-209
+lib/mutineer/coverage_map/clean_check.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 18,133-136,142,146-187,190,192,195,215
+lib/mutineer/pairing.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 3,57-58,60,66,89-92,104-197,565,567,571-572
+test/fixtures/action_harness.sh
+  s_47a1dbe1c68bb5::t_a42ea932183f18 24,489-571
+lib/mutineer/coverage_map/cache.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 101-108,112,139-157,172-264,303,536
+.expectation-fit/decisions/daemon-and-worker-databases.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 20
+.expectation-fit/decisions/coverage-and-test-selection.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 25-26
+.expectation-fit/decisions/pairing-of-sources-and-tests.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 15
+docs/cli.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 13,18,191-215,229-231,284-285,308-322,324-325,328-329,337
+test/output_filter_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 3,287-438
+  s_47a1dbe1c68bb5::t_8dc659938e45ba 439
+lib/mutineer/cli.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 275-277,294-295,303-304,314-315,491,551-563
+  s_47a1dbe1c68bb5::t_af2bc70814a1ef 564-565
+docs/getting-started.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 79
+.expectation-fit/decisions/cli-contract-and-exit-codes.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 13
+test/cli_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 3989-4203
+test/fixtures/rails_app/test/models/application_record_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 1-23
+lib/mutineer/coverage_map.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 86-92,189-190,196-199,223-224,257-266
+  s_47a1dbe1c68bb5::t_cf53075d71ea26 267-268
+lib/mutineer/isolation.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 13,84-85
+README.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 180,182-185
+lib/mutineer/minitest_integration/in_test_database_error.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 6,179-180,188,227-228,233
+test/partial_recapture_rule_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 1-227
+test/daemon_mysql_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 35-57
+lib/mutineer/daemon_server.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 43-46,48-49,120-121,341-343,347,353,358-359,374-387
+.expectation-fit/decisions/github-action-and-ci.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 4
+test/rails_worker_db_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 679-685,691-701,763-860,865,867-870,877-879,894
+lib/mutineer/daemon_backend.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 96-98,100,189-190,194,201-202,211,227-264,342-351,641-642,644,683-686,691-703,726-727
+test/merge_gate_ruleset_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 16-23,38,88-116
+action.yml
+  s_47a1dbe1c68bb5::t_a42ea932183f18 20-21,117-122,146-148,247-270,506-508,517-541
+  s_47a1dbe1c68bb5::t_fe39d01162cc29 542
+CHANGELOG.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 9-19,22-30,33-44
+test/runner_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 36-49
+lib/mutineer/coverage_map/capture_reuse.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 69,75,82,88-91,101-102,104,111,115-131,133-135,139-140,143-144,146-148,152,160-161,191
+test/daemon_client_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 110-127
+test/daemon_postgres_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 35-57
+lib/mutineer/job_plan.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 256-261
+test/fixtures/rails_app/test/models/route_probe_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 1-21
+test/runner_daemon_parallel_test.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 6,88-137
+.github/dependabot.yml
+  s_47a1dbe1c68bb5::t_a42ea932183f18 9-10
+CONTRIBUTING.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 13,66-67,72-74
+lib/mutineer/coverage_map/skeleton_digest.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 26-29,44-70,76-185,380,560
+STABILITY.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 95-101
+lib/mutineer/daemon_client.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 103,109-115,491
+docs/rails-setup.md
+  s_47a1dbe1c68bb5::t_a42ea932183f18 143-144
+lib/mutineer/output_filter.rb
+  s_47a1dbe1c68bb5::t_a42ea932183f18 13-15,57-87,167,210-212,223,237-243,354-379,474,483-501,506-511,518-519
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07c49313b2f44e03bd519ac340d08fa6d2ded543",
+  "prompts": {},
+  "sessions": {
+    "s_47a1dbe1c68bb5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "882a2db6-0957-492b-8ffa-0ce0dad8e766",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
