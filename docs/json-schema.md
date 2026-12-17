@@ -174,7 +174,10 @@ explained below.
 | Under `--strategy reload` and `--daemon`, a method is `unplaceable` when it is | Why reload cannot place it | What runs it |
 |---|---|---|
 | in the block of a class statement's superclass call, such as `class X < Struct.new(:a) do ... end` (#492) | Reload keeps the live superclass, so that block does not run again (#576). Redefine has no named owner for it. | `--test-command` |
-| in the value of a constant set with `\|\|=`, or in code under `unless defined?(X)` or `if !defined?(X)` that defines `X` (#529) | The first load set the constant, so a second load skips the code. Other guards are not marked (#573). | `--strategy redefine`, `--test-command` |
+| in the value of a constant set with `\|\|=` (#529) | The first load set the constant, so a second load skips the code. | `--strategy redefine`, `--test-command` |
+| in the value of an instance, class or global variable set with `\|\|=`, such as `@row \|\|= begin def x; end end`, inside a method body too (#573) | Reload cannot know if code set the variable before the mutant load. When it did, the load skips the code. Redefine also cannot place a method in a builder with no name, such as `@row \|\|= Struct.new(:v) do ... end`. | `--strategy redefine` (a method it can name), `--test-command` |
+| in code that a guard skips once `X` is defined, when that code defines `X` (#529, #573). The guard is `unless defined?(X)`, `if !defined?(X)`, the `else` branch of `if defined?(X)` (a ternary too), `defined?(X) \|\| ...`, `!defined?(X) && ...`, or the same forms with `const_defined?(:X)` or `const_defined?("A::X")`. The code defines `X` with a class, module or constant write, or with `const_set(:X, ...)` | The first load defined `X`, so a second load skips the code. | `--strategy redefine`, `--test-command` |
+| in or after a top-level statement that runs a `return` once `X` is defined, such as `return if defined?(X)`, `defined?(X) and return` or `!defined?(X) or return`, when a later statement of the file defines `X` (#573). A method in the other branch of that statement counts too | The first load defined `X`, so a second load stops at the `return`. | `--strategy redefine`, `--test-command` |
 | in the block of `X = Struct.new(...) do`, `Data.define(...) do`, `Class.new do` or `Module.new do` that reload keeps (see below), when the block has a statement that reload does not run twice (#528) | Reload keeps the class. It runs the block again only when the block has no parameter and each statement is a method definition on the class or `self` other than a hook such as `method_added` or `inherited`, a constant assignment whose value is a builder with literal arguments only or reads nothing of the class and builds no new object, `attr_reader`, `attr_writer`, `attr_accessor`, a visibility call, or a `class`, `module` or `class << self` statement with such a body. One other statement, such as `alias_method`, `include` or `delegate`, keeps the whole block from running again (#576). | `--strategy redefine`, `--test-command` |
 | a method that calls `skip_callback` or a `skip_*_action` when the file calls such a method outside every method, or that gives a skip that runs at load its filter or condition (#543) | The reload drops a conditional skip that the first load already applied, so the mutated call would not reach Rails (#578). | `--strategy redefine`, `--test-command` |
 | a method that calls `define_callbacks` or `define_model_callbacks` (#504) | Reload skips a chain the class already has, with the options the call gives. | `--strategy redefine`, `--test-command` |
@@ -311,14 +314,28 @@ mutant text there never runs. A `||=` inside a `->` lambda that the file stores 
 that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
 reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
 outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
-`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from
-boot code is not seen: that call sets the constant first, so the mutated class
-is never built, and a mutant there can score a false `survived`. Use `--strategy redefine` or
-`--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
+`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. When another file or
+boot code called the lambda before the mutant loads, the constant is already set and the mutated class
+is never built. The mutant text checks this where it stores the lambda, so such a mutant scores `error`
+with a message that names the constant and the lambda and says to run the file with `--strategy redefine`
+or `--test-command` (#655). Like the #585 `error`, it is listed in `no_verdict` and left out of the score.
+With a positive `--threshold`, the run exits 1 when more than one mutant has no verdict and they are more
+than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). When no mutant was killed or survived,
+one such `error` is enough to exit 1. The check sees the constant only at
+the scope of the lambda store, so a `||=` under a `class`, `module` or `class << x` statement in the
+lambda, or one whose target has a parent that is not a constant (`m::Cell ||=`), stays `unplaceable`, as
+does a store under a `rescue` clause, a `rescue` modifier or an `ensure`, which could swallow the check. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
-`else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not
-marked, so a mutant there can still survive falsely (#573). `--strategy redefine` runs these methods.
+branch that runs once the name is defined. Any other guard is not marked, so a mutant there can still
+survive falsely. The known forms are `unless defined?(X)` that defines `X` only through `require`,
+`H[:k] ||=` and `x.y ||=`, a `const_defined?` call whose name is not a literal, a method guard such as
+`unless method_defined?(:m)` or `respond_to?`, a compound predicate such as `unless defined?(X) && y`,
+`defined?(@x)`, and a local variable `||=` (#712). `--strategy redefine` runs these methods.
+In 48,153 Ruby files of installed gems, outside a method body, 392 method guards hold at most 717
+methods and 140 compound predicates hold at most 333 methods (both branches counted). A computed
+`const_defined?`, `defined?(@x)` and a local variable `||=` guard no method there. The `require`,
+`H[:k] ||=` and `x.y ||=` forms were not counted. Mutineer's `lib/` has none of the counted forms.
 
 One constant shape can still give a false survivor. A constant whose value reload does not keep, such as
 `Config = Class.new(base) do ... end` or `Row = Struct.new(*build_fields)`, is built again on each load, so a
@@ -376,6 +393,9 @@ A `define_method` or `define_singleton_method` whose line ran at load counts too
 stores (#435). `each` with an empty array can count the line without running
 its block. When that `each` shares the line with `define_method`, the call can still be `ran_at_load` (#286).
 Code that runs only sometimes, such as the body of `x if c`, does not.
+A mutant that replaces a whole conditional statement that ran at load, such as removing all of `x if c`, follows
+the rule above like any other statement, under both strategies (#589). A mutant inside a conditional branch of a
+method that ran at load, such as `x` in `x if c`, still does not (#589).
 
 After 1.9.0, an in-process or `--daemon` run also gives this status to a survivor in another block or lambda literal
 (#493). Two conditions apply: the call that holds the block ran at load, and the mutated expression did not return
