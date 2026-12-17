@@ -253,7 +253,12 @@ module Mutineer
     # @return [String]
     def self.clean_timeout_message(timeouts)
       checks = timeouts.map do |rel, seconds|
-        what = rel == "combined suite" ? "the combined clean check (the clean-check test files in one process)" : rel
+        what = case rel
+               when "combined suite" then "the combined clean check (the clean-check test files in one process)"
+               when "combined suite (every source)"
+                 "the wide retry of the combined clean check (the test files of every source in one process)"
+               else rel
+               end
         "#{what} timed out after #{seconds}s"
       end
       "the unmutated suite did not finish: #{checks.join('; ')}. " \

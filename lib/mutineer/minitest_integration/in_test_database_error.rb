@@ -3,6 +3,7 @@
 require_relative "outer_reporter"
 require_relative "../child_cause"
 require_relative "../redaction"
+require_relative "../output_filter"
 
 module Mutineer
   class MinitestIntegration
@@ -175,9 +176,8 @@ module Mutineer
         # The run's exit code: 2 instead of 1 when the armed run's first failure
         # was a database error. Then it also writes one line on stderr that
         # names the error, and one cause line on the armed {ChildCause} pipe
-        # (#417 / R7). `STDERR`, not `warn`: a test can leave `$stderr` as
-        # a `StringIO`. The flush matters because both fork boundaries end with
-        # `exit!`.
+        # (#417 / R7). {OutputFilter.diagnostic}, not `warn`: a test can leave
+        # `$stderr` as a `StringIO`.
         #
         # @param code [Integer] 0 or 1 from the run.
         # @return [Integer] `code`, or 2.
@@ -185,8 +185,7 @@ module Mutineer
           error = deciding_error if armed_here?
           return code unless code == 1 && error
 
-          STDERR.puts(line(error))
-          STDERR.flush
+          OutputFilter.diagnostic(line(error))
           ChildCause.write_database_error(error)
           2
         end
@@ -225,14 +224,13 @@ module Mutineer
         end
 
         # Writes the stderr line for `error` and flushes it. The same line
-        # {exit_code} writes. `STDERR`, not `warn`: a test can leave `$stderr`
-        # as a `StringIO`. Shared with the RSpec runner (#347).
+        # {exit_code} writes. {OutputFilter.diagnostic}, not `warn`: a test can
+        # leave `$stderr` as a `StringIO`. Shared with the RSpec runner (#347).
         #
         # @param error [Exception] the database error.
         # @return [void]
         def warn_database_error(error)
-          STDERR.puts(line(error))
-          STDERR.flush
+          OutputFilter.diagnostic(line(error))
         end
 
         # Remembers where a parallel job sits in the outer run's queue. Called

@@ -77,7 +77,15 @@ Directories or multiple sources run in one boot, with results per source. Tests 
 | A spec already pairs | It stays as that one file |
 | `packs/catalog/app/models/item.rb`, and no test by the rules above | `packs/catalog/test/models/item_test.rb` or `packs/catalog/spec/models/item_spec.rb`. The same split, `test/lib/`, concern and longer-source rules apply inside the pack, with `packs/catalog` as the root. A source at `packs/<pack path>/lib/` works the same way |
 
-In `mutineer run`, a folder source leaves out a test folder below it: a `test` or `spec` folder that sits beside an `app` or `lib` folder and is not inside one. So `mutineer run packs` leaves out `packs/catalog/test/`, and `mutineer run .` leaves out the top-level `test/`. With `--test`, a folder source also leaves out each file in the test list. Stderr then prints one line with the count and the first path, such as `[mutineer] folder sources: left out 1 file, such as packs/catalog/test/models/item_test.rb (...)`. To keep the files of such a test folder as sources, type that folder too. A file of the `--test` list that a folder source yields is always left out. A test in another place, such as `tests/` or a test folder inside `lib/`, is still read as a source, and so is a file of a `--test` folder under `--test-command`. A folder outside the project root, such as `../other/lib`, is not filtered (#599). Pack roots other than `packs/` need a `tests:` map (#554).
+In `mutineer run`, a folder source leaves out these test files:
+
+- A `test` or `spec` folder below it that sits beside an `app` or `lib` folder and is not inside one. So `mutineer run packs` leaves out `packs/catalog/test/`, and `mutineer run .` leaves out the top-level `test/`.
+- With `--test`, each file of the test list.
+- With `--test`, each folder named `test`, `spec` or `tests` that a `--test` path goes through, wherever that folder is. So `mutineer run . --test tests` leaves out all of `tests/`. A glob before the folder name, as in `--test 'packs/*/tests/**/*_test.rb'`, names each folder it matches that holds a file of that glob. The glob must spell the folder name: `tests` or `{test,tests}` counts, `*` does not. A `--test` path that exists as typed, such as `component[1]/tests`, is that path and not a glob. A pack whose `tests/` holds no file of the glob, only a helper, is not named.
+
+This is the same with and without `--test-command`. Stderr then prints one line with the count and only the first left-out path, such as `[mutineer] folder sources: left out 1 file, such as packs/catalog/test/models/item_test.rb (...)`. The other paths are counted but not named (#706). To keep the files of a left-out test folder as sources, type that folder too. A file of the `--test` list that a folder source yields is always left out.
+
+Any other test file in a folder source is still read as a source (#705). Examples: a test beside its source, a test folder inside `lib/` that the list does not name, or `tests/` with `--test '**/*_test.rb'`, because that glob names no folder. A folder outside the project root, such as `../other/lib`, is not filtered (#707). Pack roots other than `packs/` need a `tests:` map (#554).
 
 A source with no paired test is skipped. The report counts its mutants. If that count fails, `unpaired_sources[].mutants` is `null` in JSON. These mutants are excluded from the score. They join the unrun-share warning unless `--fail-fast` is set.
 A `tests:` map in `.mutineer.yml` adds its test files when the run holds a matching source; see [Extra tests for a source](cli.md#extra-tests-for-a-source).
@@ -206,7 +214,7 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | `extra-args` | `""` | Appended flags, such as `--daemon` |
 | `working-directory` | `"."` | Project root |
 | `use-bundler` | `"false"` | Run `bundle exec mutineer`; required for `rails: true` |
-| `version` | `""` | Gem version without Bundler; empty uses latest |
+| `version` | `""` | Gem version without Bundler; empty uses the newest 1.x gem |
 
 The `test` input accepts files and directories.
 A directory needs mutineer 1.9.0 or later.
@@ -214,9 +222,19 @@ An older gem rejects a directory.
 Without Bundler, the `version` input sets the gem version.
 With `use-bundler: "true"`, `Gemfile.lock` sets it.
 If a directory is rejected, check that version.
+The `@v1` Action runs only mutineer 1.x.
+Without `use-bundler`, a blank `version` installs the newest 1.x gem.
+With `use-bundler: "true"`, `Gemfile.lock` picks the gem and `version` is not used.
+When the `version` input or `Gemfile.lock` gives 2.0 or later, the step stops with exit 2.
+Use `davidteren/mutineer@v2` for mutineer 2.0 or later.
+When `mutineer --version` gives no version, the step warns that it cannot check, skips the version floors, and runs, so mutineer reports its own error.
+On a self-hosted runner, a 2.x gem that is already installed runs instead of the new 1.x gem and stops the step too (issue #693). Uninstall the 2.x gem, or set `use-bundler: true` with a Gemfile that pins 1.x.
 Bash expands a glob in `test` and in `extra-args`.
 `**` matches one directory level.
-That limit is issue #406 (Action globs match one directory level).
+That limit is issue #406 (Action globs match one directory level), planned for 2.0.
+A glob in `test` that matches no file reaches mutineer as typed.
+Mutineer 1.9.0 and later expand it.
+Mutineer 1.8.x and earlier take it as a file name, so with such a gem the step stops with exit 2 and an error that names 1.9.0.
 
 ## Refresh the baseline
 
