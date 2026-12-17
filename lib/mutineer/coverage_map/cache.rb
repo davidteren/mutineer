@@ -186,7 +186,7 @@ module Mutineer
         verify_cached_clean(after_fork: after_fork,
                             test_paths: checked.reject { |test| recapture.include?(relativize(test)) })
         verify_combined_clean(after_fork: after_fork)
-        warn_unchecked("coverage cache", checked.size)
+        warn_unchecked("coverage cache", checked, recaptured: recapture)
         save
         true
       end

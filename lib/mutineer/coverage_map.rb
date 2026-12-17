@@ -60,6 +60,10 @@ module Mutineer
     # files, and never less than the capture timeout.
     COMBINED_TIMEOUT_FACTOR = 1.5
 
+    # The name {#verify_fallback_clean} gives a red or timed-out check in
+    # {#failed_clean_tests}: it ran every --test file together (#729).
+    FALLBACK_CLEAN_LABEL = "combined suite (every --test file)"
+
     # File descriptor in a capture subprocess that carries the JSON result to
     # the parent. Stdout stays free for test output, which goes to File::NULL.
     RESULT_FD = 3
@@ -87,8 +91,10 @@ module Mutineer
     # records with no change to a digested file, so an older map is not
     # reused, in full or in part. 1: a daemon worker keeps its own database
     # after a `connects_to` (#673), so an older map may come from the base
-    # database.
-    CAPTURE_REVISION = 1
+    # database. 2: a map that the partial recapture of #726 saved after
+    # lines moved can hold stale entries under a current digest, and that
+    # code was reverted, so every older map is rebuilt once.
+    CAPTURE_REVISION = 2
 
     # Keys a cache needs before a method-body edit can recapture part of the
     # map (#421). A cache saved before these keys existed is rebuilt once.
@@ -186,12 +192,17 @@ module Mutineer
                    load_paths: ["lib"], project_root: Dir.pwd,
                    capture_timeout: DEFAULT_CAPTURE_TIMEOUT, boot_path: nil,
                    framework: "minitest", verbose: false, require_paths: [], coverage_from: nil,
-                   extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false)
+                   extra_load_paths: [], own_paths: [], work_tree: nil, preloaded_owners: false,
+                   mutant_sources: nil)
       # True when the parent loaded every source's class before the capture
       # (redefine with a boot file, Runner.preload_owners). Those class bodies
       # then run in no test, so the map differs from one without the preload;
       # part of the cache key (#596).
       @preloaded_owners = preloaded_owners
+      # The sources that hold a mutant of this run, known first only under
+      # --since (#594); nil means not known. It narrows the clean check and is
+      # not part of the cache key: it does not change the map.
+      @mutant_sources = mutant_sources && Array(mutant_sources).map { |path| FsPath.read(path) }
       # Files of this run that no test reads: the report and the baseline (#595).
       @own_paths = Array(own_paths).compact.map { |path| FsPath.read(path) }
       # The work-tree record of this run (#595), taken before the app booted.
@@ -215,6 +226,8 @@ module Mutineer
       @failed_clean_details = {}
       @clean_timeouts = {}
       @clean_check_seconds = nil
+      # True once a --since run's wide set passed together after its narrowed set failed (#722).
+      @wide_combined_passed = false
       @load_lines   = Set.new
       @load_methods = Set.new
       @timings      = {}
@@ -245,6 +258,23 @@ module Mutineer
       booted = Coverage.running? ? Coverage.peek_result : {}
       record_load(booted.transform_values { |v| v.is_a?(Hash) ? load_entry(v[:lines], v[:methods]) : v })
       cached_or(after_fork: after_fork) { run_phase_a_via_fork(after_fork: after_fork) }
+    end
+
+    # Runs every --test file the run kept together once, unmutated, and records a red
+    # result or a timeout in {#failed_clean_tests}. The daemon calls it when
+    # the map build raised: its fallback then runs every --test file with each
+    # mutant, and the build's own clean check may have skipped some of them
+    # (--since) or not run at all, so a red test would read as a kill (#729).
+    #
+    # @param after_fork [Proc, nil] boot-mode fork hook.
+    # @return [void]
+    def verify_fallback_clean(after_fork: nil)
+      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork)
+      if timeout
+        record_clean_timeout(FALLBACK_CLEAN_LABEL, timeout)
+      elsif !ok
+        record_failed_clean(FALLBACK_CLEAN_LABEL, detail)
+      end
     end
 
     # True for the map the daemon returns when it could not build one: it

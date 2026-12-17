@@ -1953,7 +1953,9 @@ class ProjectTest < Minitest::Test
   # at load, also in a class body, a builder's own block, a `for` collection,
   # the `else` or `ensure` of a retried `begin`, or a `begin` whose only
   # `retry` belongs to a nested rescue, is kept. So is a write in a builder
-  # whose only `redo` is in a def inside it (#643).
+  # whose only `redo` is in a def inside it (#643). A write in a def's
+  # parameters or body runs on each call, also inside `class << self`, but
+  # its receiver runs once with the file (#664).
   RERUN_WRITES = {
     "P = Struct.new(:x)\n" => false,
     "class A\n  P = Struct.new(:x)\nend\n" => false,
@@ -1994,7 +1996,9 @@ class ProjectTest < Minitest::Test
     "F = -> { Q = Struct.new(:y) do\n  P = Struct.new(:x)\nend }\n" => true,
     "F = -> { class A\n  P = Struct.new(:x)\nend }\n" => true,
     "Struct.new(:y).tap { P = Struct.new(:x) }\n" => true,
-    "Q = Struct.new(:y, &-> { P = Struct.new(:x) })\n" => true
+    "Q = Struct.new(:y, &-> { P = Struct.new(:x) })\n" => true,
+    "class A\n  def self.build\n    class << self\n      P = Struct.new(:x)\n    end\n  end\nend\n" => true,
+    "def (P = Struct.new(:x)).y\nend\n" => false
   }.freeze
 
   def test_reload_does_not_keep_a_builder_constant_written_in_code_that_runs_again
@@ -2005,6 +2009,145 @@ class ProjectTest < Minitest::Test
       kept = Mutineer::JobPlan.keep_live_superclasses(text).match?(/ReloadGuards\.\w+\([^()]*, :P[,)]/)
       assert_equal !rerun, kept, text
     end
+  end
+
+  # #575: a builder is kept when each argument is a literal, a constant, or a
+  # splat of a constant. A call, a variable, or a path under a variable is not.
+  KEPT_BUILDER_CALLS = {
+    "Class.new(StandardError)" => true,
+    "Class.new(A::B)" => true,
+    "Struct.new(*FIELDS)" => true,
+    "Module.new" => true,
+    "Struct.new(*fields)" => false,
+    "Class.new(base)" => false,
+    "Class.new(x::Y)" => false,
+    "Struct.new(*build_fields)" => false
+  }.freeze
+
+  def test_kept_builder_accepts_literal_and_constant_arguments
+    KEPT_BUILDER_CALLS.each do |text, kept|
+      call = Mutineer::Parser.parse_string(text).value.statements.body.first
+      assert_equal kept, Mutineer::Project.kept_builder?(call), text
+      # The literal-only test of a block that runs again accepts no constant (#575).
+      literal = text == "Module.new"
+      assert_equal literal, Mutineer::Project.kept_builder?(call, literal_only: true), text
+    end
+  end
+
+  # #575: a builder whose argument names a constant that the file builds
+  # again is not kept, also along a chain of such builders.
+  STALE_BUILDER_ARGUMENTS = {
+    "Base = make\nRow = Class.new(Base)\n" => %i[Row],
+    "E = Class.new(StandardError)\nN = Class.new(E)\n" => [],
+    "Base = make\nA = Class.new(Base)\nB = Class.new(A)\n" => %i[A B],
+    "X, Y = pair\nZ = Class.new(X)\n" => %i[Z],
+    "m = self\nm::Base = Struct.new(:a)\nRow = Class.new(Base)\n" => %i[Row],
+    "FIELDS = %i[a b].freeze\nRow = Struct.new(*FIELDS)\n" => [],
+    "NS = build_ns\nRow = Class.new(NS::Error)\n" => %i[Row],
+    "Row = Class.new(::NS::E::Error)\nNS = make\n" => %i[Row],
+    "const_set(:Base, Class.new(StandardError))\nRow = Class.new(Base)\n" => %i[Row],
+    "send(:const_set, \"Base\", make)\nRow = Class.new(Base)\n" => %i[Row],
+    "const_set(:Other, make)\nRow = Class.new(Base)\n" => [],
+    # A builder with literal arguments only stays kept, as on main (PR #711).
+    "const_set(name, make)\nRow = Class.new(Base)\nA = Struct.new(:a)\n" => %i[Row],
+    "const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => %i[N],
+    "Errs.const_set(name, make)\nA = Struct.new(:a) do\nend\nB = Data.define(:x)\nE = Class.new\nN = Module.new\n" => [],
+    "Errs.const_set(name, make)\nE = Class.new(StandardError)\nN = Class.new(Object::StandardError)\n" => [],
+    "module Errs\nconst_set(name, make)\nself.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => [],
+    "module Errs\n%w[StandardError].each { |n| const_set(n, Class.new) }\nE = Class.new(StandardError)\n" \
+    "N = Class.new(::StandardError)\nend\n" => %i[E N],
+    "const_set(name, make)\nA = Class.new(self::Comparable)\n" => %i[A],
+    "const_set(name, make)\nA = Struct.new(*FIELDS)\nB = Class.new(NS::Error)\nZ = Class.new(::Set)\n" => %i[A B Z],
+    "method(:const_set).call(:Base, make)\nRow = Class.new(Base)\n" => %i[Row],
+    # A computed `const_set` that may write into `Object` can replace a core
+    # constant, so no core constant is exempt in that file.
+    "const_set(name, make)\nE = Class.new(StandardError)\nN = Class.new(Object::StandardError)\n" => %i[E N],
+    "Object.const_set(name, make)\nE = Class.new(StandardError)\n" => %i[E],
+    "::Object.send(:const_set, name, make)\nE = Class.new(::StandardError)\n" => %i[E],
+    "module Errs\nObject.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "self.class.const_set(name, make)\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\nklass.const_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "class Object\nconst_set(name, make)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "Object.class_eval { const_set(name, make) }\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\nObject.module_eval { const_set(name, make) }\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\nclass ::Object\nconst_set(name, make)\nend\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\ndef Object.make(n) = const_set(n, Class.new)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\ndef klass.make(n) = const_set(n, Class.new)\nend\nE = Class.new(StandardError)\n" => %i[E],
+    "module Errs\ndef self.make(n) = const_set(n, Class.new)\nend\nE = Class.new(StandardError)\n" => [],
+    # A top-level `class Object` body reads the top-level constants, so a
+    # core read there is still exempt.
+    "Errs.const_set(name, make)\nclass Object\nE = Class.new(StandardError)\nend\n" => [],
+    "const_set(\"\xff\", make)\nRow = Class.new(Base)\n" => %i[Row],
+    # A data literal the file changes before a builder splats it (PR #711).
+    "FIELDS = [:a]\nFIELDS << :b\nRow = Struct.new(*FIELDS)\n" => %i[Row],
+    "FIELDS = [:a]\nRow = Struct.new(*FIELDS)\n" => [],
+    # A class body with a `rescue` still opens the parent (a body that runs more than defs).
+    "class Base\n@x = []\nrescue\nend\nRow = Class.new(Base)\n" => %i[Row],
+    # A `def Foo.make` body writes into `Foo`, whatever module holds it.
+    "module Foo\nRow = Module.new\nend\nmodule Bar\ndef Foo.make(n) = const_set(n, 1)\nend\n" => %i[Row],
+    # `A::X` reads `A`'s own `X`, not the core `X`; `Object::X` reads the core one.
+    "IO.const_set(name, make)\nRow = Class.new(IO::EOFError)\n" => %i[Row],
+    "Errs.const_set(name, make)\nRow = Class.new(Object::StandardError)\n" => [],
+    # A computed `const_set` that may write the builder constant itself.
+    "module Errs\nE = Class.new(::StandardError)\nconst_set(name, make)\nend\n" => %i[E],
+    "module Errs\nE = Class.new(::StandardError)\nend\nErrs.const_set(name, make)\n" => %i[E],
+    "module Errs\nE = Class.new(::StandardError)\nend\nOther.const_set(name, make)\n" => [],
+    "Row = Struct.new(:a)\nklass.const_set(name, make)\n" => [],
+    "Row = Module.new\nklass.const_set(name, make)\n" => %i[Row],
+    "Row = Struct.new(:a)\nconst_set(name, make)\n" => [],
+    "Row = Module.new\nconst_set(name, make)\n" => %i[Row],
+    # A computed write into `Object` may replace `Module`, which a `Module.new` calls.
+    "module Errs\nRow = Struct.new(:a)\nend\nconst_set(name, make)\n" => [],
+    "module Errs\nN = Module.new\nend\nconst_set(name, make)\n" => %i[N],
+    # A `const_set` in a builder block writes into the new class (PR #711).
+    "Tags = Class.new do\n%w[ONE].each { |n| const_set(n, 1) }\nend\nRow = Struct.new(:v)\n" => [],
+    "Tags = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(StandardError)\n" => [],
+    "Row = Module.new do\nconst_set(name, 1)\nend\n" => [],
+    "Outer = Class.new do\nconst_set(name, 1)\nself::Row = Class.new(::StandardError)\nend\n" => %i[Row],
+    # That new class has a name, so a builder written into it by name is not kept (PR #711).
+    "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nX::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nX::Row = Class.new(::StandardError) do\nend\n" => %i[Row],
+    "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nclass X\nRow = Module.new\nend\n" => %i[Row],
+    # Constant lookup in a builder block stays lexical: a bare core read there is exempt.
+    "Errs.const_set(name, make)\nOuter = Class.new do\nE = Class.new(StandardError)\nend\n" => [],
+    "module Enum\ndef self.define(klass, names) = names.each { |n| klass.const_set(n, n.size) }\nend\n" \
+    "Row = Struct.new(:v)\n" => [],
+    "module Errs\nRow = Struct.new(:a)\nend\nOther.const_set(name, make)\n" => [],
+    # `Foo::Object` is not the root `Object`.
+    "Foo::Object.const_set(name, make)\nE = Class.new(StandardError)\n" => [],
+    "::Object.const_set(name, make)\nE = Class.new(StandardError)\n" => %i[E],
+    # A builder receiver the file opens or writes is not the core builder.
+    "module Errs\nmodule Module\ndef self.new = make\nend\nN = Module.new\nend\n" => %i[N],
+    "module Errs\nStruct = make\nRow = Struct.new(:a)\nend\n" => %i[Row],
+    # A top-level reopen of the core class shadows nothing, so a literal builder stays kept (PR #711).
+    "class Struct\ndef pairs = to_h.to_a\nend\nRow = Struct.new(:v) do\nend\n" => [],
+    "class Class\ndef tagged? = true\nend\nRow = Class.new do\nend\n" => [],
+    "class ::Struct\nend\nRow = Struct.new(:v)\n" => [],
+    "module Errs\nclass Struct\nend\nRow = Struct.new(:a)\nend\n" => %i[Row],
+    # A `Class.new(Parent)` whose `Parent.inherited` hook the file can change.
+    "class Base\n@children = []\nend\nRow = Class.new(Base)\n" => %i[Row],
+    "module Hooks\ndef self.inherited(k) = super\nend\nRow = Class.new(Base)\n" => %i[Row],
+    "module Hooks\ndef self.inherited(k) = super\nend\nRow = Struct.new(:a)\n" => [],
+    "class Base\nend\nRow = Class.new(Base)\n" => [],
+    "class Base\ndef a = 1\nend\nRow = Class.new(Base)\n" => [],
+    "Row = Class.new(Base)\n" => []
+  }.freeze
+
+  def test_unkept_constant_names_holds_a_builder_that_reads_a_rebuilt_constant
+    STALE_BUILDER_ARGUMENTS.each do |text, stale|
+      program = Mutineer::Parser.parse_string(text).value
+      names = Mutineer::Project.unkept_constant_names(program)
+      assert_equal stale.sort, (names.to_a & %i[Row A B E N Z]).sort, text
+    end
+    # A constant that `const_set` writes is not kept itself either.
+    program = Mutineer::Parser.parse_string("Base = Struct.new(:a)\nconst_set(:Base, make)\n").value
+    assert_includes Mutineer::Project.unkept_constant_names(program), :Base
+    # The argument of an `Object.class_exec` runs before `self` changes, so
+    # its `const_set` writes into `Errs`, not into `Object` (PR #711).
+    program = Mutineer::Parser.parse_string("module Errs\nObject.class_exec(const_set(name, 1)) {}\nend\n").value
+    refute_includes Mutineer::Project.rebuilt_names(program).last, Mutineer::Project::ANY_TOP_LEVEL
+    program = Mutineer::Parser.parse_string("module Errs\nObject.class_exec { const_set(name, 1) }\nend\n").value
+    assert_includes Mutineer::Project.rebuilt_names(program).last, Mutineer::Project::ANY_TOP_LEVEL
   end
 
   # #643, test the rule: a `redo` restarts its nearest block or loop. A
