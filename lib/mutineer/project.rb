@@ -646,7 +646,7 @@ module Mutineer
       return [] if stores.any? { |store, _| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
 
       stores.reject { |_, no_guard| no_guard }.flat_map do |store, _|
-        or_writes(store.value.body).map { |write| [write, store] }
+        store.value.compact_child_nodes.flat_map { |part| or_writes(part) }.map { |write| [write, store] }
       end
     end
 

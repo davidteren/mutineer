@@ -1778,6 +1778,8 @@ class ProjectTest < Minitest::Test
     n8: "module M; end\nM::F = -> { M::X ||= Struct.new(:a) do def n8; end end }\n",
     n10: "module M\n  F = -> { X ||= Struct.new(:a) do def n10; end end }\n  Y = 1\nend\n",
     n11: "F = -> { X ||= Struct.new(:a) do def n11; end end }\nMAGIC = \"\\xFF\\xD8\"\n",
+    # A default value of the stored lambda runs on each call, like its body.
+    n23: "F = ->(x = (X ||= Struct.new(:a) do def n23; end end)) { x }\n",
     # The allow list: `require`, `attr_*`, visibility calls and class builders.
     n12: "require \"set\"\nmodule M\n  F = -> { X ||= Struct.new(:a) do def n12; end end }\n" \
          "  Y = Data.define(:b)\n  attr_reader :z\n  private_constant :Y\nend\n",
