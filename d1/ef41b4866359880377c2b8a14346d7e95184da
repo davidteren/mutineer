@@ -1,0 +1,27 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_a122464c4109b3::t_1964ac0d7ef45a 15
+CHANGELOG.md
+  s_a122464c4109b3::t_35030ed792878f 12
+docs/json-schema.md
+  s_a122464c4109b3::t_243dfb31cd2f4d 226,232-235
+lib/mutineer/project.rb
+  s_a122464c4109b3::t_f0046d477fcfa2 281-282,294-302,304-305,319-324,444-446,460-465,962-964,967
+test/project_test.rb
+  s_a122464c4109b3::t_a15f15b52915b6 2311-2316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1ef41b4866359880377c2b8a14346d7e95184da",
+  "prompts": {},
+  "sessions": {
+    "s_a122464c4109b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09c4b942-b0f0-4fe4-a0e2-c962e64679fe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
