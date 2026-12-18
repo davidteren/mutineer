@@ -491,6 +491,54 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # #733: prepare_run flags a build whose daemon died (no coverage reply) as
+  # unchecked, and a build with a map as checked.
+  def test_prepare_run_flags_a_build_with_no_reply_as_unchecked
+    Dir.mktmpdir("mutineer-prepare") do |root|
+      config = Mutineer::Config.new(sources: [], tests: [], project_root: root, framework: "minitest")
+      { nil => true, { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] } => false }
+        .each do |reply, unchecked|
+          client = Object.new
+          client.define_singleton_method(:start) { self }
+          client.define_singleton_method(:databases) { nil }
+          client.define_singleton_method(:active_record) { false }
+          client.define_singleton_method(:provision) { |_count| nil }
+          client.define_singleton_method(:coverage) { reply }
+          client.define_singleton_method(:quit) { nil }
+          result = nil
+          capture_io do
+            Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+              result = Mutineer::DaemonBackend.send(:prepare_run, config, [], 1, {})
+            end
+          end
+          assert_equal unchecked, result[3], reply.inspect
+        end
+    end
+  end
+
+  # #733, #728: execute hands the unchecked flag to both run paths, and the
+  # build's narrowed files to the JSON report.
+  def test_execute_passes_the_unchecked_flag_and_the_narrowed_files_on
+    with_jobs do |jobs, config, source_map|
+      map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
+                                           narrowed_clean_failed: %w[test/a_test.rb])
+      { 1 => :run_serial, 2 => :run_parallel }.each do |count, path|
+        [true, false].each do |unchecked|
+          seen = nil
+          Mutineer::JobPlan.stub(:collect_jobs, [jobs, [], source_map, {}]) do
+            Mutineer::DaemonBackend.stub(:prepare_run, [map, count, nil, unchecked]) do
+              Mutineer::DaemonBackend.stub(path, ->(*, clean_check:) { seen = clean_check; [] }) do
+                _aggregate, _map, extras = Mutineer::DaemonBackend.execute(config, [])
+                assert_equal %w[test/a_test.rb], extras[:narrowed_clean_failed]
+              end
+            end
+          end
+          assert_equal unchecked, seen, "#{path} unchecked: #{unchecked}"
+        end
+      end
+    end
+  end
+
   # #733: with clean_check, both paths run every kept test unmutated on the
   # first worker before any mutant, at five capture timeouts (#736). A red,
   # timed-out or errored check stops the run before any mutant runs.
@@ -498,7 +546,8 @@ class DaemonBackendContractTest < Minitest::Test
     with_jobs do |jobs, config, source_map|
       config.capture_timeout = 3
       { "survived" => nil, "killed" => /Failed: combined suite \(every --test file\)/,
-        "timeout" => /timed out after 15s/, "error" => /could not run the unmutated --test files before its fallback \(gone\)/ }
+        "timeout" => /timed out after 15s.*above 3\. The check before the fallback waits 5 times --capture-timeout\./,
+        "error" => /could not run the unmutated --test files before its fallback \(gone\)/ }
         .each do |verdict, message|
           %i[run_serial run_parallel].each do |path|
             sent = []
@@ -512,9 +561,10 @@ class DaemonBackendContractTest < Minitest::Test
             end
             args = path == :run_serial ? [jobs, config, %w[/t/a_test.rb], nil, source_map] :
                                          [jobs, 2, config, %w[/t/a_test.rb], nil, source_map]
+            timing = {}
             run = lambda do
               Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
-                Mutineer::DaemonBackend.send(path, *args, nil, {}, clean_check: true)
+                Mutineer::DaemonBackend.send(path, *args, nil, timing, clean_check: true)
               end
             end
             if message
@@ -526,6 +576,7 @@ class DaemonBackendContractTest < Minitest::Test
               assert_equal 3, sent.size
             end
             assert_equal [-1, nil, %w[/t/a_test.rb], 15, 0], sent.first, "#{path} #{verdict}"
+            assert_kind_of Float, timing[:clean_check_seconds], "#{path} #{verdict}: the check counts as clean check time"
           end
         end
     end

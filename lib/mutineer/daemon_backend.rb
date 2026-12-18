@@ -404,23 +404,25 @@ module Mutineer
 
     # Runs every kept test unmutated on a worker daemon before any mutant, when
     # the map build ran no clean check (#733). The fallback runs all of them
-    # with each mutant, so a red one would count as a kill. Its deadline is
-    # that of the daemon's own fallback check (#736).
+    # with each mutant, so a red one would count as a kill. It waits
+    # {CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR} times the capture timeout,
+    # the floor of the daemon's own fallback check (#736).
     #
     # @api private
     # @param client [Mutineer::DaemonClient] a booted worker daemon.
-    # @param worker [Integer] that daemon's worker slot.
     # @param config [Mutineer::Config]
     # @param abs_tests [Array<String>] every kept test.
+    # @param timing [Hash] the run's phase seconds; gets `:clean_check_seconds`.
     # @return [void]
     # @raise [Mutineer::SmokeCheckError] when a test fails, the run times out, or
     #   the check cannot run.
-    def self.check_fallback_clean!(client, worker, config, abs_tests)
+    def self.check_fallback_clean!(client, config, abs_tests, timing)
       label = CoverageMap::FALLBACK_CLEAN_LABEL
       seconds = (config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT) *
                 CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR
-      verdict = client.request(id: CLEAN_CHECK_REQUEST_ID, payload: nil, tests: abs_tests, timeout: seconds,
-                               worker: worker)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      verdict = client.request(id: CLEAN_CHECK_REQUEST_ID, payload: nil, tests: abs_tests, timeout: seconds)
+      timing[:clean_check_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
       return if verdict == "survived"
 
       if verdict == "error"
@@ -481,7 +483,7 @@ module Mutineer
           prepare_client&.quit
           prepare_client = nil
         end
-        check_fallback_clean!(client, 0, config, abs_tests) if clean_check
+        check_fallback_clean!(client, config, abs_tests, timing) if clean_check
         results = []
         progress = Progress.new(jobs.size)
         mutants_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -544,7 +546,7 @@ module Mutineer
         prepare_client&.quit
       end
       timing[:boot_seconds] = timing[:boot_seconds].to_f + (Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started)
-      check_fallback_clean!(clients.first, 0, config, abs_tests) if clean_check
+      check_fallback_clean!(clients.first, config, abs_tests, timing) if clean_check
 
       mutants_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       finished = Queue.new

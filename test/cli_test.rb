@@ -3584,6 +3584,38 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #728: under --since the clean check first runs the tests of the source
+  # that holds a mutant. Here those two fail together and pass with the
+  # third file, so the run goes on and the JSON report names the two.
+  def test_a_wide_retry_that_passes_names_the_narrowed_files_in_the_json_report
+    Dir.mktmpdir("mutineer-wide-retry") do |proj|
+      files = {
+        "lib/calc.rb" => "class Calc\n  def add(a, b)\n    a + b\n  end\nend\n",
+        "lib/greeter.rb" => "class Greeter\n  def double(n)\n    n * 2\n  end\nend\n",
+        "test/calc_test.rb" => "require \"minitest/autorun\"\nrequire_relative \"../lib/calc\"\n$calc_test_loaded = true\n" \
+                               "class CalcTest < Minitest::Test\n  def test_add = assert_equal(5, Calc.new.add(2, 3))\nend\n",
+        "test/calc_order_test.rb" => "require \"minitest/autorun\"\nrequire_relative \"../lib/calc\"\n" \
+                                     "class CalcOrderTest < Minitest::Test\n  def test_order\n    Calc.new.add(1, 1)\n" \
+                                     "    assert(!$calc_test_loaded || $greeter_test_loaded, \"order\")\n  end\nend\n",
+        "test/greeter_test.rb" => "require \"minitest/autorun\"\nrequire_relative \"../lib/greeter\"\n$greeter_test_loaded = true\n" \
+                                  "class GreeterTest < Minitest::Test\n  def test_double = assert_equal(6, Greeter.new.double(3))\nend\n"
+      }
+      files.each do |rel, body|
+        FileUtils.mkdir_p(File.dirname(File.join(proj, rel)))
+        File.write(File.join(proj, rel), body)
+      end
+      [%w[init -q], %w[config user.email t@t], %w[config user.name t], %w[add .], %w[commit -qm base]].each do |args|
+        assert system("git", "-C", proj, *args, out: File::NULL, err: File::NULL), args.join(" ")
+      end
+      File.write(File.join(proj, "lib/calc.rb"), files["lib/calc.rb"].sub("a + b", "a + b # touched"))
+      out, err, _status = mutineer("run", "lib", "--since", "HEAD", "--operators", "arithmetic", "--format", "json",
+                                   "--test", "test/calc_test.rb", "--test", "test/greeter_test.rb",
+                                   "--test", "test/calc_order_test.rb", chdir: proj)
+      assert_includes err, "failed together, but the 3 test files of every source passed together", err
+      assert_equal %w[test/calc_order_test.rb test/calc_test.rb], JSON.parse(out)["summary"]["narrowed_clean_failed"]
+    end
+  end
+
   NARROWED = "[mutineer] --since: running 1 of 2 test files, the ones paired with the 1 of 2 paired sources " \
              "that has a mutant on a changed line."
 

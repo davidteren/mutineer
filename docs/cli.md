@@ -293,7 +293,7 @@ test of a changed source). When no test covers any of those sources, the set is 
 `--since` (#718). A run with `--only`, or without `--since`, keeps the wider set (#719, #722). When the
 narrowed set fails together (not by a timeout), the wider set runs together too, as before #594. If the wider set passes,
 the run goes on with a warning: a mutant that runs several of the narrowed files together can count as
-killed by mistake. Otherwise the failure stops the run. If the wider set times out, the stop message
+killed by mistake. In a JSON report, `summary.narrowed_clean_failed` lists those narrowed files. Otherwise the failure stops the run. If the wider set times out, the stop message
 names the failure and the timeout. With `--daemon`, when the map build fails (for example, the `.mutineer`
 folder is read-only), every mutant runs every `--test` file the run kept. The daemon first runs all of them
 together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
