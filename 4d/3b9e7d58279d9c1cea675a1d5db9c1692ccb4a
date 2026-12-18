@@ -1,0 +1,47 @@
+CHANGELOG.md
+  s_a122464c4109b3::t_036d13c484863a 9-14
+STABILITY.md
+  s_a122464c4109b3::t_63476d31cb1706 16,139
+docs/json-schema.md
+  s_a122464c4109b3::t_95e5217eeebfef 18,43,87,649,656,691
+lib/mutineer/cli.rb
+  s_a122464c4109b3::t_0db21b65391924 1210-1211
+lib/mutineer/coverage_map.rb
+  s_a122464c4109b3::t_a9582423db024f 129-137,180,185,187,240-241
+lib/mutineer/coverage_map/capture_reuse.rb
+  s_a122464c4109b3::t_8d8bed8da607c6 147,160
+lib/mutineer/coverage_map/clean_check.rb
+  s_a122464c4109b3::t_f2e71a333682e1 158
+lib/mutineer/daemon_backend.rb
+  s_a122464c4109b3::t_f4599c8b189a1a 101,381-382
+lib/mutineer/daemon_server.rb
+  s_a122464c4109b3::t_dd5f3d31d99de1 368-369
+lib/mutineer/reporter.rb
+  s_a122464c4109b3::t_d10de6983a8fff 42,114-118,123,126,339-341
+lib/mutineer/runner.rb
+  s_a122464c4109b3::t_c82ac50f431d6f 334
+test/baseline_test.rb
+  s_a122464c4109b3::t_52ec3113eaf941 268
+test/coverage_map_test.rb
+  s_a122464c4109b3::t_e80ecae5fa33f0 1212-1213
+test/daemon_backend_contract_test.rb
+  s_a122464c4109b3::t_0e81dca064a66f 35-47,921,930-931
+test/json_reporter_test.rb
+  s_a122464c4109b3::t_1e91ca3b74ec2b 419,659-670
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4d3b9e7d58279d9c1cea675a1d5db9c1692ccb4a",
+  "prompts": {},
+  "sessions": {
+    "s_a122464c4109b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09c4b942-b0f0-4fe4-a0e2-c962e64679fe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
