@@ -216,7 +216,7 @@ since the run that saved it:
 - a Mutineer upgrade that changes what a capture records. Not every upgrade does. The fix for
   [#673](https://github.com/davidteren/mutineer/issues/673) does: a map saved before it may come from the base test
   database, not a worker database. The run prints no line for this recapture. `--coverage-from` also refuses a capture saved before it.
-  The fix for [#743](https://github.com/davidteren/mutineer/issues/743) (1.13.0) does too: a map saved before it can hold the line of a one-line
+  The fix for [#743](https://github.com/davidteren/mutineer/issues/743) does too: a map saved before it can hold the line of a one-line
   `module_function` method as not covered. The run prints no line for this recapture, and `--coverage-from` refuses a
   capture saved before it;
 - the strategy of an in-process `--rails` or `--boot` run: `redefine` loads the class of every source before the

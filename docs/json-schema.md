@@ -431,8 +431,8 @@ score is `null`. `--threshold` passes a `null` score when no mutant broke. The r
   also with `--only` (1.11.0, #596). A class that only calls the macro and defines no method still loads after
   the mutant. When the macro and
   the class that calls it are both sources, a mutant that only the stored block runs is `ran_at_load` there.
-  `--daemon` with lazy loading can kill it (#507). From 1.13.0 it also loads a source file that the boot file left
-  unloaded, after the boot file (#742).
+  `--daemon` with lazy loading can kill it (#507). It also loads a source file that the boot file left unloaded,
+  after the boot file (#742).
 
 Several mutants can share a line, so `operator` and `token` name the change and `id` identifies the mutant.
 The `id` is the value that `.mutineer.yml` `ignore:` takes. Before schema `1.6` these entries were
