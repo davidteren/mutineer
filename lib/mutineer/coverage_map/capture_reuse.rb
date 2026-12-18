@@ -154,7 +154,7 @@ module Mutineer
       #   again in this run.
       # @return [void]
       def warn_unchecked(label, checked, miss: false, recaptured: [])
-        checked = clean_check_test_paths(narrow: false) if @wide_combined_passed
+        checked = clean_check_test_paths(narrow: false) if @narrowed_clean_failed
         others = (@test_paths - checked).count { |t| !recaptured.include?(relativize(t)) }
         return unless others.positive?
 
@@ -167,7 +167,7 @@ module Mutineer
             ["the clean check ran the #{covering}",
              "never #{one ? 'runs' : 'run'} with a mutant and #{one ? 'was' : 'were'} not checked"]
           end
-        sources = narrow_clean_check_tests && !@wide_combined_passed ? "the sources that hold a mutant" : "the sources"
+        sources = narrow_clean_check_tests && !@narrowed_clean_failed ? "the sources that hold a mutant" : "the sources"
         warn "[mutineer] #{label}: #{head} #{sources}; #{others} other #{one ? 'test file' : 'test files'} #{tail}."
       end
 

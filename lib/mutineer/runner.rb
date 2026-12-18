@@ -331,6 +331,7 @@ module Mutineer
         end
 
       extras[:callback_growth] = callback_growth(growth_log, checks_growth, config.project_root)
+      extras[:narrowed_clean_failed] = coverage_map.narrowed_clean_failed # #728
       extras[:timing] = timing
       [AggregateResult.new(results + ignored_results), source_map, extras]
     ensure
@@ -486,20 +487,65 @@ module Mutineer
     # class-body calls load lines, the same as an eager load. A constant that
     # fails to load stays lazy.
     #
+    # It then loads a source file that the boot file left unloaded
+    # ({Isolation.ensure_source_loaded}), so the file-level calls of that file
+    # are load lines too, and a test's own `require` of it does nothing (#742).
+    # A file that raises while it loads stays unloaded here, and the mutant's
+    # child raises the same error, also when the file defined the method
+    # before it raised. The sources that raised in an earlier run in the same
+    # process are loaded again first ({retry_failed_loads}). The name stays from #596: it now loads whole source
+    # files too, not only the owners.
+    #
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
     def self.preload_owners(config)
+      retry_failed_loads(config)
       Project.discover(config.sources).each do |subject|
         next if subject.owner_unknown
 
-        Isolation.nesting_keywords(subject.lexical_namespace)
-        # The owner itself, as the child resolves it: a Class.new block owner
-        # has no lexical namespace.
-        Object.const_get(subject.namespace.join("::")) unless subject.namespace.empty?
+        preload_owner(subject)
+        begin
+          Isolation.ensure_source_loaded(subject)
+        rescue StandardError, ScriptError
+          nil
+        end
+      end
+    end
+
+    # Loads again each source of this run whose load raised in an earlier run
+    # in this process, so an old error is not replayed for a file that loads
+    # now, and a file that still raises keeps its error. That file's methods
+    # can be defined from the first try, so the error cannot just be dropped.
+    # A recorded file that is not a source of this run keeps its error.
+    #
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.retry_failed_loads(config)
+      sources = config.sources.map { |f| ConcernBlocks.real_path(f) }
+      Isolation::FAILED_SOURCE_LOADS.keys.each do |path|
+        next unless sources.include?(path)
+
+        Isolation::FAILED_SOURCE_LOADS.delete(path)
+        Isolation.require_source(path)
       rescue StandardError, ScriptError
         nil
       end
     end
+    private_class_method :retry_failed_loads
+
+    # Loads the class or module of one subject, as the child resolves it. An
+    # owner that fails to load stays lazy.
+    #
+    # @param subject [Mutineer::Subject] a method in the sources.
+    # @return [void]
+    def self.preload_owner(subject)
+      Isolation.nesting_keywords(subject.lexical_namespace)
+      # The owner itself: a Class.new block owner has no lexical namespace.
+      Object.const_get(subject.namespace.join("::")) unless subject.namespace.empty?
+    rescue StandardError, ScriptError
+      nil
+    end
+    private_class_method :preload_owner
 
     # When --rails is on and RAILS_ENV is unset, default it to "test" (and say so)
     # before the app boots. Otherwise it boots development and nothing is measured.

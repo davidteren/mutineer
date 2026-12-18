@@ -590,13 +590,16 @@ module Mutineer
     # `lambda` or `proc` block, and a lambda in a variable keep the `||=`
     # {Subject#not_reloaded}. A call from another file, or from boot code
     # before the mutant load, is not seen here, so {JobPlan.reload_code}
-    # checks at the mutant load that the constant is not set yet, and the
-    # mutant scores `error` when it is ({ReloadGuards.raise_built}, #655).
+    # checks at the mutant load that the constant is not set to a truthy
+    # value yet, and the mutant scores `error` when it is ({ReloadGuards.raise_built}, #655).
     # So a write must have the scope of its store: one inside a `class`,
     # `module` or `class << x` statement in the lambda, or on a path whose
     # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is
     # a store under a `rescue` clause, a `rescue` modifier or an `ensure`,
-    # which could swallow that check (#655).
+    # which could swallow that check (#655). A store inside another stored
+    # lambda is left out too, and so is a write in any lambda or block in the
+    # stored lambda: boot code can keep that inner callable from an earlier
+    # call, and the guard at the outer store does not see a test call it (#715).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
@@ -629,7 +632,11 @@ module Mutineer
                     node.is_a?(Prism::RescueModifierNode)
         if node.is_a?(Prism::StatementsNode)
           found = lambda_stores(node, node.equal?(program.statements))
-          stores.concat(found.map { |store| [store, rescued] })
+          # A store in a stored body runs again on each call of the outer
+          # lambda, so its guard would raise on the second call (a false
+          # kill, #715). Its `||=` stays out ({or_writes}).
+          no_guard = rescued || stored
+          stores.concat(found.map { |store| [store, no_guard] })
           found.each { |store| bodies << store.value }
         end
         node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child), rescued] }
@@ -638,7 +645,9 @@ module Mutineer
       # every stored body, and a named one may run at load (`case 1 when G`).
       return [] if stores.any? { |store, _| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
 
-      stores.reject(&:last).flat_map { |store, _| or_writes(store.value).map { |write| [write, store] } }
+      stores.reject { |_, no_guard| no_guard }.flat_map do |store, _|
+        store.value.compact_child_nodes.flat_map { |part| or_writes(part) }.map { |write| [write, store] }
+      end
     end
 
     # The nodes that read a constant by its name ({deferred_or_writes}).
@@ -688,15 +697,21 @@ module Mutineer
       end.map(&:first)
     end
 
+    # The nodes whose `||=` writes {or_writes} leaves out: a constant scope of
+    # their own, or a callable that boot code may keep from an earlier call
+    # of the stored lambda (#715).
+    OR_WRITE_STOPS = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::LambdaNode,
+                      Prism::BlockNode].freeze
+
     # The constant `||=` writes in `node`, at any depth, that have the
     # constant scope of `node`: not inside a `class`, `module` or `class << x`
-    # statement, and not on a path whose parent is not a {constant_scope?}
-    # (#655).
+    # statement, a lambda or a block ({OR_WRITE_STOPS}), and not on a path
+    # whose parent is not a {constant_scope?} (#655, #715).
     #
     # @param node [Prism::Node]
     # @return [Array<Prism::Node>]
     def self.or_writes(node)
-      return [] if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::SingletonClassNode)
+      return [] if node.nil? || OR_WRITE_STOPS.any? { |type| node.is_a?(type) }
 
       own = node.is_a?(Prism::ConstantOrWriteNode) ||
             (node.is_a?(Prism::ConstantPathOrWriteNode) && constant_scope?(node.target.parent)) ? [node] : []
@@ -1097,6 +1112,9 @@ module Mutineer
           name = set_constant_name(node)
           constants << name
           constants << ANY_TOP_LEVEL if name.nil? && top_level_set?(node, nested, receiver)
+        elsif computed_send?(node)
+          # `send(m, :Base, v)` may be `const_set(:Base, v)` (#699).
+          constants << set_constant_name(node)
         elsif CONSTANT_WRITES.any? { |type| node.is_a?(type) } && !data_literal?(node.value) &&
               !kept_constant_write?(node, unkept)
           constants << defined_constant_name(node)
@@ -1104,6 +1122,26 @@ module Mutineer
       end
       [defs, constants]
     end
+
+    # Whether `node` is a {SEND_CALLS} call whose method name is not a
+    # literal symbol or string, with exactly three arguments and a literal
+    # constant name second (`send(m, :Base, v)`), so it may be
+    # `const_set(:Base, v)` (#699). A splat or a computed second argument
+    # does not count: delegation such as `public_send(n, *a)` is common.
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.computed_send?(node)
+      return false unless node.is_a?(Prism::CallNode) && SEND_CALLS.include?(node.name)
+
+      args = node.arguments&.arguments || []
+      return false unless args.size == 3 && args.none?(Prism::SplatNode)
+      return false if args.first.is_a?(Prism::SymbolNode) || args.first.is_a?(Prism::StringNode)
+
+      name = set_constant_name(node)
+      !name.nil? && name.match?(/\A[A-Z]/)
+    end
+    private_class_method :computed_send?
 
     # The literal nodes {kept_builder?} accepts as an argument.
     LITERALS = [Prism::SymbolNode, Prism::StringNode, Prism::IntegerNode, Prism::FloatNode,
@@ -1240,13 +1278,14 @@ module Mutineer
     private_class_method :guard_defines?
 
     # The start offset of the first top-level statement that returns from
-    # the file once the constant `X` is defined, when a later top-level
-    # statement defines `X` at any depth ({guard_defines?}), or nil (#573).
-    # The statement is an `if` or `unless` (`return if defined?(X)`), or
-    # `defined?(X) and return` / `!defined?(X) or return`. The first load
-    # defined `X`, so a second load returns there and skips every def after
-    # it. The offset is the statement's start, so a def in the other branch
-    # of `if defined?(X) then return else ... end` is marked too.
+    # the file once the constant `X` is defined, when that statement (its
+    # other branch, #712) or a later top-level statement defines `X` at any
+    # depth ({guard_defines?}), or nil (#573). The statement is an `if` or
+    # `unless` (`return if defined?(X)`), or `defined?(X) and return` /
+    # `!defined?(X) or return`. The first load defined `X`, so a second load
+    # returns there and skips every def after it. The offset is the
+    # statement's start, so a def in the other branch of
+    # `if defined?(X) then return else ... end` is marked too.
     #
     # @param program [Prism::ProgramNode]
     # @return [Integer, nil]
@@ -1255,7 +1294,9 @@ module Mutineer
       statements.each_with_index do |statement, index|
         name = guard_return_name(statement)
         next unless name
-        next unless statements[(index + 1)..].any? { |later| guard_defines_in?(later, name) }
+        own = guard_other_branch(statement)
+        next unless (own && guard_defines_in?(own, name)) ||
+                    statements[(index + 1)..].any? { |later| guard_defines_in?(later, name) }
 
         return statement.location.start_offset
       end
@@ -1271,18 +1312,53 @@ module Mutineer
       if statement.is_a?(Prism::AndNode) || statement.is_a?(Prism::OrNode)
         name, defined = guard_test(statement.left)
         # `and` runs the right side when the left is true, `or` when false.
-        return name if name && defined == statement.is_a?(Prism::AndNode) && statement.right.is_a?(Prism::ReturnNode)
+        return name if name && defined == statement.is_a?(Prism::AndNode) && returns?(statement.right)
       elsif statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
         name, defined = guard_test(statement.predicate)
         return nil unless name
 
         branch = taken_branch(statement, statement.is_a?(Prism::IfNode) ? defined : !defined)
         branch = branch.statements if branch.is_a?(Prism::ElseNode)
-        return name if branch.is_a?(Prism::StatementsNode) && branch.body.any?(Prism::ReturnNode)
+        return name if returns?(branch)
       end
       nil
     end
     private_class_method :guard_return_name
+
+    # The branch of the `if` or `unless` guard `statement` that runs while
+    # `X` is not defined ({guard_return_name}), or nil. The first load runs
+    # it, so an `X` it defines makes a second load return (#712).
+    #
+    # @param statement [Prism::Node]
+    # @return [Prism::Node, nil]
+    def self.guard_other_branch(statement)
+      return nil unless statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
+
+      _, defined = guard_test(statement.predicate)
+      taken_branch(statement, statement.is_a?(Prism::IfNode) ? !defined : defined)
+    end
+    private_class_method :guard_other_branch
+
+    # The node types whose `return` does not leave the file ({returns?}).
+    RETURN_SCOPES = [Prism::DefNode, Prism::LambdaNode, Prism::ClassNode, Prism::ModuleNode,
+                     Prism::SingletonClassNode].freeze
+
+    # Whether `node` may run a `return` from the file: a `return` at any
+    # depth, also one in a nested `if`, a `begin ... rescue` or a block, which
+    # may run on a second load and skip every def after it (#712). Fail
+    # closed: a `return` that does not run on that load marks the defs
+    # anyway. A `return` in a def, a lambda or a class, module or singleton class body
+    # ({RETURN_SCOPES}) leaves only that scope, so it does not count.
+    #
+    # @param node [Prism::Node, nil]
+    # @return [Boolean]
+    def self.returns?(node)
+      return false if node.nil? || RETURN_SCOPES.any? { |type| node.is_a?(type) }
+      return true if node.is_a?(Prism::ReturnNode)
+
+      node.compact_child_nodes.any? { |child| returns?(child) }
+    end
+    private_class_method :returns?
 
     # The last name of the constant `node` defines: a class or module
     # statement, a multiple-assignment target, or a {CONSTANT_WRITES} node.

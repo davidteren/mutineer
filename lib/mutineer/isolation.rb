@@ -268,8 +268,12 @@ module Mutineer
 
     # Redefine strategy: extract just the enclosing DefNode, apply the mutation
     # to that snippet, wrap it in its real namespace, and `load` only that one
-    # method back into the running process. No file-level side effects re-run.
-    # Child-only.
+    # method back into the running process. Child-only.
+    #
+    # It first makes sure the subject's file is loaded
+    # ({ensure_source_loaded}). In a run, the parent loaded that file before
+    # the fork, so no file-level code runs again in the child. If the parent
+    # could not load it, the load error leaves this method.
     #
     # The snippet keeps its own `def self.x` for singletons, so the namespace
     # wrapper redefines instance and singleton methods correctly without any
@@ -290,6 +294,7 @@ module Mutineer
       # namespace constants resolve exactly as the reload strategy would. A
       # bare redefinition on the owner would collapse Module.nesting to [owner]
       # and raise NameError on such constants (C2 scope-collapse).
+      ensure_source_loaded(subject)
       keywords = nesting_keywords(subject.lexical_namespace)
       prefix   = keywords.map { |kw, name| "#{kw} #{name}" }.join("\n")
       prefix  += "\n" unless prefix.empty?
@@ -427,8 +432,9 @@ module Mutineer
     end
 
     # The file the live method was defined in, when that method is `subject`'s
-    # own. An inherited method, or a method that is not defined yet, returns nil
-    # so {anchor_file} uses the subject path.
+    # own. A method of a prepended module is skipped for the owner's own method
+    # under it. An inherited method, or a method that is not defined yet,
+    # returns nil so {anchor_file} uses the subject path.
     #
     # @api private
     # @param subject [Mutineer::Subject] the method being redefined.
@@ -437,11 +443,106 @@ module Mutineer
       target = subject.namespace.empty? ? Object : Object.const_get(subject.namespace.join("::"))
       target = target.singleton_class if subject.singleton
       method = target.instance_method(subject.name)
-      return unless method.owner == target
+      method = method.super_method while method && method.owner != target
+      return unless method&.owner == target
 
       method.source_location&.first
     rescue NameError
       nil
+    end
+
+    # The error each source raised while {require_source} required it, by
+    # real path. The same error is also kept for each file that was still
+    # loading when it raised, such as a source that the required source
+    # requires. Mutable on purpose: a forked child inherits what the booted
+    # parent recorded (#742). {Runner.preload_owners} loads each recorded
+    # source of its run again at the start of the run, so a second run in one
+    # process records only the errors that still happen. A recorded file that
+    # is not a source of that run keeps its error.
+    FAILED_SOURCE_LOADS = {}
+
+    # Makes sure the subject's file is loaded, and recorded as loaded, before one
+    # of its methods is redefined. With a boot file the parent does not require
+    # the sources. A test that requires the source itself would then load the
+    # original over the mutant (#742). A file that defines any of its methods
+    # already ({file_defined?}) is only recorded as loaded: its file-level code
+    # does not run again. A file that is not on disk is left alone. An error
+    # that the file raises while it loads is not rescued here. It is kept in
+    # {FAILED_SOURCE_LOADS} and raised again on the next call, also in a
+    # forked child, so a file that defines the method and then raises does not
+    # leave the mutant to run against a half-loaded file. Known limit (#754):
+    # a file that the boot file ran with `load`, but whose methods were all
+    # removed or replaced later, or sit in a concern hook block, is required
+    # again, so its file-level code runs twice in the parent.
+    #
+    # @api private
+    # @param subject [Mutineer::Subject] the method to redefine.
+    # @return [void]
+    def self.ensure_source_loaded(subject)
+      return unless File.file?(subject.file)
+
+      path = ConcernBlocks.real_path(subject.file)
+      # Ruby can record the path as given, not resolved.
+      return if $LOADED_FEATURES.include?(path) || $LOADED_FEATURES.include?(File.expand_path(subject.file))
+      raise FAILED_SOURCE_LOADS[path] if FAILED_SOURCE_LOADS.key?(path)
+
+      if file_defined?(subject.file)
+        ConcernBlocks.mark_loaded(subject.file)
+      else
+        require_source(path)
+      end
+    end
+
+    # Requires a source by its real path. An error that the file raises is
+    # kept in {FAILED_SOURCE_LOADS} and raised. It is kept under `path` and
+    # under each file that was still loading when it raised, so a nested
+    # source that defined its methods and then raised is not marked loaded
+    # later ({loading_files}).
+    #
+    # @api private
+    # @param path [String] the source's real path.
+    # @return [Boolean] what `require` returns.
+    def self.require_source(path)
+      require(path)
+    rescue StandardError, ScriptError, SystemExit => e
+      # An `exit` at file level becomes a load error: replayed as a SystemExit
+      # in a mutant child, its status would read as a test result (exit 0 as
+      # survived, exit 1 as killed).
+      failure = e.is_a?(SystemExit) ? RuntimeError.new("#{path} called exit (status #{e.status}) while it loaded") : e
+      ([path] + loading_files(e, caller_locations(1).size)).each { |file| FAILED_SOURCE_LOADS[file] = failure }
+      raise failure
+    end
+
+    # The real paths of the files that were loading when `error` was raised:
+    # the backtrace frames that run a file's top level. The last
+    # `caller_depth` frames are the callers of the require (a binstub or a
+    # script that runs at its top level), so they are left out.
+    #
+    # @api private
+    # @param error [Exception] the load error.
+    # @param caller_depth [Integer] the number of frames below the require.
+    # @return [Array<String>]
+    def self.loading_files(error, caller_depth)
+      locations = Array(error.backtrace_locations)
+      locations.first([locations.size - caller_depth, 0].max).filter_map do |location|
+        file = location.absolute_path
+        ConcernBlocks.real_path(file) if file && location.label == "<top (required)>" && File.file?(file)
+      end
+    end
+
+    # Whether any method of `file` is already defined from that file, so the
+    # file ran before (with `load`, or by a boot file that read it). One
+    # method is enough: the first method can be shadowed or not defined while
+    # another one is.
+    #
+    # @api private
+    # @param file [String] a source path.
+    # @return [Boolean]
+    def self.file_defined?(file)
+      Project.discover([file]).any? do |subject|
+        defined_in = defined_path(subject)
+        defined_in && same_file?(defined_in, file)
+      end
     end
 
     # Whether `left` and `right` are the same file after resolving symlinks.
