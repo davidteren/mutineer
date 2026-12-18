@@ -232,8 +232,9 @@ its test.
   - It needs a measurement on real projects first.
   - It is in an area that this pull request does not touch, or the fix is
     larger than the size above.
-- A limit that the user sees as an error or a warning, or that a maintainer
-  accepted in writing on the pull request, still gets an issue. Name its
+- A limit that you leave in place, and that the user sees as an error or a
+  warning or that a maintainer accepted in writing on the pull request, gets
+  an issue. Name its
   number in the change (see "Shift-left rules" below).
 
 **Sweep the backlog you touch.** Before the review of your diff, list the
