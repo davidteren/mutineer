@@ -243,8 +243,7 @@ open issues labelled `backlog` that name a file your pull request changes
 meet the rules above, one commit each. Add `Closes #N` for each, and the
 version label of the pull request. Name the ones you leave, with the reason
 for each, in the pull request body. An issue you file gets all four labels
-(see "Labels"): use the version label only when that release must not ship
-without it, otherwise `backlog`.
+(see "Labels").
 
 ### After the pull request is open
 
