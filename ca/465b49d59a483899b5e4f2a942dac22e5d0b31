@@ -1,0 +1,31 @@
+CHANGELOG.md
+  s_a122464c4109b3::t_156b0b407ade75 9-13,17
+README.md
+  s_a122464c4109b3::t_fa3116c837bf38 250
+STABILITY.md
+  s_a122464c4109b3::t_296299c7d5158b 64,78-79,82-89
+docs/ci.md
+  s_a122464c4109b3::t_7a768b9f1c7583 251,280-281,283,289-290
+docs/cli.md
+  s_a122464c4109b3::t_bf1aabe2c1571d 29,199-202
+lib/mutineer/daemon_backend.rb
+  s_a122464c4109b3::t_73996d4301d67b 218-219,322-323,325,351,375,393
+test/cli_test.rb
+  s_a122464c4109b3::t_7c11ecf21d000f 1519-1525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ca465b49d59a483899b5e4f2a942dac22e5d0b31",
+  "prompts": {},
+  "sessions": {
+    "s_a122464c4109b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09c4b942-b0f0-4fe4-a0e2-c962e64679fe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
