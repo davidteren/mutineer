@@ -250,9 +250,22 @@ module Mutineer
             "(#585). Run this file with --strategy redefine or --test-command."
     end
 
+    # Whether one of `scopes` has an autoload for `name` that has not run.
+    # The #655 guard reads the constant only when this is false, because a
+    # read runs the autoload, and a test may expect it to run later (#714).
+    #
+    # @param scopes [Array<Object>] the modules the constant name may resolve
+    #   in; a value that is not a module is skipped.
+    # @param name [Symbol]
+    # @return [Boolean]
+    def self.autoload_pending?(scopes, name)
+      scopes.any? { |scope| scope.is_a?(Module) && scope.autoload?(name) }
+    end
+
     # Raised by the guard that {JobPlan.reload_code} puts before a stored
     # lambda when the mutant is in the value of a constant `||=` inside it,
-    # and the constant is already set to a truthy value (#655, #714). The
+    # and the constant is already set to a truthy value or has an autoload
+    # that has not run ({autoload_pending?}) (#655, #714). The
     # `||=` would not build the mutated class, so the mutant scores `error`
     # instead of a false survivor.
     #

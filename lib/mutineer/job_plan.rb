@@ -404,7 +404,8 @@ module Mutineer
     # truthy value, because code outside the file called the lambda before
     # the mutant load, and the `||=` would not build the mutated class
     # (#655). A `nil` or `false` value does not raise: the `||=` builds the
-    # class then (#714). Each `||=` that holds the mutant gets its own guard,
+    # class then (#714). A pending autoload raises without being read, so
+    # the guard does not load it before the tests run. Each `||=` that holds the mutant gets its own guard,
     # not only the outer one: a call that set only the inner constant and
     # returned early would keep the original class too (#715). A store nested
     # in a stored lambda gets no guard ({Project.deferred_or_writes}). A guard goes
@@ -429,8 +430,14 @@ module Mutineer
         held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
         guard = pairs.sort_by { |write, _| write.location.start_offset }.map do |write, _|
           # From the path parts, not the source text: a path can span lines or hold a comment.
-          name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : constant_path_text(write.target)
-          "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name}) && #{name}); "
+          if write.is_a?(Prism::ConstantOrWriteNode)
+            name, last, scopes = write.name.to_s, write.name, "[*Module.nesting, ::Object]"
+          else
+            parent = write.target.parent ? constant_path_text(write.target.parent) : "::Object"
+            name, last, scopes = constant_path_text(write.target), write.target.name, "[#{parent}]"
+          end
+          pending = "::Mutineer::ReloadGuards.autoload_pending?(#{scopes}, :#{last})"
+          "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name}) && (#{pending} || #{name})); "
         end.join
         at = store.location.start_offset
         at += moved.last if moved && moved.first <= at

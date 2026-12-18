@@ -1339,21 +1339,24 @@ module Mutineer
     end
     private_class_method :guard_other_branch
 
-    # Whether the statement or statements `node` run a `return` at their own
-    # level: a direct `return`, or one in a `begin ... end` or `( ... )`
-    # group, which runs its statements in order too (#712). A `return` in a nested `if`
-    # or block may not run, so it does not count.
+    # The node types whose `return` does not leave the file ({returns?}).
+    RETURN_SCOPES = [Prism::DefNode, Prism::LambdaNode, Prism::ClassNode, Prism::ModuleNode,
+                     Prism::SingletonClassNode].freeze
+
+    # Whether `node` may run a `return` from the file: a `return` at any
+    # depth, also one in a nested `if`, a `begin ... rescue` or a block, which
+    # may run on a second load and skip every def after it (#712). Fail
+    # closed: a `return` that does not run on that load marks the defs
+    # anyway. A `return` in a def, a lambda or a class or module body
+    # ({RETURN_SCOPES}) leaves only that scope, so it does not count.
     #
     # @param node [Prism::Node, nil]
     # @return [Boolean]
     def self.returns?(node)
-      case node
-      when Prism::ReturnNode then true
-      when Prism::StatementsNode then node.body.any? { |statement| returns?(statement) }
-      when Prism::BeginNode then returns?(node.statements)
-      when Prism::ParenthesesNode then returns?(node.body)
-      else false
-      end
+      return false if node.nil? || RETURN_SCOPES.any? { |type| node.is_a?(type) }
+      return true if node.is_a?(Prism::ReturnNode)
+
+      node.compact_child_nodes.any? { |child| returns?(child) }
     end
     private_class_method :returns?
 

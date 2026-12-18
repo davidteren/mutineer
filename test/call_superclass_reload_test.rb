@@ -937,7 +937,7 @@ class CallSuperclassReloadTest < Minitest::Test
       mutated = source.byteslice(0...at) + replacement + source.byteslice((at + 1)..)
       [nil, "/tmp/mutineer-reach"].each do |reach_path|
         code, = Mutineer::JobPlan.reload_code(mutated, mutation, nil, source, reach_path: reach_path, reach_key: "k1")
-        assert_equal guarded, code.include?('raise_built("GRow", "G_BUILD") if defined?(GRow) && GRow); G_BUILD ='), code
+        assert_equal guarded, code.include?('raise_built("GRow", "G_BUILD") if defined?(GRow) && (::Mutineer::ReloadGuards.autoload_pending?([*Module.nesting, ::Object], :GRow) || GRow)); G_BUILD ='), code
         assert_empty Prism.parse(code).errors, code
         assert_equal source.lines.size, code.lines.size
       end
@@ -948,21 +948,21 @@ class CallSuperclassReloadTest < Minitest::Test
   # works inside a module body. Each text parses and keeps the line count.
   def test_the_reload_guard_names_a_path_write_and_a_store_in_a_module
     { "module M; end\nM::F = -> { M::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && M::X); M::F =',
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && (::Mutineer::ReloadGuards.autoload_pending?([M], :X) || M::X)); M::F =',
       "module M\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X) && X); F =',
+        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X) && (::Mutineer::ReloadGuards.autoload_pending?([*Module.nesting, ::Object], :X) || X)); F =',
       "module M; end\nM::F = -> { M::\n  X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && M::X); M::F =',
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && (::Mutineer::ReloadGuards.autoload_pending?([M], :X) || M::X)); M::F =',
       "module M; end\nM::F = -> { M:: # c\n  X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && M::X); M::F =',
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && (::Mutineer::ReloadGuards.autoload_pending?([M], :X) || M::X)); M::F =',
       "::F = -> { ::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("::X", "::F") if defined?(::X) && ::X); ::F =',
+        '(::Mutineer::ReloadGuards.raise_built("::X", "::F") if defined?(::X) && (::Mutineer::ReloadGuards.autoload_pending?([::Object], :X) || ::X)); ::F =',
       "module SelfX; F = -> { self::X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("self::X", "F") if defined?(self::X) && self::X); F =',
+        '(::Mutineer::ReloadGuards.raise_built("self::X", "F") if defined?(self::X) && (::Mutineer::ReloadGuards.autoload_pending?([self], :X) || self::X)); F =',
       "module SelfF; self::F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("X", "self::F") if defined?(X) && X); self::F =',
+        '(::Mutineer::ReloadGuards.raise_built("X", "self::F") if defined?(X) && (::Mutineer::ReloadGuards.autoload_pending?([*Module.nesting, ::Object], :X) || X)); self::F =',
       "module LVar; end\nm = LVar; m::F = -> { LVar::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("LVar::X", "F") if defined?(LVar::X) && LVar::X); m::F =' }.each do |source, guard|
+        '(::Mutineer::ReloadGuards.raise_built("LVar::X", "F") if defined?(LVar::X) && (::Mutineer::ReloadGuards.autoload_pending?([LVar], :X) || LVar::X)); m::F =' }.each do |source, guard|
       at = source.index("v > 1") + 2
       mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
       mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
@@ -974,13 +974,35 @@ class CallSuperclassReloadTest < Minitest::Test
     end
   end
 
+  # #714: the guard does not read a constant whose autoload has not run, as
+  # that read would run it before the tests. It raises instead, and the
+  # autoload stays pending. A constant the autoload sets to `nil` would
+  # otherwise pass the guard with the autoload already done.
+  def test_the_reload_guard_raises_for_a_pending_autoload_without_running_it
+    source = "F714 = -> { Auto714 ||= Struct.new(:v) { def big? = v > 1 } }\n"
+    at = source.index("v > 1") + 2
+    mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
+    code, = Mutineer::JobPlan.reload_code(source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..), mutation, nil, source)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "auto714.rb"), "Auto714 = nil\n")
+      File.write(File.join(dir, "mutant.rb"), code)
+      Object.autoload(:Auto714, File.join(dir, "auto714.rb"))
+      error = assert_raises(RuntimeError) { load File.join(dir, "mutant.rb") }
+      assert_match(/Auto714 is already set/, error.message)
+      assert Object.autoload?(:Auto714), "the guard ran the autoload"
+    end
+  ensure
+    Object.send(:remove_const, :Auto714) if Object.const_defined?(:Auto714, false)
+    Object.send(:remove_const, :F714) if Object.const_defined?(:F714, false)
+  end
+
   # #655: the hook-def path ({JobPlan.hook_mutant}) gets the guard too, at
   # the store, whether the hook call comes after the store or before it (then
   # the added def text moves the store). Discovery gives no such subject:
   # a file with a concern hook call has no deferred `||=` (#655). So the
   # test sets the hook call by hand.
   def test_the_reload_text_of_a_hook_def_guards_a_constant_the_stored_lambda_builds
-    guard = '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X) && X); F ='
+    guard = '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X) && (::Mutineer::ReloadGuards.autoload_pending?([*Module.nesting, ::Object], :X) || X)); F ='
     { "module HookAfter\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" => "Struct.new(:v)",
       "HookBefore = Struct.new(:a) do\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
         "Struct.new(:a)" }.each do |source, hook_text|
@@ -1116,7 +1138,9 @@ class CallSuperclassReloadTest < Minitest::Test
     # #699: a `send` with a computed method name may be that `const_set`.
     "send(m, :Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
     "send(m, :Base)\nclass Q < Class.new(Base)\nend\n" => :wrapped,
-    # Delegation with a splat or a computed second argument is no `const_set`.
+    # The narrow #699 rule: a splat or a computed second argument is not taken
+    # as a `const_set`, though `send(m, name, make)` may be one. Counting it
+    # would rebuild every builder of a file with common delegation (#699 open).
     "public_send(m, *args)\nclass Point < Struct.new(:x)\nend\n" => :wrapped,
     "send(m, name, make)\nclass Q < Class.new(Base)\nend\n" => :wrapped,
     "Errs.const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :wrapped,

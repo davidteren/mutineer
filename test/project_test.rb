@@ -1713,6 +1713,11 @@ class ProjectTest < Minitest::Test
     m85: "F = -> { G = proc { X ||= Struct.new(:a) { def m85 = 1 } }; nil }\n",
     m86: "F = -> { G = (-> { X ||= Struct.new(:a) { def m86 = 1 } }); nil }\n",
     m87: "F = -> { @g = Proc.new { X ||= Struct.new(:a) { def m87 = 1 } }; nil }\n",
+    # #712: fails closed. A `return` that may run on the second load (a
+    # nested `if`, a `rescue`, a block) marks the defs after it.
+    m88: "if defined?(X)\n  begin\n    return if ready?\n  end\nend\nX = 1\ndef m88; end\n",
+    m89: "if defined?(X)\n  begin\n    return Integer(ENV.fetch('V', ''))\n  rescue ArgumentError\n  end\nend\nX = 1\ndef m89; end\n",
+    m90: "if defined?(X)\n  [1].each { return }\nend\nX = 1\ndef m90; end\n",
     # #715: fails closed. The walk does not tell a lambda called at once
     # from one that boot code keeps, so every nested lambda stays marked.
     n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n",
@@ -1793,8 +1798,7 @@ class ProjectTest < Minitest::Test
     n18: "return if defined?(X)\ndef n18; end\n",
     n19: "x ||= Struct.new(:v) do def n19; end end\n",
     n20: "defined?(X) or return\nclass Y\n  def n20; end\nend\nX = 1\n",
-    # #712: a `return` that may not run, or an `X` only the `return` branch writes.
-    n21: "if defined?(X)\n  begin\n    return if ready?\n  end\nend\nX = 1\ndef n21; end\n",
+    # #712: an `X` only the `return` branch writes.
     n22: "if defined?(X)\n  X = 2\n  return\nend\ndef n22; end\n"
   }.freeze
 

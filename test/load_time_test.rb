@@ -54,7 +54,7 @@ class LoadTimeTest < Minitest::Test
   # that removes the whole `base *= 2 if double` changes a statement that ran
   # at load, so it is ran_at_load (it was survived), under both strategies.
   # Reload with a strong test still kills it (the `base - 0` mutant of the
-  # same statement keeps the mark, as it gives the same value); the weak
+  # `base + 0` line keeps the mark, as it gives the same value); the weak
   # test shows the mark for both.
   def test_a_mutant_of_a_whole_conditional_statement_that_ran_at_load
     results, score = run_load_time("lib/load_conditional.rb", "test/load_conditional_test.rb", strategy: "redefine")
