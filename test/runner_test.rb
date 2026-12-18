@@ -289,6 +289,7 @@ class RunnerTest < Minitest::Test
     def method_ran_at_load?(_file, line, column) = Array(load_methods).include?([line, column])
     def order_tests(_file, tests) = tests
     def clean_check_seconds = nil
+    def narrowed_clean_failed = nil
   end
 
   def load_probe(snippet, source, load_lines:)
