@@ -2269,6 +2269,11 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\ndef keep = ($h = self.class)\nnew.keep\nconst_set(name, 1)\nend\nHolder = $h\nHolder::Row = Module.new do\nend\n" => %i[Row],
     # A plain def runs on an instance, and a local, a data literal or a const_set into X cannot hand out self: the block stays named.
     "X = Class.new do\n%w[a].each { |n| const_set(n.upcase, new(n)) }\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
+    "X = Class.new do\n@a, @b = 1, 2\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
+    "X = Class.new do\nbegin\nrescue => @e\nend\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
+    "X = Class.new do\nfor $i in [1]\nend\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
+    "X = Class.new do\na, (Holder, b) = 1, [send(:itself), 2]\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nfor $h in [send(:itself)]\nend\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\n%w[a:b].each { |s| k, v = s.split(\":\") }\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
     "X = Class.new do\ndef initialize(a)\n@a = a\nend\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
     "X = Class.new do\n@items = []\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],

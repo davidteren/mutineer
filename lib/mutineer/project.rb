@@ -382,15 +382,33 @@ module Mutineer
 
         return !data_literal?(node.arguments.arguments.last)
       end
-      if node.is_a?(Prism::MultiWriteNode)
-        targets = node.lefts + node.rights + [node.rest&.then { |rest| rest.respond_to?(:expression) ? rest.expression : rest }]
-        return !data_literal?(node.value) && targets.compact.any? { |target| escaping_target?(target.type, on_instance) }
-      end
+      return !data_literal?(node.value) && escaping_targets?(node, on_instance) if node.is_a?(Prism::MultiWriteNode)
+      return !data_literal?(node.collection) && escaping_targets?(node.index, on_instance) if node.is_a?(Prism::ForNode)
 
-      escaping_target?(node.type.to_s.sub(/_(?:or_|and_|operator_)?write_node\z/, "_target_node"), on_instance) &&
+      type = node.type.to_s
+      return false unless type.end_with?("_write_node")
+
+      escaping_target?(type.sub(/_(?:or_|and_|operator_)?write_node\z/, "_target_node"), on_instance) &&
         !data_literal?(node.value)
     end
     private_class_method :stores_non_literal?
+
+    # Whether a multiple-assignment or `for` target list holds a target that
+    # outlives the block ({escaping_target?}). A nested group (`a, (b, c) =`)
+    # counts, which fails closed.
+    #
+    # @param node [Prism::Node] a `MultiWriteNode`, or the index of a `ForNode`.
+    # @param on_instance [Boolean] as in {stores_non_literal?}.
+    # @return [Boolean]
+    def self.escaping_targets?(node, on_instance)
+      return escaping_target?(node.type, on_instance) unless node.is_a?(Prism::MultiWriteNode) || node.is_a?(Prism::MultiTargetNode)
+
+      rest = node.rest.respond_to?(:expression) ? node.rest.expression : nil
+      (node.lefts + node.rights + [rest]).compact.any? do |target|
+        target.is_a?(Prism::MultiTargetNode) || escaping_target?(target.type, on_instance)
+      end
+    end
+    private_class_method :escaping_targets?
 
     # Whether a write target of `type` outlives the block ({stores_non_literal?}).
     #
@@ -403,7 +421,7 @@ module Mutineer
 
       ESCAPING_TARGET_TYPES.include?(type)
     end
-    private_class_method :stores_non_literal?
+    private_class_method :escaping_target?
 
     # The `Kernel` methods that hand their receiver to a caller or a block
     # ({hands_out_self?}).
