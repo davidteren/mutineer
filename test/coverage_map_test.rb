@@ -2446,6 +2446,61 @@ class CoverageMapTest < Minitest::Test
     assert_equal [0, 2, nil], map.send(:lines_with_called_defs, rows), "the capture JSON uses the same rule"
   end
 
+  # #743: `module_function` records one def twice, with the same line and
+  # column. Those copies are one def, so the line is credited.
+  def test_lines_with_called_defs_credits_a_line_of_one_def_with_two_owners
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0, 0, 0], methods: { [Object.singleton_class, :event, 4, 2, 4, 37] => 1,
+                                             [Object, :event, 4, 2, 4, 37] => 0 } }
+    assert_equal [0, 0, 0, 1], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0, 0, 0], "methods" => [[4, 2, 1], [4, 2, 0]] }
+    assert_equal [0, 0, 0, 1], map.send(:lines_with_called_defs, rows), "the capture JSON uses the same rule"
+  end
+
+  def test_lines_with_called_defs_adds_the_calls_of_copies_of_one_def
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object, :a, 2, 2, 2, 20] => 2, [Integer, :a, 2, 2, 2, 20] => 3 } }
+    assert_equal [0, 5], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 2], [2, 2, 3]] }
+    assert_equal [0, 5], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Review of #761: a call to the mixed-in instance copy of a `module_function`
+  # def must not credit the line, since redefine mutates the singleton copy.
+  def test_lines_with_called_defs_ignores_the_instance_copy_when_a_singleton_copy_exists
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], preloaded_owners: true)
+    data = { lines: [0, 0], methods: { [Object.singleton_class, :a, 2, 2, 2, 20] => 0, [Object, :a, 2, 2, 2, 20] => 4 } }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 0, true], [2, 2, 4, false]] }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Reload mutates both copies, so a call to the instance copy is a real call.
+  def test_lines_with_called_defs_credits_the_instance_copy_without_a_preload
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object.singleton_class, :a, 2, 2, 2, 20] => 0, [Object, :a, 2, 2, 2, 20] => 4 } }
+    assert_equal [0, 4], map.send(:lines_with_called_defs, data)
+  end
+
+  def test_lines_with_called_defs_skips_copies_of_one_def_that_never_ran
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object, :a, 2, 2, 2, 20] => 0, [Integer, :a, 2, 2, 2, 20] => 0 } }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 0], [2, 2, 0]] }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Two copies of one def and a second def on the same line: two defs start
+  # there, so the line stays uncredited.
+  def test_lines_with_called_defs_skips_copies_that_share_a_line_with_another_def
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0], methods: { [Object, :a, 1, 0, 1, 18] => 1, [Integer, :a, 1, 0, 1, 18] => 1,
+                                    [Object, :b, 1, 20, 1, 38] => 0 } }
+    assert_equal [0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0], "methods" => [[1, 0, 1], [1, 0, 1], [1, 20, 0]] }
+    assert_equal [0], map.send(:lines_with_called_defs, rows)
+  end
+
   def test_from_data_takes_load_lines
     map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: LOAD_ROOT,
                                           load_lines: ["lib/catalog.rb:7"], load_methods: ["lib/catalog.rb:6:2"])

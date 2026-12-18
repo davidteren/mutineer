@@ -3,6 +3,7 @@
 require_relative "test_helper"
 require "tmpdir"
 require "open3"
+require "json"
 
 # Proves boot mode end to end WITHOUT Rails/DB: the parent starts Coverage,
 # requires a plain boot file once (loading Widget), captures per-test coverage by
@@ -23,6 +24,384 @@ class BootModeTest < Minitest::Test
       strategy: "redefine", project_root: BOOT, cache_dir: cache_dir, jobs: 1
     )
     Mutineer::Runner.execute(config).first
+  end
+
+  REQ = File.expand_path("fixtures/boot_require", __dir__)
+  REQ_LIB = File.join(REQ, "lib")
+  MF = File.expand_path("fixtures/boot_module_function", __dir__)
+
+  # Runs one boot run in a forked child and returns its counts. Runner.execute
+  # loads the boot file (and, under redefine, the sources) into its own
+  # process, so a run in the suite process would leave the sources loaded for
+  # the next test (#742).
+  #
+  # @return [Hash{String => Object}] the counts, and the line of each survivor.
+  def run_forked(source, tests, boot:, strategy:, root:, operators: nil)
+    reader, writer = IO.pipe
+    pid = fork do
+      reader.close
+      Dir.mktmpdir("mutineer-boot") do |cache|
+        config = Mutineer::Config.new(
+          sources: [source], tests: tests, boot: boot, strategy: strategy, operators: operators,
+          project_root: root, cache_dir: cache, jobs: 1
+        )
+        agg = Mutineer::Runner.execute(config).first
+        writer.write(JSON.generate(
+                       "killed" => agg.killed_count, "errored" => agg.errored_count,
+                       "no_coverage" => agg.no_coverage_count, "ran_at_load" => agg.ran_at_load_count,
+                       "survivor_lines" => agg.surviving_mutants.map { |r| Mutineer::Parser.line_at(File.read(r.subject.file), r.mutation.start_offset) }
+                     ))
+      end
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      writer.write(JSON.generate("error" => "#{e.class}: #{e.message}"))
+    ensure
+      writer.close
+      exit!(0)
+    end
+    writer.close
+    out = reader.read
+    Process.wait(pid)
+    counts = JSON.parse(out)
+    flunk(counts["error"]) if counts["error"]
+    counts
+  end
+
+  # The counts of a run of one fixture source with one true survivor (`<=` to
+  # `<`, on the `quantity <= 0` line) and no other verdict.
+  def assert_one_true_survivor(counts, line: 6)
+    assert_equal({ "killed" => 2, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [line] },
+                 counts)
+  end
+
+  # #742: the test requires the source itself, and the boot file does not
+  # load it. Before the fix, its own require loaded the original over each
+  # mutant, so all three survived.
+  def test_reload_mutant_survives_a_test_that_requires_its_source
+    counts = run_forked(File.join(REQ_LIB, "boot_require/calc.rb"), [File.join(REQ, "test/calc_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "reload", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  def test_reload_mutant_survives_a_test_that_require_relatives_its_source
+    counts = run_forked(File.join(REQ_LIB, "boot_require/calc.rb"), [File.join(REQ, "test/calc_relative_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "reload", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  def test_reload_mutant_of_a_module_method_survives_a_test_that_requires_its_source
+    counts = run_forked(File.join(REQ_LIB, "boot_require/extra.rb"), [File.join(REQ, "test/extra_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "reload", root: REQ)
+    assert_one_true_survivor(counts, line: 5)
+  end
+
+  # The boot file runs the source with `load`, so Ruby never recorded it.
+  def test_reload_mutant_survives_when_the_boot_file_used_load
+    counts = run_forked(File.join(REQ_LIB, "boot_require/loaded.rb"), [File.join(REQ, "test/loaded_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_load.rb"), strategy: "reload", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  # A method that only file-level code calls: the reload mutant runs that code.
+  def test_reload_kills_a_method_that_only_file_level_code_calls
+    counts = run_forked(File.join(REQ_LIB, "boot_require/rated.rb"), [File.join(REQ, "test/rated_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "reload", root: REQ,
+                        operators: ["return_nil"])
+    assert_equal({ "killed" => 1, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] },
+                 counts)
+  end
+
+  # #742 under redefine: the parent loads a source that the boot file left
+  # unloaded. Before the fix, a missing class gave an error for each mutant.
+  def test_redefine_loads_a_source_whose_class_the_boot_file_did_not_define
+    counts = run_forked(File.join(REQ_LIB, "boot_require/calc.rb"), [File.join(REQ, "test/calc_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "redefine", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  # The module exists after boot, the method does not: before the fix the
+  # test's require loaded the original over each mutant (3 survivors).
+  def test_redefine_mutant_of_a_module_method_survives_a_test_that_requires_its_source
+    counts = run_forked(File.join(REQ_LIB, "boot_require/extra.rb"), [File.join(REQ, "test/extra_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "redefine", root: REQ)
+    assert_one_true_survivor(counts, line: 5)
+  end
+
+  def test_redefine_mutant_survives_when_the_boot_file_used_load
+    counts = run_forked(File.join(REQ_LIB, "boot_require/loaded.rb"), [File.join(REQ, "test/loaded_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_load.rb"), strategy: "redefine", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  # The parent loads the file, so its file-level call is a load line and the
+  # mutant reads ran_at_load, as without --boot. A load in the child only
+  # would make it a silent survivor.
+  def test_redefine_marks_a_method_that_only_file_level_code_calls_as_ran_at_load
+    counts = run_forked(File.join(REQ_LIB, "boot_require/rated.rb"), [File.join(REQ, "test/rated_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "redefine", root: REQ,
+                        operators: ["return_nil"])
+    assert_equal({ "killed" => 0, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 1, "survivor_lines" => [] },
+                 counts)
+  end
+
+  # A source that raises at file level does not stop the owner preload.
+  def test_preload_owners_survives_a_source_that_raises_while_it_loads
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "raises_742.rb")
+      File.write(src, "module Raises742\n  def self.value = 1\nend\nraise 'file-level failure'\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        # The method is defined, but the file failed after it: the child must
+        # raise that error, not run the mutant against a half-loaded file.
+        subject = Mutineer::Project.discover([src]).first
+        child_error = begin
+          Mutineer::Isolation.ensure_source_loaded(subject)
+          "no error"
+        rescue RuntimeError => e
+          e.message
+        end
+        writer.write("ok #{child_error}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok file-level failure", out
+    end
+  end
+
+  # A source that defines its method and then raises at file level: each
+  # mutant scores error, not a verdict against a half-loaded file.
+  def test_redefine_scores_error_for_a_source_that_raises_while_it_loads
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "raising_742.rb")
+      File.write(src, "module Raising742\n  def self.sum(a)\n    a + 1\n  end\nend\nraise 'file-level failure'\n")
+      boot = File.join(dir, "boot.rb")
+      File.write(boot, "module Raising742; end\n")
+      test = File.join(dir, "raising_742_test.rb")
+      File.write(test, "require 'minitest/autorun'\nclass Raising742Test < Minitest::Test\n" \
+                       "  def test_sum = assert_equal(2, Raising742.sum(1))\nend\n")
+      counts = run_forked(src, [test], boot: boot, strategy: "redefine", root: dir, operators: ["arithmetic"])
+      assert_equal({ "killed" => 0, "errored" => 1, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] },
+                   counts)
+    end
+  end
+
+  # A source that calls `exit` at file level is a load failure, not the end of the run.
+  def test_preload_owners_survives_a_source_that_exits_while_it_loads
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "exits_742.rb")
+      File.write(src, "module Exits742\n  def self.value = 1\nend\nexit 3\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        recorded = Mutineer::Isolation::FAILED_SOURCE_LOADS[File.realpath(src)]
+        subject = Mutineer::Project.discover([src]).first
+        child_error = begin
+          Mutineer::Isolation.ensure_source_loaded(subject)
+          "no error"
+        rescue RuntimeError => e
+          "#{recorded.equal?(e)} #{e.message.sub(File.realpath(dir), "DIR")}"
+        end
+        writer.write(child_error)
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+
+      assert_equal "true DIR/exits_742.rb called exit (status 3) while it loaded", out
+    end
+  end
+
+  # A second run in one process does not replay the load error of the first
+  # for a file that loads now.
+  def test_preload_owners_forgets_the_load_error_of_a_file_that_loads_now
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "fine_742.rb")
+      File.write(src, "module Fine742\n  def self.value = 1\nend\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        Mutineer::Isolation::FAILED_SOURCE_LOADS[File.realpath(src)] = RuntimeError.new("old run")
+        Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        Mutineer::Isolation.ensure_source_loaded(Mutineer::Project.discover([src]).first)
+        writer.write("ok #{Fine742.value}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok 1", out
+    end
+  end
+
+  # A file that defined its method and still raises keeps its error in a
+  # second run: the defined method must not make it look loaded.
+  def test_preload_owners_keeps_the_load_error_of_a_file_that_still_raises
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "still_raises_742.rb")
+      File.write(src, "module StillRaises742\n  def self.value = 1\nend\nraise 'still failing'\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        config = Mutineer::Config.new(sources: [src], tests: [], project_root: dir)
+        2.times { Mutineer::Runner.send(:preload_owners, config) }
+        child_error = begin
+          Mutineer::Isolation.ensure_source_loaded(Mutineer::Project.discover([src]).first)
+          "no error"
+        rescue RuntimeError => e
+          e.message
+        end
+        writer.write("ok #{child_error}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok still failing", out
+    end
+  end
+
+  # A source that another source requires, and that defines its method and
+  # then raises, keeps the error under its own path. Without it the source is
+  # marked loaded and its mutants run against a half-loaded file.
+  def test_preload_owners_keeps_the_load_error_of_a_nested_source
+    Dir.mktmpdir("mutineer-742") do |dir|
+      outer = File.join(dir, "a0_outer_742.rb")
+      inner = File.join(dir, "a_inner_742.rb")
+      File.write(outer, "require_relative 'a_inner_742'\nmodule Outer742\n  def self.value = 1\nend\n")
+      File.write(inner, "module Inner742\n  def self.sum(x) = x + 1\nend\nraise 'inner failing'\n")
+      assert_equal "ok inner failing", in_fork(dir, [outer, inner], inner)
+    end
+  end
+
+  # A file that starts the run at its top level (a binstub that `load`s the
+  # executable) calls the require. It did not fail, so it keeps no error.
+  def test_require_source_keeps_no_error_for_the_file_that_called_it
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "raises_742.rb")
+      starter = File.join(dir, "starter_742.rb")
+      File.write(src, "raise 'src failing'\n")
+      File.write(starter, "begin\n  Mutineer::Isolation.require_source(#{Mutineer::ConcernBlocks.real_path(src).inspect})\n" \
+                          "rescue RuntimeError\n  nil\nend\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        load starter
+        writer.write("ok #{Mutineer::Isolation::FAILED_SOURCE_LOADS.keys.map { |k| File.basename(k) }.sort.join(',')}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok raises_742.rb", out
+    end
+  end
+
+  # A third run in the same process that has the file as a source must still
+  # see its error, so a run without it keeps the entry and does not load it.
+  def test_preload_owners_keeps_the_load_error_of_a_file_that_is_not_a_source
+    Dir.mktmpdir("mutineer-742") do |dir|
+      other = File.join(dir, "other_742.rb")
+      src = File.join(dir, "plain_742.rb")
+      File.write(other, "$other_742_loaded = true\n")
+      File.write(src, "module Plain742\n  def self.value = 1\nend\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        path = Mutineer::ConcernBlocks.real_path(other)
+        error = RuntimeError.new("old failure")
+        Mutineer::Isolation::FAILED_SOURCE_LOADS[path] = error
+        Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        kept = Mutineer::Isolation::FAILED_SOURCE_LOADS[path].equal?(error)
+        writer.write("ok kept=#{kept} loaded=#{$other_742_loaded.inspect}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok kept=true loaded=nil", out
+    end
+  end
+
+  # Runs `preload_owners` for `sources` in a fork, then `ensure_source_loaded`
+  # for `subject_file`, and returns "ok <error message>" or "ok no error".
+  def in_fork(dir, sources, subject_file)
+    reader, writer = IO.pipe
+    pid = fork do
+      reader.close
+      Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: sources, tests: [], project_root: dir))
+      child_error = begin
+        Mutineer::Isolation.ensure_source_loaded(Mutineer::Project.discover([subject_file]).first)
+        "no error"
+      rescue RuntimeError => e
+        e.message
+      end
+      writer.write("ok #{child_error}")
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      writer.write("#{e.class}: #{e.message}")
+    ensure
+      writer.close
+      exit!(0)
+    end
+    writer.close
+    out = reader.read
+    Process.wait(pid)
+    out
+  end
+
+  # #743: a one-line `module_function` method was read as no_coverage under
+  # --boot, because Ruby records it twice and the def line counted as shared.
+  %w[reload redefine].each do |strategy|
+    define_method(:"test_#{strategy}_covers_a_one_line_module_function_method") do
+      counts = run_forked(File.join(MF, "mf_greeter.rb"), [File.join(MF, "mf_greeter_test.rb")],
+                          boot: File.join(MF, "boot.rb"), strategy: strategy, root: MF, operators: ["return_nil"])
+      assert_equal({ "killed" => 2, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] },
+                   counts)
+    end
+  end
+
+  # #743 (review of #761): a test that reaches a `module_function` method only
+  # through an including class runs the instance copy. Redefine mutates the
+  # singleton copy, so crediting that line would make a false survivor. Reload
+  # mutates both copies, so it does credit the line.
+  {
+    "reload" => { "killed" => 2, "no_coverage" => 0 },
+    "redefine" => { "killed" => 1, "no_coverage" => 1 }
+  }.each do |strategy, expected|
+    define_method(:"test_#{strategy}_scores_a_module_function_reached_only_through_a_mixin") do
+      counts = run_forked(File.join(MF, "mf_mixed.rb"), [File.join(MF, "mf_mixed_test.rb")],
+                          boot: File.join(MF, "boot.rb"), strategy: strategy, root: MF, operators: ["return_nil"])
+      assert_equal({ "killed" => 0, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] }
+                     .merge(expected), counts)
+    end
   end
 
   def test_strong_suite_kills_every_covered_mutant
