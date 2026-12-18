@@ -1703,6 +1703,8 @@ class ProjectTest < Minitest::Test
     m78: "defined?(X) and (return)\nX = 1\ndef m78; end\n",
     m79: "unless defined?(X)\n  X = true\nelse\n  return\nend\ndef m79; end\n",
     m80: "if defined?(X)\n  return\nelsif ready?\n  X = true\nelse\n  X = false\nend\ndef m80; end\n",
+    # #715: a store in a class in a stored lambda runs on each outer call.
+    m81: "F = -> { class K\n  G = -> { X ||= Struct.new(:a) { def m81 = 1 } }\n  nil\nend; nil }\n",
     # #655: the reload text checks `defined?` at the lambda store, and this
     # constant has another scope there, so it stays marked.
     m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",

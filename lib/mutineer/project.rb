@@ -781,7 +781,9 @@ module Mutineer
     # `module` or `class << x` statement in the lambda, or on a path whose
     # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is
     # a store under a `rescue` clause, a `rescue` modifier or an `ensure`,
-    # which could swallow that check (#655).
+    # which could swallow that check (#655). A store inside another stored
+    # lambda is left out too: its `||=` counts only when the outer store
+    # reaches it, not under a `class` statement in the outer lambda (#715).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
@@ -814,7 +816,10 @@ module Mutineer
                     node.is_a?(Prism::RescueModifierNode)
         if node.is_a?(Prism::StatementsNode)
           found = lambda_stores(node, node.equal?(program.statements))
-          stores.concat(found.map { |store| [store, rescued] })
+          # A store in a stored body runs again on each call of the outer
+          # lambda, so its guard would raise on the second call (a false
+          # kill, #715). Its `||=` counts only through the outer store.
+          stores.concat(found.map { |store| [store, rescued || stored] })
           found.each { |store| bodies << store.value }
         end
         node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child), rescued] }
