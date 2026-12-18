@@ -250,18 +250,37 @@ module Mutineer
             "(#585). Run this file with --strategy redefine or --test-command."
     end
 
+    # Whether `name` resolves to an autoload that has not run. The first of
+    # `scopes` that has `name` decides, so a nearer constant shadows an outer
+    # autoload. The #655 guard reads the constant only when this is false,
+    # because a read runs the autoload, and a test may expect it to run
+    # later (#714).
+    #
+    # @param scopes [Array<Object>] the modules the constant name may resolve
+    #   in, nearest first; a value that is not a module is skipped.
+    # @param name [Symbol]
+    # @return [Boolean]
+    def self.autoload_pending?(scopes, name)
+      scopes = scopes.grep(Module)
+      owner = scopes.find { |scope| scope.const_defined?(name, false) }
+      owner ? !owner.autoload?(name, false).nil? : scopes.any? { |scope| scope.autoload?(name) }
+    end
+
     # Raised by the guard that {JobPlan.reload_code} puts before a stored
     # lambda when the mutant is in the value of a constant `||=` inside it,
-    # and the constant is already set (#655). The `||=` would not build the
-    # mutated class, so the mutant scores `error` instead of a false survivor.
+    # and the constant is already set to a truthy value or has an autoload
+    # that has not run ({autoload_pending?}) (#655, #714). The
+    # `||=` would not build the mutated class, so the mutant scores `error`
+    # instead of a false survivor.
     #
     # @param name [String] the constant the `||=` writes, as written.
     # @param store [String] the constant that holds the lambda, as written.
     # @raise [RuntimeError] always.
     # @return [void]
     def self.raise_built(name, store)
-      raise "[mutineer] #{name} is already set, most often because code outside this file called the lambda " \
-            "in #{store} before this mutant loaded. The lambda does not build #{name} again, so this mutant " \
+      raise "[mutineer] #{name} is already set, or has an autoload that has not run, most often because code " \
+            "outside this file called the lambda in #{store} before this mutant loaded. The lambda does not " \
+            "build #{name} again, so this mutant " \
             "cannot run under reload (#655). Run this file with --strategy redefine or --test-command."
     end
 
