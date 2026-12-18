@@ -596,14 +596,17 @@ module Mutineer
       validate_since!(config) if config.since
       # Non-JSON dry runs ignore --output (warn_unused_dry_run_settings); skip
       # the path check so a missing parent does not exit 2 before that warning.
-      if config.output && (!config.dry_run || config.format == "json")
-        preflight_output!(config.output, config)
-      end
-      preflight_baseline!(config.baseline) if config.baseline
-      # Human dry runs write nothing; JSON dry runs write --output (#362), so
-      # they need the same-file guard that blocks overwriting a baseline (#281).
-      if config.output && config.baseline && (!config.dry_run || config.format == "json")
-        preflight_same_file!(config)
+      # A capture-only run reads no baseline and writes no report (#739).
+      unless config.capture_only
+        if config.output && (!config.dry_run || config.format == "json")
+          preflight_output!(config.output, config)
+        end
+        preflight_baseline!(config.baseline) if config.baseline
+        # Human dry runs write nothing; JSON dry runs write --output (#362), so
+        # they need the same-file guard that blocks overwriting a baseline (#281).
+        if config.output && config.baseline && (!config.dry_run || config.format == "json")
+          preflight_same_file!(config)
+        end
       end
 
       # Resolve / warn for the tests: map before autopair. Dry-run skips
@@ -1183,9 +1186,10 @@ module Mutineer
         warn "[mutineer] #{config.origin(key)} has no effect with --capture-only (no mutant runs); ignoring it."
       end
       # Only these are read later in the run; only, threshold and format are not.
+      # baseline and output stay set: the run writes neither, but the coverage
+      # cache must still count them as own files (JobPlan.own_paths), or the
+      # next run does not reuse the map. validate! skips their checks.
       config.since = nil
-      config.baseline = nil
-      config.output = nil
       config.matrix = false
       config.fail_fast = false
     end
@@ -1198,9 +1202,15 @@ module Mutineer
     # @api private
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
-    # @raise [Mutineer::SmokeCheckError] when no complete map was built.
+    # @raise [Mutineer::SmokeCheckError] when no complete map was built or
+    #   the map could not be saved.
     def self.capture_only(config)
-      _, _, extras = Runner.execute(config)
+      begin
+        _, _, extras = Runner.execute(config)
+      rescue SystemCallError => e
+        # validate! has checked the paths, so this is the cache save (#766).
+        raise SmokeCheckError, "--capture-only could not save the coverage map: #{Redaction.text(e.message)}"
+      end
       raise SmokeCheckError, "--capture-only built no coverage map" unless extras[:capture_only]
 
       failed = extras.fetch(:failed_test_files, [])

@@ -283,10 +283,12 @@ class CliTest < Minitest::Test
 
   # #739: the recipe. A capture-only run saves the map that the next full run
   # with the same arguments reuses whole, with --jobs, --baseline and --output.
+  # With `-I .` the cache digest hashes the project folder, so the baseline
+  # and the report must stay own files under --capture-only (#766 review).
   def test_capture_only_map_is_a_full_cache_hit_for_the_next_run
     with_project do |proj|
       args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--jobs", "2",
-              "--baseline", "b.json", "--output", "r.json", "--format", "json"]
+              "--baseline", "b.json", "--output", "r.json", "--format", "json", "-I", "."]
       init_git_project(proj)
       # Untracked report files, as in CI: a baseline from a run with another
       # cache (so that run leaves no map here) and an old report.
@@ -416,6 +418,23 @@ class CliTest < Minitest::Test
       refute_match(/coverage map saved/, err)
       # The map is still written (docs/ci.md says so), without the failed file.
       assert_path_exists File.join(proj, ".mutineer/coverage.json")
+    end
+  end
+
+  # #766 review: a cache folder the run cannot write is a failed capture
+  # (exit 1), not a usage error (exit 2).
+  def test_capture_only_exits_one_when_the_map_cannot_be_saved
+    with_project do |proj|
+      cache = File.join(proj, "ro_cache")
+      FileUtils.mkdir_p(cache)
+      File.chmod(0o555, cache)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--cache-dir", "ro_cache", chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_match(/^mutineer: --capture-only could not save the coverage map: /, err)
+      refute_match(/coverage map saved/, err)
+    ensure
+      File.chmod(0o755, cache) if cache && File.directory?(cache)
     end
   end
 

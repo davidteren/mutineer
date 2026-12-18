@@ -85,7 +85,7 @@ It saves the coverage map, runs no mutant, and writes no report.
 It ignores `--since` and captures every source.
 On success it prints `[mutineer] coverage map saved to <cache_dir>/coverage.json. No mutant ran.` on stderr and exits 0.
 It exits 1 when the capture of a test file fails (a load error, a timeout or a crash), because the saved map lacks the lines that file covers.
-A failed clean check or a map that cannot be built exits 1, and a usage error exits 2.
+A failed clean check or a map that cannot be built or saved exits 1, and a usage error exits 2.
 An older version exits 2 with `invalid option`.
 
 `--coverage-from FILE` is new in 1.7.0.
