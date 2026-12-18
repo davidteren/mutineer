@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 
 - **`mutineer run --capture-only` saves the coverage map and runs no mutant (#739).**
-  It captures every source, runs the clean check, saves `<cache-dir>/coverage.json`, and writes no report. The result line is on stderr. It exits 0 when the map is saved, 1 when the clean check fails or the map cannot be built, and 2 when combined with `--dry-run`, `--test-command` or `--coverage-from`. A typed `--since`, `--baseline`, `--threshold`, `--only`, `--fail-fast`, `--matrix` or `--output` prints one "has no effect" line and is ignored. Under `--daemon`, only the first daemon boots. The recipe "Reuse main's coverage map on pull requests" in `docs/ci.md` now uses it on `main`. The flag makes `--cap` to `--capture-` ambiguous; before, they meant `--capture-timeout`.
+  It captures every source, runs the clean check, saves `<cache-dir>/coverage.json`, and writes no report. The result line is on stderr. It exits 0 when the map is saved, 1 when the clean check fails or the map cannot be built, and 2 when combined with `--dry-run`, `--test-command`, or a `--coverage-from` that an in-process `--rails` or `--boot` run would reuse. A typed `--since`, `--baseline`, `--threshold`, `--only`, `--fail-fast`, `--matrix` or `--output` prints one "has no effect" line and is ignored. Under `--daemon`, only the first daemon boots. The recipe "Reuse main's coverage map on pull requests" in `docs/ci.md` now uses it on `main`. The flag makes `--cap` to `--capture-` ambiguous; before, they meant `--capture-timeout`.
 
 ### Changed
 

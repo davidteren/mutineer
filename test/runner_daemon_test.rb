@@ -89,7 +89,7 @@ class RunnerDaemonTest < Minitest::Test
   end
 
   # #739: a --daemon capture-only run whose daemon does not boot exits 1,
-  # names the reason, says no map was saved, and writes no map.
+  # names the reason, says the run stops, and writes no map.
   def test_capture_only_boot_failure_exits_one_and_saves_no_map
     Dir.mktmpdir("mutineer-cache") do |cache|
       cfg = config_for("order_test.rb")
@@ -100,7 +100,7 @@ class RunnerDaemonTest < Minitest::Test
           status = assert_raises(SystemExit) { Mutineer::CLI.run(cfg) }
           assert_equal 1, status.status
         end
-        assert_match(/daemon coverage map unavailable \(.*boom.*\); no map was saved\./, err)
+        assert_match(/daemon coverage map unavailable \(.*boom.*\); --capture-only stops\./, err)
         refute_match(/running every mutant/, err)
         assert_match(/^mutineer: --capture-only could not build the coverage map/, err)
         refute_match(/coverage map saved/, err)

@@ -320,7 +320,7 @@ module Mutineer
     #   test list. An empty map from a capture that worked is then a real map
     #   (its mutants are no_coverage, as in the full run), not a fallback (#496).
     # @param capture_only [Boolean] a --capture-only run (#739): the messages
-    #   say that no map was saved, not that every mutant runs.
+    #   say that the run stops, not that every mutant runs.
     # @return [Mutineer::CoverageMap, nil]
     def self.coverage_map_from_client(client, config, timing = {}, narrowed: false, capture_only: false)
       data = client.coverage
@@ -349,7 +349,7 @@ module Mutineer
       # as a kill, so stop instead.
       if data.is_a?(Hash) && data["error"] && data["fallback_unchecked"]
         consequence = if capture_only
-                        "No map was saved."
+                        "--capture-only stops."
                       else
                         "Without a map every mutant runs every --test file, so a failing one would count as a kill."
                       end
@@ -401,11 +401,12 @@ module Mutineer
     # @param narrowed [Boolean] `since_paired_tests` narrowed the test list, so
     #   the mutants run against that narrowed list, not the full one (#496).
     # @param capture_only [Boolean] a --capture-only run (#739): it runs no
-    #   mutant, so the line says that no map was saved.
+    #   mutant, so the line says that the run stops. An empty map can
+    #   still be on disk, so the line does not say that none was saved.
     # @return [void]
     def self.warn_coverage_fallback(reason = "unknown", narrowed: false, capture_only: false)
       if capture_only
-        warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); no map was saved."
+        warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); --capture-only stops."
         return
       end
       tests = narrowed ? "the test files since_paired_tests kept" : "the full --test set"
