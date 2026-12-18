@@ -1388,7 +1388,7 @@ module Mutineer
       if statement.is_a?(Prism::AndNode) || statement.is_a?(Prism::OrNode)
         name, defined = guard_test(statement.left)
         # `and` runs the right side when the left is true, `or` when false.
-        return name if name && defined == statement.is_a?(Prism::AndNode) && statement.right.is_a?(Prism::ReturnNode)
+        return name if name && defined == statement.is_a?(Prism::AndNode) && returns?(statement.right)
       elsif statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
         name, defined = guard_test(statement.predicate)
         return nil unless name
@@ -1415,19 +1415,20 @@ module Mutineer
     end
     private_class_method :guard_other_branch
 
-    # Whether the statements `node` run a `return` at their own level: a
-    # direct `return`, or one in a `begin ... end` or `( ... )` group, which
-    # runs its statements in order too (#712). A `return` in a nested `if`
+    # Whether the statement or statements `node` run a `return` at their own
+    # level: a direct `return`, or one in a `begin ... end` or `( ... )`
+    # group, which runs its statements in order too (#712). A `return` in a nested `if`
     # or block may not run, so it does not count.
     #
     # @param node [Prism::Node, nil]
     # @return [Boolean]
     def self.returns?(node)
-      return false unless node.is_a?(Prism::StatementsNode)
-
-      node.body.any? do |statement|
-        statement.is_a?(Prism::ReturnNode) ||
-          ((statement.is_a?(Prism::BeginNode) || statement.is_a?(Prism::ParenthesesNode)) && returns?(statement.is_a?(Prism::BeginNode) ? statement.statements : statement.body))
+      case node
+      when Prism::ReturnNode then true
+      when Prism::StatementsNode then node.body.any? { |statement| returns?(statement) }
+      when Prism::BeginNode then returns?(node.statements)
+      when Prism::ParenthesesNode then returns?(node.body)
+      else false
       end
     end
     private_class_method :returns?

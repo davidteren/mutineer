@@ -1698,9 +1698,9 @@ class ProjectTest < Minitest::Test
     m61: "$row ||= (def m61; end)\n",
     m62: "unless Object.const_defined?(\"A::F8\")\n  F8 = Class.new do def m62; end end\nend\n",
     # #712: the guard's own `else` defines `X`, or the `return` is in a group.
-    m63: "if defined?(X)\n  return\nelse\n  X = true\nend\nclass C\n  def m63; end\nend\n",
-    m64: "if defined?(X)\n  begin\n    return\n  end\nend\nX = true\ndef m64; end\n",
-    m65: "defined?(X) and (return)\nX = 1\ndef m65; end\n",
+    m76: "if defined?(X)\n  return\nelse\n  X = true\nend\nclass C\n  def m76; end\nend\n",
+    m77: "if defined?(X)\n  begin\n    return\n  end\nend\nX = true\ndef m77; end\n",
+    m78: "defined?(X) and (return)\nX = 1\ndef m78; end\n",
     # #655: the reload text checks `defined?` at the lambda store, and this
     # constant has another scope there, so it stays marked.
     m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",
