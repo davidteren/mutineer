@@ -2308,6 +2308,12 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\nconst_set(name, 1)\nend\nclass << self\nRow = Class.new(Base)\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nclass C\nmodule M\nRow = Class.new(Base)\nend\nend\n" => %i[Row],
     "X = Class.new do\nself.const_set(name, 1)\nend\nRow = Class.new(Base)\n" => [],
+    # The last statement of an unread `module` or modifier `unless` is unread too (#734).
+    "module R\nX = Class.new do\n%w[a].each { |n| const_set(n.upcase, new) }\nend\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
+    "X = Class.new do\n%w[a].each { |n| const_set(n.upcase, new) }\nend unless $loaded\nmodule M\nRow = Class.new(Base)\nend\n" => [],
+    "Holder = module R\nX = Class.new do\nconst_set(name, 1)\nend\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
+    # A path read as a value may hold an instance of `X`, which hands out `X` (#734).
+    "X = Class.new do\nconst_set(:I, new)\nconst_set(name, 1)\nend\nHolder = X::I.class\nHolder::Row = Module.new do\nend\n" => %i[Row],
     # A `def self.x` is off the list of #734, so its block falls back to the unnamed rule.
     "X = Class.new do\nself.const_set(name, 1)\ndef self.add(n) = const_set(n, 1)\nend\nRow = Class.new(Base)\n" => %i[Row],
     # A `Module.new` block, or a `const_set` on another receiver in the block, may write elsewhere.

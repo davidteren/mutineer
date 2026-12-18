@@ -223,14 +223,16 @@ the class again on each load (#699):
   name, so the block counts as any new class again. A block that holds a lambda, or the block of a
   call other than an iterator such as `each`, also counts as any new class, as that code can run
   later with another `self`. So does a block that runs code that is not on a short list.
-  The list is: a `def` with no receiver, a local of the block, an instance variable inside such a `def`,
+  The list is: a `def` with no receiver (not one named like an iterator or a string call on this list, such as `each` or `to_s`), a local of the block, an instance variable inside such a `def`,
   a constant or instance variable with a data literal value, `const_set`, `new`, `name`, `attr_*`,
   `include`, `extend`, the visibility calls, an iterator such as `each` with a block, and a few string
   and symbol calls (`freeze`, `upcase`, `to_sym`) on a local or a literal. Anything else, such as
   `Holder = self`, a `def self.x`, `send`, a setter or a global, counts as any new class. A hook in other
   code that gets the class, such as an `inherited` of the superclass or an `included` of a module that
-  the block includes, is not caught (#757). So does the block of a `Struct.new` whose first argument is
-  not a symbol, as `Struct.new("Foo")` also names the class `Struct::Foo`. A constant with a data literal
+  the block includes, is not caught (#757). The block of a `Struct.new` whose first argument is not a
+  symbol also counts as any new class, as `Struct.new("Foo")` also names the class `Struct::Foo`. The
+  write must be a statement whose value nothing reads: in `Holder = X = Class.new do ... end`, or when
+  the file reads a path under `X` as a value (`X::I.class`), the block counts as any new class too. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)

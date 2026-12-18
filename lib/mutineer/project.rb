@@ -278,8 +278,8 @@ module Mutineer
     # (`X = Class.new do ... end`, also `Struct.new` and `Data.define`), by
     # identity, each with the name `X` (#734): a `const_set` there writes
     # into `X`. Only a write that is a statement whose value nothing reads
-    # counts ({unread_statements}), as `Holder = X = Class.new do ... end`
-    # gives the class a second name. A `Module.new` block is left out, as
+    # counts ({unread_statements}, {UNREAD_BODY_NODES}), as
+    # `Holder = X = Class.new do ... end` gives the class a second name. A `Module.new` block is left out, as
     # `X` may be a module that another module includes. So is the block of
     # an `X` that the file reads in another way ({aliased_constant_names}),
     # as `Alias = X` or `k = X` lets a write name `X` by another name
@@ -291,12 +291,18 @@ module Mutineer
     def self.named_builder_blocks(program)
       aliased = aliased_constant_names(program)
       named = {}.compare_by_identity
-      nodes = [program]
-      while (node = nodes.pop)
-        nodes.concat(node.compact_child_nodes)
-        next unless node.is_a?(Prism::StatementsNode)
+      nodes = [[program, true]]
+      while ((node, unread) = nodes.pop)
+        unless node.is_a?(Prism::StatementsNode)
+          open = unread && UNREAD_BODY_NODES.any? { |type| node.is_a?(type) }
+          nodes.concat(node.compact_child_nodes.map do |child|
+            [child, open && (child.is_a?(Prism::StatementsNode) || child.is_a?(Prism::ElseNode))]
+          end)
+          next
+        end
 
-        unread_statements(node, node.equal?(program.statements)).each do |write|
+        node.body.each_with_index { |statement, index| nodes << [statement, unread || index < node.body.size - 1] }
+        unread_statements(node, unread).each do |write|
           next unless CONSTANT_WRITES.any? { |type| write.is_a?(type) } && builder_call?(write.value) &&
                       write.value.receiver.name != :Module && write.value.block.is_a?(Prism::BlockNode)
 
@@ -309,6 +315,12 @@ module Mutineer
       named
     end
     private_class_method :named_builder_blocks
+
+    # The statements whose body passes on that its value is not read
+    # ({named_builder_blocks}): the last statement of an unread `class`,
+    # `module`, `if` or `unless` (also the modifier form) is unread too.
+    UNREAD_BODY_NODES = [Prism::ProgramNode, Prism::ClassNode, Prism::ModuleNode, Prism::IfNode,
+                         Prism::UnlessNode, Prism::ElseNode].freeze
 
     # The calls whose block runs at once with the `self` around it, so a
     # `const_set` in it still writes into the builder's class ({plain_call?}).
@@ -429,7 +441,9 @@ module Mutineer
     # name: each constant read other than the parent of a path (`X::Row`)
     # or the name of a `class` or `module` statement. That fails closed on
     # `Alias = X`, `Alias = (X)`, `k = X`, `X.itself` and any other way to
-    # hold `X`.
+    # hold `X`. A path read as a value (`X::I.class`, not a write target)
+    # adds the names of its parents too, as the value under `X` may be an
+    # instance of `X`, or `X` itself.
     #
     # @param program [Prism::ProgramNode]
     # @return [Set<Symbol>]
@@ -443,6 +457,12 @@ module Mutineer
                 ((parent.is_a?(Prism::ClassNode) || parent.is_a?(Prism::ModuleNode)) && parent.constant_path.equal?(node))
 
         names << node.name
+        next if parent.respond_to?(:target) && parent.target.equal?(node)
+
+        # `X::I.class` may reach `X` through a value that `X`'s block stored.
+        while node.is_a?(Prism::ConstantPathNode) && (node = node.parent)
+          names << node.name if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+        end
       end
       names
     end
@@ -939,11 +959,12 @@ module Mutineer
     end
 
     # The statements of `statements` whose value nothing reads: a statement
-    # before the last one, or any statement of the file's own top level. The
-    # last statement of a body, block, `begin` or `( )` is its value.
+    # before the last one, or any statement of a body whose value nothing
+    # reads, such as the file's own top level. The last statement of a body,
+    # block, `begin` or `( )` is its value.
     #
     # @param statements [Prism::StatementsNode]
-    # @param top [Boolean] whether these are the file's top-level statements.
+    # @param top [Boolean] whether nothing reads the value of the whole body.
     # @return [Array<Prism::Node>]
     def self.unread_statements(statements, top)
       top ? statements.body : statements.body[0...-1]
