@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A computed `const_set` in a named class block no longer unkeeps builders elsewhere under reload (#734).**
+  In `X = Class.new do ... end` (or `Struct.new`, `Data.define`), a `const_set` with a computed name writes only into `X`. Reload took it as a write into any namespace, so it built every class builder with a constant argument again, such as `Row = Class.new(Base)` in `module M`. A subclass in another source file then kept the old class, and a mutant of `Row` could survive by mistake. Now only builders that read through `X` (a path such as `X::Base`, or a bare read in a class body) are built again. A `Module.new` block, and a `const_set` on another receiver, still count as a write anywhere.
+
 ## [1.12.0] - 2026-12-17
 
 ### Added

@@ -2212,6 +2212,25 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nX::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nX::Row = Class.new(::StandardError) do\nend\n" => %i[Row],
     "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nclass X\nRow = Module.new\nend\n" => %i[Row],
+    # A builder in another namespace stays kept: the block writes only into `X` (#734).
+    "X = Class.new do\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base) do\nend\nend\n" => [],
+    "X = Class.new do\nconst_set(name, 1)\nend\nmodule M\nRow = Module.new\nend\n" => [],
+    "M::X = Class.new do\nconst_set(name, 1)\nend\nmodule X\nRow = Module.new\nend\n" => %i[Row],
+    # Its reads: a top-level or module-body bare read cannot find `X::Base`;
+    # a path read or a bare read in a class body can (#734).
+    "X = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(Base)\nE = Class.new(StandardError)\n" => [],
+    "X = Struct.new(:a) do\nconst_set(name, 1)\nend\nmodule M\nmodule Q\nRow = Class.new(Base)\nend\nend\n" => [],
+    "X = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(X::Base)\nS = Class.new(::Base)\n" => %i[Row],
+    "X = Class.new do\nconst_set(name, 1)\nend\nclass Sub < X\nRow = Class.new(Base)\nend\n" => %i[Row],
+    "X = Class.new do\nconst_set(name, 1)\nend\nclass << self\nRow = Class.new(Base)\nend\n" => %i[Row],
+    "X = Class.new do\nconst_set(name, 1)\nend\nclass C\nmodule M\nRow = Class.new(Base)\nend\nend\n" => %i[Row],
+    "X = Class.new do\nself.const_set(name, 1)\ndef self.add(n) = const_set(n, 1)\nend\nRow = Class.new(Base)\n" => [],
+    # A `Module.new` block, or a `const_set` on another receiver in the block, may write elsewhere.
+    "X = Module.new do\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
+    "X = Class.new do\nklass.const_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
+    "X = Class.new do\nmake(Class.new do\nconst_set(name, 1)\nend)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
+    # A builder block that no constant write names may become any class.
+    "make(Class.new do\nconst_set(name, 1)\nend)\nmodule M\nRow = Module.new\nend\n" => %i[Row],
     # Constant lookup in a builder block stays lexical: a bare core read there is exempt.
     "Errs.const_set(name, make)\nOuter = Class.new do\nE = Class.new(StandardError)\nend\n" => [],
     "module Enum\ndef self.define(klass, names) = names.each { |n| klass.const_set(n, n.size) }\nend\n" \

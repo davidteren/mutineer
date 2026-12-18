@@ -73,6 +73,18 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_equal rows["redefine"], rows["reload"]
   end
 
+  # #734: a `const_set` in the block of `Tags = Class.new` writes only into
+  # `Tags`, so reload keeps the unrelated `Rows::Row` and its subclass in
+  # another file reaches the mutant.
+  def test_a_const_set_in_a_named_class_block_keeps_other_builders
+    rows = %w[reload redefine].to_h do |strategy|
+      [strategy, run_strategy(strategy, sources: %w[class_block_const_set.rb class_block_const_set_holders.rb],
+                                        test: "class_block_const_set_test.rb")]
+    end
+    assert_includes rows["reload"]["Rows::Row#big?"], "killed"
+    assert_equal rows["redefine"], rows["reload"]
+  end
+
   def test_the_rewrite_leaves_constant_superclasses_alone
     code = "class A < B\nend\nclass C < D::E\nend\nclass F\nend\n"
     assert_same code, Mutineer::JobPlan.keep_live_superclasses(code)
