@@ -1953,7 +1953,6 @@ class CoverageMapTest < Minitest::Test
                                "the saved map is from an older Mutineer or is malformed"],
       "map saved with a boot file" => [lambda do |dir, saved|
                                          saved.delete("load_line_pairs")
-                                         saved.delete("narrow_load_lines")
                                          saved["run_inputs"] = "0"
                                          src_edit.(dir, "n * 2", "n * 2 + 0")
                                        end, nil, Mutineer::CoverageMap::Cache::RUN_INPUTS_CHANGED],
