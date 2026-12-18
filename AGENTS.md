@@ -232,14 +232,15 @@ its test.
   - It needs a measurement on real projects first.
   - It is in an area that this pull request does not touch, or the fix is
     larger than the size above.
-- A limit that you leave in place, and that the user sees as an error or a
-  warning or that a maintainer accepted in writing on the pull request, gets
-  an issue. Name its
-  number in the change (see "Shift-left rules" below).
+- A limit that you leave in place for one of these reasons gets an issue.
+  Name its number in the change (see "Shift-left rules" below). A limit that
+  the user sees as an error or a warning, or that a maintainer accepted in
+  writing on the pull request, is still tracked in an issue, but it is not a
+  reason to leave a small fix undone.
 
 **Sweep the backlog you touch.** Before the review of your diff, list the
 open issues labelled `backlog` that name a file your pull request changes
-(`gh issue list --label backlog --search "<file name>"`). Fix up to 3 that
+(`gh issue list --label backlog --limit 1000 --search "<file name>"`). Fix up to 3 that
 meet the rules above, one commit each. Add `Closes #N` for each, and the
 version label of the pull request. Name the ones you leave, with the reason
 for each, in the pull request body. An issue you file gets all four labels

@@ -23,10 +23,14 @@ conventions:
       decision, is a breaking change or 2.0 work, needs a measurement on real
       projects first, or is in an area the change does not touch or is larger
       than the size above. Name that reason in the issue and in the pull request body. A limit that you leave
-      in place, and that the user sees as an error or a warning or that a
-      maintainer accepted in writing, gets an issue. Before review, sweep the open `backlog`
+      in place for one of these reasons gets an issue. A limit that the user
+      sees as an error or a warning, or that a maintainer accepted in
+      writing, is still tracked in an issue, but it is not a reason to leave
+      a small fix undone. Before review, sweep the open `backlog`
       issues that name a file the change touches, and fix up to 3 that meet
-      this rule (AGENTS.md, "Fix it in the pull request, or file an issue?").
+      this rule, one commit each, with `Closes #N` and the version label of
+      the pull request. Name each one you leave, with its reason, in the pull
+      request body (AGENTS.md, "Fix it in the pull request, or file an issue?").
       Every new issue gets its labels when it is created (AGENTS.md,
       "Labels"). A person who cannot set labels files the issue, and a
       maintainer adds them.'
