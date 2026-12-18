@@ -88,6 +88,52 @@ class RunnerDaemonTest < Minitest::Test
     end
   end
 
+  # #739: a --daemon capture-only run whose daemon does not boot exits 1,
+  # names the reason, says no map was saved, and writes no map.
+  def test_capture_only_boot_failure_exits_one_and_saves_no_map
+    Dir.mktmpdir("mutineer-cache") do |cache|
+      cfg = config_for("order_test.rb")
+      cfg.capture_only = true
+      cfg.cache_dir = cache
+      Mutineer::DaemonClient.stub(:new, ->(*) { raise Mutineer::DaemonBootError, "boom" }) do
+        _out, err = capture_io do
+          status = assert_raises(SystemExit) { Mutineer::CLI.run(cfg) }
+          assert_equal 1, status.status
+        end
+        assert_match(/daemon coverage map unavailable \(.*boom.*\); no map was saved\./, err)
+        refute_match(/running every mutant/, err)
+        assert_match(/^mutineer: --capture-only could not build the coverage map/, err)
+        refute_match(/coverage map saved/, err)
+      end
+      refute_path_exists File.join(cache, "coverage.json")
+    end
+  end
+
+  # #739: a --daemon capture-only run saves the map, and a later --daemon
+  # run with the same --jobs reuses it whole.
+  def test_capture_only_saves_the_map_a_later_daemon_run_reuses
+    Dir.mktmpdir("mutineer-cache") do |cache|
+      cfg = config_for("order_test.rb")
+      cfg.capture_only = true
+      cfg.cache_dir = cache
+      cfg.jobs = 3
+      _out, err = capture_io do
+        status = assert_raises(SystemExit) { Mutineer::CLI.run(cfg) }
+        assert_equal 0, status.status
+      end
+      assert_includes err, "mutineer: coverage map saved to #{cache}/coverage.json. No mutant ran."
+      refute_match(%r{\[mutineer\] \d+/\d+ mutants}, err, "a capture-only run runs no mutant")
+      assert_path_exists File.join(cache, "coverage.json")
+
+      cfg = config_for("order_test.rb")
+      cfg.cache_dir = cache
+      cfg.jobs = 3
+      _out, err = capture_io { assert_raises(SystemExit) { Mutineer::CLI.run(cfg) } }
+      refute_match(/capturing every test/, err)
+      assert_match(%r{\[mutineer\] \d+/\d+ mutants}, err)
+    end
+  end
+
   # #382: a mapped integration test kills mutants of a source with no paired
   # test. Builds config like config_for (absolute paths); does not use CLI.autopair!.
   def test_tests_map_runs_a_mapped_source_in_the_daemon

@@ -53,6 +53,8 @@ module Mutineer
     # @return [Array(Mutineer::AggregateResult, Hash<String,String>, Hash)] aggregate,
     #   source map, and the {JobPlan.collect_jobs} extras.
     def self.execute(config, operator_classes)
+      return capture_only(config) if config.capture_only
+
       jobs, ignored_results, source_map, extras = JobPlan.collect_jobs(config, operator_classes)
       jobs, ignored_results, extras[:unscoped_mutants] =
         JobPlan.scope_since(jobs, ignored_results, source_map, config, extras: extras)
@@ -196,7 +198,7 @@ module Mutineer
       rescue DaemonBootTimeout
         raise
       rescue DaemonBootError => e
-        warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed)
+        warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: config.capture_only)
         # No daemon listed a Rails app's databases, so no second worker may
         # share them. A --boot app without --rails has no database routing,
         # and it keeps its worker count with no shared-store warning (#696).
@@ -343,10 +345,14 @@ module Mutineer
       # checks them all clean first; when it could not, a red one would count
       # as a kill, so stop instead.
       if data.is_a?(Hash) && data["error"] && data["fallback_unchecked"]
+        consequence = if config.capture_only
+                        "No map was saved."
+                      else
+                        "Without a map every mutant runs every --test file, so a failing one would count as a kill."
+                      end
         raise SmokeCheckError, "the daemon could not build the coverage map (" \
                                "#{DaemonClient.with_load_env_hint(data["error"])}), and could not check the " \
-                               "unmutated --test files either. Without a map every mutant runs every --test file, " \
-                               "so a failing one would count as a kill. Fix the cause and run again."
+                               "unmutated --test files either. #{consequence} Fix the cause and run again."
       end
 
       if narrowed && data.is_a?(Hash) && data["map"] == {} && data["error"].nil?
@@ -363,7 +369,7 @@ module Mutineer
 
       unless data && !(data["map"] || {}).empty?
         reason = data.is_a?(Hash) && data["error"] ? data["error"] : "empty map"
-        warn_coverage_fallback(reason, narrowed: narrowed)
+        warn_coverage_fallback(reason, narrowed: narrowed, capture_only: config.capture_only)
         # No narrowing ({job_result} runs every test), but the lines and
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
@@ -381,7 +387,7 @@ module Mutineer
     rescue DaemonBootTimeout
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e
-      warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed)
+      warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: config.capture_only)
       nil
     end
 
@@ -391,14 +397,42 @@ module Mutineer
     # @param reason [String] short cause (boot error message, empty map, …).
     # @param narrowed [Boolean] `since_paired_tests` narrowed the test list, so
     #   the mutants run against that narrowed list, not the full one (#496).
+    # @param capture_only [Boolean] a --capture-only run (#739): it runs no
+    #   mutant, so the line says that no map was saved.
     # @return [void]
-    def self.warn_coverage_fallback(reason = "unknown", narrowed: false)
+    def self.warn_coverage_fallback(reason = "unknown", narrowed: false, capture_only: false)
+      if capture_only
+        warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); no map was saved."
+        return
+      end
       tests = narrowed ? "the test files since_paired_tests kept" : "the full --test set"
       # A missing file gets the dropped RUBYOPT/RUBYLIB note, as a mutant does (#500).
       warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); running every " \
            "mutant against #{tests} (score not comparable to an in-process run)."
     end
     private_class_method :warn_coverage_fallback
+
+    # A --capture-only run (#739): the first daemon builds and saves the
+    # coverage map, with the clean check, and no worker daemon starts. A map
+    # that could not be built raises, so the run exits 1.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration (daemon and capture_only set).
+    # @return [Array(Mutineer::AggregateResult, Hash, Hash)] an empty result,
+    #   an empty source map, and `{ capture_only: true }`.
+    # @raise [Mutineer::SmokeCheckError] when the map could not be built.
+    def self.capture_only(config)
+      abs_tests = config.tests.map { |t| File.expand_path(t, config.project_root) }
+      coverage_map, _count, client = prepare_run(config, abs_tests, 1)
+      if coverage_map.nil? || coverage_map.fallback?
+        raise SmokeCheckError, "--capture-only could not build the coverage map (the line above gives the reason)"
+      end
+
+      [AggregateResult.new([]), {}, { capture_only: true }]
+    ensure
+      client&.quit # execute's ensure sweeps the daemon temps
+    end
+    private_class_method :capture_only
 
     # Serial path: one worker daemon (worker 0), one mutant at a time. Honors
     # --fail-fast (stop at the first survivor). In a Rails run the prepare
