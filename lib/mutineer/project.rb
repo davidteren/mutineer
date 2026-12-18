@@ -331,9 +331,10 @@ module Mutineer
     private_class_method :stores_code?
 
     # Whether `block` reads `self` other than as the receiver of a call or
-    # the parent of a path (`Holder = self`, `keep(self)`): another constant
-    # may then name the builder's class, so {named_builder_blocks} does not
-    # name the block.
+    # the parent of a path (`Holder = self`, `keep(self)`), or calls a
+    # {SELF_RETURNING_CALLS} method on it (`Holder = itself`, `tap { |k| Holder = k }`):
+    # another constant may then name the builder's class, so
+    # {named_builder_blocks} does not name the block.
     #
     # @param block [Prism::BlockNode]
     # @return [Boolean]
@@ -342,12 +343,19 @@ module Mutineer
       while ((node, parent) = nodes.pop)
         return true if node.is_a?(Prism::SelfNode) && !(parent.respond_to?(:receiver) && parent.receiver.equal?(node)) &&
                        !(parent.is_a?(Prism::ConstantPathNode) && parent.parent.equal?(node))
+        return true if node.is_a?(Prism::CallNode) && SELF_RETURNING_CALLS.include?(node.name) &&
+                       (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
 
         nodes.concat(node.compact_child_nodes.map { |child| [child, node] })
       end
       false
     end
     private_class_method :hands_out_self?
+
+    # The `Kernel` methods that hand their receiver to a caller or a block
+    # ({hands_out_self?}).
+    SELF_RETURNING_CALLS = %i[itself tap then yield_self].freeze
+    private_constant :SELF_RETURNING_CALLS
 
     # Whether `call` is a `Struct.new` whose first argument may be a string:
     # `Struct.new("Foo")` also names its class `Struct::Foo`, so

@@ -2257,6 +2257,8 @@ class ProjectTest < Minitest::Test
     "X = Struct.new(name, :a) do\nconst_set(name, 1)\nend\nStruct::Foo::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nHolder = self\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nkeep(self)\nconst_set(name, 1)\nend\nmodule M\nRow = Module.new\nend\n" => %i[Row],
+    "X = Class.new do\nHolder = itself\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\ntap { |k| Holder = k }\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     # Its reads: a top-level or module-body bare read cannot find `X::Base`;
     # a path read or a bare read in a class body can (#734).
     "X = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(Base)\nE = Class.new(StandardError)\n" => [],
