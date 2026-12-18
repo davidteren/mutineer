@@ -1701,6 +1701,8 @@ class ProjectTest < Minitest::Test
     m76: "if defined?(X)\n  return\nelse\n  X = true\nend\nclass C\n  def m76; end\nend\n",
     m77: "if defined?(X)\n  begin\n    return\n  end\nend\nX = true\ndef m77; end\n",
     m78: "defined?(X) and (return)\nX = 1\ndef m78; end\n",
+    m79: "unless defined?(X)\n  X = true\nelse\n  return\nend\ndef m79; end\n",
+    m80: "if defined?(X)\n  return\nelsif ready?\n  X = true\nelse\n  X = false\nend\ndef m80; end\n",
     # #655: the reload text checks `defined?` at the lambda store, and this
     # constant has another scope there, so it stays marked.
     m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",
@@ -2243,6 +2245,10 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\nstore { |n| const_set(n, 1) }\nend\nmodule M\nRow = Module.new\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nAlias = (X)\nAlias::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nmodule M\nk = X\nk::Row = Module.new do\nend\nend\n" => %i[Row],
+    "X = Class.new do\nconst_set(name, 1)\nend\nX.itself\nmodule M\nRow = Module.new\nend\n" => %i[Row],
+    # #699: a `send` with a computed method name and a literal constant name
+    # second may be `const_set(:Base, v)`.
+    "Row = Class.new(Base)\nsend(m, :Base, make)\n" => %i[Row],
     # `Struct.new("Foo")` also names the class `Struct::Foo`, and a block
     # that hands out `self` names it by another constant: neither gets `X`.
     "X = Struct.new(\"Foo\", :a) do\nconst_set(name, 1)\nend\nStruct::Foo::Row = Module.new do\nend\n" => %i[Row],
