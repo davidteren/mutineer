@@ -150,7 +150,7 @@ main's map. Follow the existing CHANGELOG style.
   `plan:docs/plans/2026-12-09-558-feat-reuse-main-coverage-map-plan.md`,
   `cubic review` local), local CI green.
 - Open as a draft into `main`, labels `enhancement`, `priority: high`,
-  `risk: medium`, `v1.12.0`, body `Closes #558`, What/Why/How first,
+  `risk: medium`, `v1.13.0`, body `Closes #558`, What/Why/How first,
   "Built by: Claude Opus 5.5, effort medium". Mark ready when the gate is
   clean, then follow "After the pull request is open" in AGENTS.md.
   Never merge.

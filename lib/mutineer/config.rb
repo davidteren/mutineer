@@ -78,7 +78,9 @@ module Mutineer
                      aliases: STRATEGY_ALIASES),
     ConfigOption.new(field: :output, type: :string, flag: "--output"),
     ConfigOption.new(field: :baseline_epsilon, type: :nonneg_float, flag: "--baseline-epsilon"),
-    ConfigOption.new(field: :dry_run, type: :bool, flag: "--dry-run")
+    ConfigOption.new(field: :dry_run, type: :bool, flag: "--dry-run"),
+    # Flag only: build and save the coverage map, run no mutant (#739).
+    ConfigOption.new(field: :capture_only, type: :bool, flag: "--capture-only")
   ].freeze
 
   # Plain run configuration, populated by the CLI (or directly by the
@@ -122,7 +124,7 @@ module Mutineer
   # in-process or `--daemon` run under `--since` to the tests paired with the
   # sources that have a mutant on a changed line ({JobPlan.since_tests}, #496).
   Config = Struct.new(
-    :sources, :tests, :operators, :threshold, :only, :dry_run,
+    :sources, :tests, :operators, :threshold, :only, :dry_run, :capture_only,
     :cache_dir, :project_root, :load_paths,
     :jobs, :format, :output, :strategy, :require_paths,
     :boot, :rails, :since, :framework, :verbose, :ignore, :ignore_reasons,
@@ -152,6 +154,7 @@ module Mutineer
       self.tests         ||= []
       self.threshold     ||= 0.0
       self.dry_run       ||= false
+      self.capture_only  ||= false
       self.cache_dir     ||= ".mutineer"
       self.project_root = FsPath.read(project_root || Dir.pwd)
       self.load_paths    ||= ["lib"]

@@ -194,6 +194,295 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #739: the three settings that cannot go with --capture-only exit 2, and
+  # each message names where the setting was written.
+  def test_capture_only_usage_errors_exit_two
+    with_project do |proj|
+      base = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only"]
+      { ["--dry-run"] => "--dry-run (a dry run captures no coverage)",
+        ["--test-command", "ruby %{files}"] => "--test-command (that backend builds no coverage map)",
+        ["--boot", "calculator.rb", "--coverage-from", "x/coverage.json"] =>
+          "--coverage-from (the run would reuse that map, not capture one)" }
+        .each do |extra, tail|
+          _, err, status = mutineer(*base, *extra, chdir: proj)
+          assert_equal 2, status.exitstatus, "#{extra.first}: #{err}"
+          assert_equal "mutineer: --capture-only cannot be combined with #{tail}\n", err
+        end
+      File.write(File.join(proj, ".mutineer.yml"), "test_command: \"ruby %{files}\"\n")
+      _, err, status = mutineer(*base, chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "mutineer: --capture-only cannot be combined with test_command in .mutineer.yml " \
+                           "(that backend builds no coverage map)"
+      refute_path_exists File.join(proj, ".mutineer/coverage.json")
+    end
+  end
+
+  # #739: each typed flag a capture-only run ignores gets one line, and the
+  # checks of an ignored --baseline, --output or --since do not exit 2.
+  def test_capture_only_warns_once_for_each_ignored_flag
+    with_project do |proj|
+      init_git_project(proj)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--threshold", "80", "--baseline", "missing.json", "--since", "HEAD~1",
+                                "--only", "x", "--fail-fast", "--matrix", "--output", "no_such_dir/r.json",
+                                "--since-paired-tests", "--baseline-epsilon", "0.5", "--timeout", "5",
+                                "--operators", "arithmetic", "--allow-empty",
+                                chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      %w[--threshold --baseline --since --only --fail-fast --matrix --output --since-paired-tests
+         --baseline-epsilon --timeout --operators --allow-empty].each do |flag|
+        line = "[mutineer] #{flag} has no effect with --capture-only (no mutant runs); ignoring it."
+        assert_equal 1, err.lines.count { |l| l.chomp == line }, "#{flag}: #{err}"
+      end
+      assert_path_exists File.join(proj, ".mutineer/coverage.json")
+      refute_path_exists File.join(proj, "no_such_dir")
+    end
+  end
+
+  # #739: a setting from .mutineer.yml is not a typed flag, so it gets no line.
+  def test_capture_only_does_not_warn_for_config_file_keys
+    with_project do |proj|
+      init_git_project(proj)
+      File.write(File.join(proj, ".mutineer.yml"), "threshold: 80\nsince: HEAD\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_match(/has no effect with --capture-only/, err)
+    end
+  end
+
+  # #739: a capture-only run saves the map, prints one stderr line, and
+  # leaves stdout empty.
+  def test_capture_only_saves_the_map_and_prints_nothing_on_stdout
+    with_project do |proj|
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                  chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_empty out
+      assert_path_exists File.join(proj, ".mutineer/coverage.json")
+      assert_includes err, "[mutineer] coverage map saved to .mutineer/coverage.json. No mutant ran.\n"
+      refute_match(/^mutineer: /, err)
+    end
+  end
+
+  # #739: no mutant runs. The weak suite leaves survivors, so a normal run
+  # exits 1; the capture-only run of the same command exits 0 and writes no report.
+  def test_capture_only_runs_no_mutant_and_writes_no_report
+    with_project do |proj|
+      args = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--format", "json",
+              "--output", "r.json", "--threshold", "100"]
+      out, err, status = mutineer(*args, "--capture-only", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_empty out
+      refute_path_exists File.join(proj, "r.json")
+      refute_match(/--format has no effect/, err)
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_path_exists File.join(proj, "r.json")
+    end
+  end
+
+  # #739: the recipe. A capture-only run saves the map that the next full run
+  # with the same arguments reuses whole, with --jobs, --baseline and --output.
+  # With `-I .` the cache digest hashes the project folder, so the baseline
+  # and the report must stay own files under --capture-only (#766 review).
+  def test_capture_only_map_is_a_full_cache_hit_for_the_next_run
+    with_project do |proj|
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--jobs", "2",
+              "--baseline", "b.json", "--output", "r.json", "--format", "json", "-I", "."]
+      init_git_project(proj)
+      # Untracked report files, as in CI: a baseline from a run with another
+      # cache (so that run leaves no map here) and an old report.
+      _, err, = mutineer(*args.first(4), "--format", "json", "--output", "b.json", "--cache-dir", "other", chdir: proj)
+      assert_path_exists File.join(proj, "b.json"), err
+      FileUtils.rm_rf(File.join(proj, "other"))
+      File.write(File.join(proj, "r.json"), "{}\n")
+      _, err, status = mutineer(*args, "--capture-only", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_match(/capturing every test/, err)
+      refute_match(/coverage capture/, err)
+    end
+  end
+
+  # #739: a red suite saves no map and exits 1.
+  def test_capture_only_with_a_red_suite_exits_one_and_saves_no_map
+    with_project do |proj|
+      File.write(File.join(proj, "calculator_red_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "calculator"
+        class CalculatorRedTest < Minitest::Test
+          def test_add = assert_equal(6, Calculator.new.add(2, 3))
+        end
+      RUBY
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_red_test.rb", "--capture-only",
+                                "--cache-dir", "fresh", chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_match(/^mutineer: the unmutated suite is not green/, err)
+      refute_path_exists File.join(proj, "fresh/coverage.json")
+      refute_match(/coverage map saved/, err)
+    end
+  end
+
+  # #739: --since is ignored, so the map covers a source the commit range
+  # does not touch.
+  def test_capture_only_with_since_captures_every_source
+    with_project do |proj|
+      File.write(File.join(proj, "other.rb"), "class Other\n  def one = 1\nend\n")
+      File.write(File.join(proj, "other_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "other"
+        class OtherTest < Minitest::Test
+          def test_one = assert_equal(1, Other.new.one)
+        end
+      RUBY
+      init_git_project(proj)
+      _, err, status = mutineer("run", "calculator.rb", "other.rb", "--test", "calculator_strong_test.rb",
+                                "--test", "other_test.rb", "--capture-only", "--since", "HEAD", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      map = File.read(File.join(proj, ".mutineer/coverage.json"))
+      assert_includes map, "calculator.rb"
+      assert_includes map, "other.rb"
+    end
+  end
+
+  # #739: the Action reads settings with `mutineer config` and the extra-args
+  # value, so the flag must not break that command.
+  def test_config_accepts_capture_only
+    out, err, status = mutineer("config", "cache_dir", "--cache-dir", "tmp/c", "--capture-only")
+    assert_equal 0, status.exitstatus, err
+    assert_equal "tmp/c\n", out
+  end
+
+  # #739: a library caller gets an empty result and the capture_only extra.
+  def test_runner_capture_only_returns_an_empty_result
+    with_project do |proj|
+      config = Mutineer::Config.new(sources: ["calculator.rb"], tests: ["calculator_strong_test.rb"],
+                                    project_root: proj, jobs: 1, capture_only: true)
+      aggregate, source_map, extras = Dir.chdir(proj) { Mutineer::Runner.execute(config) }
+      assert_equal 0, aggregate.total
+      assert_empty source_map
+      assert_equal({ capture_only: true, failed_test_files: [] }, extras)
+      assert_path_exists File.join(proj, ".mutineer/coverage.json")
+    end
+  end
+
+  # #739 review: a library caller of CLI.run gets the same guard as the argv
+  # path. With since set, the capture still runs and covers every source.
+  def test_cli_run_capture_only_with_since_captures_the_map
+    with_project do |proj|
+      init_git_project(proj)
+      config = Mutineer::Config.new(sources: ["calculator.rb"], tests: ["calculator_strong_test.rb"],
+                                    project_root: proj, jobs: 1, capture_only: true, since: "HEAD")
+      _, err = capture_io do
+        error = assert_raises(SystemExit) { Dir.chdir(proj) { Mutineer::CLI.run(config) } }
+        assert_equal 0, error.status
+      end
+      assert_includes err, "[mutineer] coverage map saved to .mutineer/coverage.json. No mutant ran."
+      assert_includes File.read(File.join(proj, ".mutineer/coverage.json")), "calculator.rb"
+    end
+  end
+
+  # #739 review: CLI.run with test_command and capture_only exits 2 before
+  # any mutant runs, and Runner.execute refuses it too.
+  def test_cli_run_capture_only_with_test_command_exits_two
+    with_project do |proj|
+      config = Mutineer::Config.new(sources: ["calculator.rb"], tests: ["calculator_strong_test.rb"],
+                                    project_root: proj, jobs: 1, capture_only: true,
+                                    test_command: "ruby %{files}")
+      _, err = capture_io do
+        error = assert_raises(SystemExit) { Dir.chdir(proj) { Mutineer::CLI.run(config) } }
+        assert_equal 2, error.status
+      end
+      assert_includes err, "mutineer: --capture-only cannot be combined with --test-command"
+      refute_match(/coverage map saved/, err)
+      config.capture_only = true
+      assert_raises(Mutineer::ConfigError) { Dir.chdir(proj) { Mutineer::Runner.execute(config) } }
+      # The sibling: a --coverage-from that an in-process boot run would reuse.
+      config.test_command = nil
+      config.boot = "calculator.rb"
+      config.coverage_from = "x/coverage.json"
+      assert_raises(Mutineer::ConfigError) { Dir.chdir(proj) { Mutineer::Runner.execute(config) } }
+    end
+  end
+
+  # #739 review: a test file that fails to load leaves a map that lacks its
+  # lines, so the capture exits 1, names the file, and prints no saved line.
+  def test_capture_only_with_a_test_file_that_fails_to_load_exits_one
+    with_project do |proj|
+      File.write(File.join(proj, "broken_test.rb"), "raise 'boom at load'\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--test", "broken_test.rb", "--capture-only", chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_match(/--capture-only: the capture failed for broken_test\.rb/, err)
+      refute_match(/coverage map saved/, err)
+      # #766 review: the run deletes the incomplete map it saved, so a later
+      # --coverage-from cannot reuse it as complete.
+      refute_path_exists File.join(proj, ".mutineer/coverage.json")
+    end
+  end
+
+  # #766 review: a missing require file stays a usage error, and an unknown
+  # operator, which the run ignores, does not stop the capture.
+  def test_capture_only_keeps_exit_two_for_a_missing_require_and_ignores_operators
+    with_project do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--require", "missing.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      refute_match(/could not read or save the coverage map/, err)
+      # A missing file inside the cache folder is not the map save either.
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--require", ".mutineer/missing.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      refute_match(/could not read or save the coverage map/, err)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--operators", "no_such_operator", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "[mutineer] --operators has no effect with --capture-only (no mutant runs); ignoring it."
+    end
+  end
+
+  # #766 review: a cache folder the run cannot write is a failed capture
+  # (exit 1), not a usage error (exit 2).
+  def test_capture_only_exits_one_when_the_map_cannot_be_saved
+    skip "root can write a read-only folder" if Process.uid.zero?
+    with_project do |proj|
+      cache = File.join(proj, "ro_cache")
+      FileUtils.mkdir_p(cache)
+      File.chmod(0o555, cache)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--cache-dir", "ro_cache", chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_match(/^mutineer: --capture-only could not read or save the coverage map: /, err)
+      refute_match(/coverage map saved/, err)
+      # A cache folder whose parent cannot be written: the error names the parent.
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--cache-dir", "ro_cache/x/.mutineer", chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_match(/^mutineer: --capture-only could not read or save the coverage map: /, err)
+    ensure
+      File.chmod(0o755, cache) if cache && File.directory?(cache)
+    end
+  end
+
+  # #739 review: a capture-only run with no test file exits 2 at the CLI's
+  # test check, and the hint leaves out --dry-run, which cannot go with
+  # --capture-only. Argv input exits earlier (no test found), so call execute.
+  def test_capture_only_without_a_test_exits_two_without_the_dry_run_hint
+    with_project do |proj|
+      config = Mutineer::Config.new(sources: ["calculator.rb"], tests: [], project_root: proj, capture_only: true)
+      _, err = capture_io do
+        error = assert_raises(SystemExit) { Mutineer::CLI.execute(config) }
+        assert_equal 2, error.status
+      end
+      assert_equal "mutineer: run requires at least one --test file\n", err
+      config.capture_only = false
+      _, err = capture_io { assert_raises(SystemExit) { Mutineer::CLI.execute(config) } }
+      assert_includes err, "(or use --dry-run)"
+    end
+  end
+
   def shared_capture_run(proj, *args)
     mutineer("run", *args, "--test", "alpha_test.rb", "--test", "beta_test.rb", "--strategy", "redefine",
              "--jobs", "1", "--format", "json", chdir: proj)
@@ -1346,6 +1635,13 @@ class CliTest < Minitest::Test
     _, err, status = mutineer("--ver")
     assert_equal 2, status.exitstatus
     assert_match(/\Amutineer: ambiguous option: --ver/, err)
+  end
+
+  # #739: --capture-only made --cap to --capture- ambiguous (STABILITY.md).
+  def test_capture_prefix_is_ambiguous
+    _, err, status = mutineer("run", "x.rb", "--cap", "5")
+    assert_equal 2, status.exitstatus
+    assert_match(/\Amutineer: ambiguous option: --cap/, err)
   end
 
   # The subcommands parse their own options; a malformed one exits 2 there too.

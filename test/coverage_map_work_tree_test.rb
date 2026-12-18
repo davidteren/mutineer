@@ -563,16 +563,19 @@ class CoverageMapWorkTreeTest < Minitest::Test
     assert_equal :full, kind(run, tests)
     assert_equal [format(CHANGED, "test/shelf_test.rb")], lines(run)
 
-    # A source of the saved map is in its loaded files too: the capture
-    # loads every source. So the dependency check catches this edit, with no
-    # reason line (limit #603).
+    # A source of the saved map that this run leaves out: the source list
+    # differs, so the run captures every test, and its reason line names
+    # the dropped file.
     teardown
     setup
     write_app
     build
     assert_includes JSON.parse(File.read(path(".mutineer/coverage.json")))["dependencies"].keys, "lib/shelf.rb"
     write("lib/shelf.rb", "class Shelf\n  def self.size\n    2 + 1\n  end\nend\n")
-    assert_equal :full, kind(build(sources: ["lib/card.rb"]))
+    run = build(sources: ["lib/card.rb"])
+    assert_equal :full, kind(run)
+    assert_includes lines(run), "[mutineer] coverage cache: the run's source list differs from the saved map " \
+                                "(it drops lib/shelf.rb); capturing every test."
   end
 
   # The cache folder is the project root: its coverage.json and the temporary
@@ -883,8 +886,9 @@ class CoverageMapWorkTreeTest < Minitest::Test
     [pr, build(root: pr, mutant_sources: %w[lib/shelf.rb])]
   end
 
-  # A same-line body edit: an added line changes the skeleton and captures
-  # every test (#597, reverted in #741).
+  # A method-body edit that keeps the line count, so only the tests that
+  # cover lib/shelf.rb capture again. An edit that adds a line changes the
+  # skeleton and captures every test (#597, reverted in #741).
   SHELF_BODY_EDIT = "class Shelf\n  def self.size\n    2 + 1\n  end\nend\n"
 
   # A method-body edit recaptures only the tests that

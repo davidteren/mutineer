@@ -69,6 +69,34 @@ class DaemonBackendContractTest < Minitest::Test
     assert_in_delta 2.5, timing[:clean_check_seconds]
   end
 
+  # #739 review: under --capture-only an empty daemon map says that the run
+  # stops, not that every mutant runs, and returns no map.
+  def test_capture_only_empty_daemon_map_says_the_run_stops
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => {}, "failed_test_files" => [] }
+    map = :unset
+    _, err = capture_io do
+      map = Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {},
+                                         capture_only: true)
+    end
+    assert_nil map
+    assert_includes err, "(empty map); --capture-only stops."
+    refute_match(/every mutant/, err)
+  end
+
+  # #739 review: under --capture-only an unchecked fallback raises with the
+  # capture-only consequence, not the one about every mutant.
+  def test_capture_only_unchecked_fallback_says_the_run_stops
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => {}, "error" => "boom", "fallback_unchecked" => true }
+    error = assert_raises(Mutineer::SmokeCheckError) do
+      Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {},
+                                   capture_only: true)
+    end
+    assert_includes error.message, "--capture-only stops. Fix the cause and run again."
+    refute_match(/every mutant/, error.message)
+  end
+
   # The JobPlan methods DaemonBackend calls across the module boundary.
   SHARED = %i[collect_jobs filter_since scope_since coverage_selection load_verdict test_load_roots source_dirs
               sweep_orphans abort_if_unclean!].freeze
