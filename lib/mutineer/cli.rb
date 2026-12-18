@@ -1192,7 +1192,7 @@ module Mutineer
 
     # Runs a capture-only run: builds and saves the coverage map, runs no
     # mutant, writes no report, and exits 0. A failed capture raises, and so
-    # does a test file whose capture failed: a later run does not reuse that map.
+    # does a test file whose capture failed: the saved map lacks its lines.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
@@ -1204,8 +1204,8 @@ module Mutineer
 
       failed = extras.fetch(:failed_test_files, [])
       if failed.any?
-        raise SmokeCheckError, "--capture-only: the capture failed for #{failed.join(', ')}, so a later run " \
-                               "does not reuse this map. Fix the load error and run again."
+        raise SmokeCheckError, "--capture-only: the capture failed for #{failed.join(', ')}, so the saved map " \
+                               "lacks the lines they cover. Fix the load error and run again."
       end
       warn "[mutineer] coverage map saved to #{config.cache_dir}/coverage.json. No mutant ran."
       exit 0
