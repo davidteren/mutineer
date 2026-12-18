@@ -571,8 +571,8 @@ class CallSuperclassReloadTest < Minitest::Test
   def test_the_report_counts_a_definition_a_second_load_skips
     doc, count = reload_json_report("or_constant.rb", "or_constant_test.rb")
     assert_operator count, :>=, 5
-      assert_equal count, doc["summary"]["unplaceable"]
-      assert_equal count, doc["unplaceable"].size
+    assert_equal count, doc["summary"]["unplaceable"]
+    assert_equal count, doc["unplaceable"].size
     assert_equal %w[BlockedCell#three? GuardedCell#two? NegatedCell#five? OrCell#one? StatedCell#four?],
                  doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
   end
@@ -583,7 +583,10 @@ class CallSuperclassReloadTest < Minitest::Test
   def test_reload_marks_the_other_guard_forms_unplaceable
     [["guard_forms.rb", "guard_forms_test.rb", %w[GuardFive#five? GuardOne#one? GuardThree#three? GuardTwo#two?]],
      ["guard_return.rb", "guard_return_test.rb", %w[GuardFour#four?]],
-     ["guard_return_else.rb", "guard_return_else_test.rb", %w[GuardEight#eight?]]].each do |source, test, skipped|
+     ["guard_return_else.rb", "guard_return_else_test.rb", %w[GuardEight#eight?]],
+     # #712: the guard's own `else` defines the constant, or the `return` is in a group.
+     ["guard_return_own_else.rb", "guard_return_own_else_test.rb", %w[GuardTen#ten?]],
+     ["guard_return_begin.rb", "guard_return_begin_test.rb", %w[GuardTwelve#twelve?]]].each do |source, test, skipped|
       doc, count = reload_json_report(source, test)
       assert_operator count, :>=, skipped.size
       assert_equal count, doc["summary"]["unplaceable"]
@@ -897,6 +900,30 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_equal ["killed"], redefine["GRow#big?"].uniq
   end
 
+  # #714: a constant set to `nil` or `false` does not stop the `||=`, so the
+  # guard does not raise and each mutant gets the verdict of a fresh process.
+  def test_reload_builds_an_or_constant_set_to_nil_or_false
+    sources = %w[lambda_or_nil.rb]
+    reload = run_strategy("reload", sources: sources, test: "lambda_or_nil_test.rb")
+    fresh = run_strategy("reload", sources: sources, test: "lambda_or_nil_test.rb",
+                                   test_command: "#{RbConfig.ruby} %{files}")
+    assert_equal({ "NilRow#big?" => ["killed"], "FalseRow#small?" => ["killed"] },
+                 reload.transform_values(&:uniq))
+    assert_equal fresh, reload
+  end
+
+  # #715: boot code set only the inner constant of a nested `||=`. The guard
+  # checks each `||=` that holds the mutant, so the mutant scores `error`, not
+  # a false survivor. Redefine kills it.
+  def test_reload_scores_error_when_boot_code_set_an_inner_or_constant
+    doc = run_report("reload", sources: %w[lambda_or_nested.rb], test: "lambda_or_nested_test.rb")
+    refute_empty doc["rows"]["NestInner#big?"]
+    assert_equal ["error"], doc["rows"]["NestInner#big?"].uniq
+    assert(doc["details"].all? { |detail| detail.match?(/NestInner is already set.*NEST_BUILD.*#655/m) }, doc["details"].inspect)
+    redefine = run_strategy("redefine", sources: %w[lambda_or_nested.rb], test: "lambda_or_nested_test.rb")
+    assert_equal ["killed"], redefine["NestInner#big?"].uniq
+  end
+
   # #655: the mechanism. The reload text of a mutant in the stored lambda
   # holds the guard directly before the store, and that of a mutant outside
   # it does not, also with a reach probe. Each text parses and keeps the
@@ -910,7 +937,7 @@ class CallSuperclassReloadTest < Minitest::Test
       mutated = source.byteslice(0...at) + replacement + source.byteslice((at + 1)..)
       [nil, "/tmp/mutineer-reach"].each do |reach_path|
         code, = Mutineer::JobPlan.reload_code(mutated, mutation, nil, source, reach_path: reach_path, reach_key: "k1")
-        assert_equal guarded, code.include?('raise_built("GRow", "G_BUILD") if defined?(GRow)); G_BUILD ='), code
+        assert_equal guarded, code.include?('raise_built("GRow", "G_BUILD") if defined?(GRow) && (::Mutineer::ReloadGuards.autoload_pending?([*Module.nesting, ::Object], :GRow) || GRow)); G_BUILD ='), code
         assert_empty Prism.parse(code).errors, code
         assert_equal source.lines.size, code.lines.size
       end
@@ -921,29 +948,66 @@ class CallSuperclassReloadTest < Minitest::Test
   # works inside a module body. Each text parses and keeps the line count.
   def test_the_reload_guard_names_a_path_write_and_a_store_in_a_module
     { "module M; end\nM::F = -> { M::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && (::Mutineer::ReloadGuards.autoload_pending?([M], :X) || M::X)); M::F =',
       "module M\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X)); F =',
+        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X) && (::Mutineer::ReloadGuards.autoload_pending?([*Module.nesting, ::Object], :X) || X)); F =',
       "module M; end\nM::F = -> { M::\n  X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && (::Mutineer::ReloadGuards.autoload_pending?([M], :X) || M::X)); M::F =',
       "module M; end\nM::F = -> { M:: # c\n  X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X) && (::Mutineer::ReloadGuards.autoload_pending?([M], :X) || M::X)); M::F =',
       "::F = -> { ::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("::X", "::F") if defined?(::X)); ::F =',
+        '(::Mutineer::ReloadGuards.raise_built("::X", "::F") if defined?(::X) && (::Mutineer::ReloadGuards.autoload_pending?([::Object], :X) || ::X)); ::F =',
       "module SelfX; F = -> { self::X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("self::X", "F") if defined?(self::X)); F =',
+        '(::Mutineer::ReloadGuards.raise_built("self::X", "F") if defined?(self::X) && (::Mutineer::ReloadGuards.autoload_pending?([self], :X) || self::X)); F =',
       "module SelfF; self::F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("X", "self::F") if defined?(X)); self::F =',
+        '(::Mutineer::ReloadGuards.raise_built("X", "self::F") if defined?(X) && (::Mutineer::ReloadGuards.autoload_pending?([*Module.nesting, ::Object], :X) || X)); self::F =',
       "module LVar; end\nm = LVar; m::F = -> { LVar::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("LVar::X", "F") if defined?(LVar::X)); m::F =' }.each do |source, guard|
+        '(::Mutineer::ReloadGuards.raise_built("LVar::X", "F") if defined?(LVar::X) && (::Mutineer::ReloadGuards.autoload_pending?([LVar], :X) || LVar::X)); m::F =' }.each do |source, guard|
       at = source.index("v > 1") + 2
       mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
       mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
       code, = Mutineer::JobPlan.reload_code(mutated, mutation, nil, source)
       assert_includes code, guard
+      assert_equal 1, code.scan("raise_built").size, code
       assert_empty Prism.parse(code).errors, code
       assert_equal source.lines.size, code.lines.size
     end
+  end
+
+  # #714: the guard does not read a constant whose autoload has not run, as
+  # that read would run it before the tests. It raises instead, and the
+  # autoload stays pending. A constant the autoload sets to `nil` would
+  # otherwise pass the guard with the autoload already done.
+  def test_the_reload_guard_raises_for_a_pending_autoload_without_running_it
+    source = "F714 = -> { Auto714 ||= Struct.new(:v) { def big? = v > 1 } }\n"
+    at = source.index("v > 1") + 2
+    mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
+    code, = Mutineer::JobPlan.reload_code(source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..), mutation, nil, source)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "auto714.rb"), "Auto714 = nil\n")
+      File.write(File.join(dir, "mutant.rb"), code)
+      Object.autoload(:Auto714, File.join(dir, "auto714.rb"))
+      error = assert_raises(RuntimeError) { load File.join(dir, "mutant.rb") }
+      assert_match(/Auto714 is already set/, error.message)
+      assert Object.autoload?(:Auto714), "the guard ran the autoload"
+    end
+  ensure
+    Object.send(:remove_const, :Auto714) if Object.const_defined?(:Auto714, false)
+    Object.send(:remove_const, :F714) if Object.const_defined?(:F714, false)
+  end
+
+  # #714: the nearest scope that has the name decides. A set constant in
+  # the module shadows an outer autoload, and an autoload in the module is
+  # pending under a set outer constant.
+  def test_autoload_pending_takes_the_nearest_scope_that_has_the_name
+    inner = Module.new
+    outer = Module.new
+    outer.autoload(:Shade714, "/nonexistent/shade714.rb")
+    inner.const_set(:Shade714, false)
+    refute Mutineer::ReloadGuards.autoload_pending?([inner, outer], :Shade714)
+    assert Mutineer::ReloadGuards.autoload_pending?([outer, inner], :Shade714)
+    assert Mutineer::ReloadGuards.autoload_pending?([Module.new, outer], :Shade714)
+    refute Mutineer::ReloadGuards.autoload_pending?([Module.new, nil], :Shade714)
   end
 
   # #655: the hook-def path ({JobPlan.hook_mutant}) gets the guard too, at
@@ -952,7 +1016,7 @@ class CallSuperclassReloadTest < Minitest::Test
   # a file with a concern hook call has no deferred `||=` (#655). So the
   # test sets the hook call by hand.
   def test_the_reload_text_of_a_hook_def_guards_a_constant_the_stored_lambda_builds
-    guard = '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X)); F ='
+    guard = '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X) && (::Mutineer::ReloadGuards.autoload_pending?([*Module.nesting, ::Object], :X) || X)); F ='
     { "module HookAfter\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" => "Struct.new(:v)",
       "HookBefore = Struct.new(:a) do\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
         "Struct.new(:a)" }.each do |source, hook_text|
@@ -979,7 +1043,7 @@ class CallSuperclassReloadTest < Minitest::Test
   # #655: test the rule, not the example. For every mutant of the stored-lambda
   # fixtures, the reload text parses and keeps the line count of the source.
   def test_every_stored_lambda_mutant_has_a_reload_text_that_parses
-    %w[lambda_or_builder.rb lambda_or_boot.rb].each do |file|
+    %w[lambda_or_builder.rb lambda_or_boot.rb lambda_or_nil.rb lambda_or_nested.rb].each do |file|
       path = File.join(ROOT, file)
       source = File.binread(path)
       Mutineer::Project.discover([path]).each do |subject|
@@ -1085,6 +1149,14 @@ class CallSuperclassReloadTest < Minitest::Test
   STALE_SUPERCLASSES = {
     "const_set(:Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
     "const_set(name, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    # #699: a `send` with a computed method name may be that `const_set`.
+    "send(m, :Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    "send(m, :Base)\nclass Q < Class.new(Base)\nend\n" => :wrapped,
+    # The narrow #699 rule: a splat or a computed second argument is not taken
+    # as a `const_set`, though `send(m, name, make)` may be one. Counting it
+    # would rebuild every builder of a file with common delegation (#699 open).
+    "public_send(m, *args)\nclass Point < Struct.new(:x)\nend\n" => :wrapped,
+    "send(m, name, make)\nclass Q < Class.new(Base)\nend\n" => :wrapped,
     "Errs.const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :wrapped,
     "const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :as_written,
     "Object.const_set(name, make)\nclass Q < Class.new(::StandardError)\nend\n" => :as_written,
