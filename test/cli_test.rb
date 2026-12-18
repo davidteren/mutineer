@@ -430,12 +430,12 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--require", "missing.rb", chdir: proj)
       assert_equal 2, status.exitstatus, err
-      refute_match(/could not save the coverage map/, err)
+      refute_match(/could not read or save the coverage map/, err)
       # A missing file inside the cache folder is not the map save either.
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--require", ".mutineer/missing.rb", chdir: proj)
       assert_equal 2, status.exitstatus, err
-      refute_match(/could not save the coverage map/, err)
+      refute_match(/could not read or save the coverage map/, err)
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--operators", "no_such_operator", chdir: proj)
       assert_equal 0, status.exitstatus, err
@@ -446,6 +446,7 @@ class CliTest < Minitest::Test
   # #766 review: a cache folder the run cannot write is a failed capture
   # (exit 1), not a usage error (exit 2).
   def test_capture_only_exits_one_when_the_map_cannot_be_saved
+    skip "root can write a read-only folder" if Process.uid.zero?
     with_project do |proj|
       cache = File.join(proj, "ro_cache")
       FileUtils.mkdir_p(cache)
@@ -453,13 +454,13 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--cache-dir", "ro_cache", chdir: proj)
       assert_equal 1, status.exitstatus, err
-      assert_match(/^mutineer: --capture-only could not save the coverage map: /, err)
+      assert_match(/^mutineer: --capture-only could not read or save the coverage map: /, err)
       refute_match(/coverage map saved/, err)
       # A cache folder whose parent cannot be written: the error names the parent.
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--cache-dir", "ro_cache/x/.mutineer", chdir: proj)
       assert_equal 1, status.exitstatus, err
-      assert_match(/^mutineer: --capture-only could not save the coverage map: /, err)
+      assert_match(/^mutineer: --capture-only could not read or save the coverage map: /, err)
     ensure
       File.chmod(0o755, cache) if cache && File.directory?(cache)
     end

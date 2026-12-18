@@ -1217,8 +1217,8 @@ module Mutineer
 
         failed = extras.fetch(:failed_test_files, [])
         if failed.any?
-          raise SmokeCheckError, "--capture-only: the capture failed for #{failed.join(', ')}, so the saved map " \
-                                 "lacks the lines they cover. Fix the cause (a load error, a timeout or a crash) and run again."
+          raise SmokeCheckError, "--capture-only: the capture failed for #{failed.join(', ')}, so the map would " \
+                                 "lack the lines they cover; the run deleted it. Fix the cause (a load error, a timeout or a crash) and run again."
         end
       rescue SystemCallError => e
         # Only the cache folder or the map save is a failed capture (#766); a
@@ -1226,7 +1226,7 @@ module Mutineer
         raise unless !File.directory?(cache) || e.message.include?(map)
 
         File.delete(map) if map_signature(map) != before && File.file?(map)
-        raise SmokeCheckError, "--capture-only could not save the coverage map: #{Redaction.text(e.message)}"
+        raise SmokeCheckError, "--capture-only could not read or save the coverage map: #{Redaction.text(e.message)}"
       rescue SmokeCheckError
         # A map this run saved is incomplete; a later --coverage-from must not reuse it (#766).
         File.delete(map) if map_signature(map) != before && File.file?(map)
