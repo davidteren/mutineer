@@ -241,9 +241,13 @@ module Mutineer
       # run, since the boot defined the methods before the test. Standalone
       # capture clears the load snapshot before the test, so it does not either.
       # Ruby counts no line when an endless method runs, so without this its
-      # mutants would be `no_coverage` even when a test calls it. A line where
-      # more than one method starts is not counted: the map keys tests by line,
-      # so the test would also be credited with the methods it did not call.
+      # mutants would be `no_coverage` even when a test calls it. Ruby records
+      # one entry for each owner of a def, so `module_function`, or a def in a
+      # block that runs for two classes, gives two entries with the same line
+      # and column. Those are one def, and their calls add up (#743). A line
+      # where two different defs start (two columns) is not counted: the map
+      # keys tests by line, so the test would also be credited with the method
+      # it did not call.
       #
       # @api private
       # @param data [Hash] `Coverage` result for one file, with `:lines` and
@@ -256,29 +260,30 @@ module Mutineer
         return lines unless lines && methods
 
         lines = lines.dup
-        entries = method_call_entries(methods)
-        starts = entries.map(&:first).tally
-        entries.each do |line, count|
+        calls = Hash.new(0)
+        method_call_entries(methods).each { |line, column, count| calls[[line, column]] += count }
+        starts = calls.keys.map(&:first).tally
+        calls.each do |(line, _column), count|
           lines[line - 1] = [lines[line - 1].to_i, count].max if count.positive? && starts[line] == 1
         end
         lines
       end
 
-      # Start line and call count for each method in a Coverage method table.
-      # A Hash is the live Coverage result. An Array is the JSON shape
-      # `[line, column, count]` from {#test_coverage_assignment}.
+      # Start line, start column and call count for each method in a Coverage
+      # method table. A Hash is the live Coverage result. An Array is the JSON
+      # shape `[line, column, count]` from {#test_coverage_assignment}.
       #
       # @api private
       # @param methods [Hash, Array] method counts.
-      # @return [Array<Array(Integer, Integer)>] `[start_line, count]` pairs.
+      # @return [Array<Array(Integer, Integer, Integer)>] `[start_line, start_column, count]` rows.
       def method_call_entries(methods)
         if methods.is_a?(Hash)
-          methods.map { |key, count| [key[2], count.to_i] }
+          methods.map { |key, count| [key[2], key[3], count.to_i] }
         else
           Array(methods).filter_map do |row|
             next unless row.is_a?(Array) && row.size >= 3 && row[0].is_a?(Integer) && row[2].is_a?(Numeric)
 
-            [row[0], row[2].to_i]
+            [row[0], row[1], row[2].to_i]
           end
         end
       end

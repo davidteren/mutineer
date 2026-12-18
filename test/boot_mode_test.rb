@@ -166,6 +166,17 @@ class BootModeTest < Minitest::Test
     end
   end
 
+  # #743: a one-line `module_function` method was read as no_coverage under
+  # --boot, because Ruby records it twice and the def line counted as shared.
+  %w[reload redefine].each do |strategy|
+    define_method(:"test_#{strategy}_covers_a_one_line_module_function_method") do
+      counts = run_forked(File.join(MF, "mf_greeter.rb"), [File.join(MF, "mf_greeter_test.rb")],
+                          boot: File.join(MF, "boot.rb"), strategy: strategy, root: MF, operators: ["return_nil"])
+      assert_equal({ "killed" => 2, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] },
+                   counts)
+    end
+  end
+
   def test_strong_suite_kills_every_covered_mutant
     Dir.mktmpdir("mutineer-boot") do |cache|
       agg = run_boot(STRONG, cache_dir: cache)
