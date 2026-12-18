@@ -1708,6 +1708,14 @@ class ProjectTest < Minitest::Test
     # #715: boot code that called `F` keeps the first `G`, which the guard
     # at `F` cannot see, so a `||=` in a nested stored lambda stays marked.
     m82: "F = -> { G = -> { X ||= Struct.new(:a) { def m82 = 1 } }; nil }\n",
+    m83: "F = -> { G = -> { X ||= Struct.new(:a) { def m83 = 1 } } }\n",
+    m84: "F = -> { G = lambda { X ||= Struct.new(:a) { def m84 = 1 } }; nil }\n",
+    m85: "F = -> { G = proc { X ||= Struct.new(:a) { def m85 = 1 } }; nil }\n",
+    m86: "F = -> { G = (-> { X ||= Struct.new(:a) { def m86 = 1 } }); nil }\n",
+    m87: "F = -> { @g = Proc.new { X ||= Struct.new(:a) { def m87 = 1 } }; nil }\n",
+    # #715: fails closed. The walk does not tell a lambda called at once
+    # from one that boot code keeps, so every nested lambda stays marked.
+    n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n",
     # #655: the reload text checks `defined?` at the lambda store, and this
     # constant has another scope there, so it stays marked.
     m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",
@@ -1768,7 +1776,6 @@ class ProjectTest < Minitest::Test
     # #615: a `||=` in a lambda the load only stores runs after the load.
     n7: "F = -> { X ||= Struct.new(:a) do def n7; end end }\n",
     n8: "module M; end\nM::F = -> { M::X ||= Struct.new(:a) do def n8; end end }\n",
-    n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n",
     n10: "module M\n  F = -> { X ||= Struct.new(:a) do def n10; end end }\n  Y = 1\nend\n",
     n11: "F = -> { X ||= Struct.new(:a) do def n11; end end }\nMAGIC = \"\\xFF\\xD8\"\n",
     # The allow list: `require`, `attr_*`, visibility calls and class builders.

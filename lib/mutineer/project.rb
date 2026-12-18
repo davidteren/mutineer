@@ -597,8 +597,9 @@ module Mutineer
     # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is
     # a store under a `rescue` clause, a `rescue` modifier or an `ensure`,
     # which could swallow that check (#655). A store inside another stored
-    # lambda is left out too, with its `||=` writes: the outer store's guard
-    # does not see a call of the inner lambda that boot code kept (#715).
+    # lambda is left out too, and so is a write in any lambda or block in the
+    # stored lambda: boot code can keep that inner callable from an earlier
+    # call, and the guard at the outer store does not see a test call it (#715).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
@@ -633,9 +634,9 @@ module Mutineer
           found = lambda_stores(node, node.equal?(program.statements))
           # A store in a stored body runs again on each call of the outer
           # lambda, so its guard would raise on the second call (a false
-          # kill, #715). Its `||=` stays out (see below).
+          # kill, #715). Its `||=` stays out ({or_writes}).
           no_guard = rescued || stored
-          stores.concat(found.map { |store| [store, no_guard, stored] })
+          stores.concat(found.map { |store| [store, no_guard] })
           found.each { |store| bodies << store.value }
         end
         node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child), rescued] }
@@ -644,13 +645,8 @@ module Mutineer
       # every stored body, and a named one may run at load (`case 1 when G`).
       return [] if stores.any? { |store, _| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
 
-      # A nested lambda keeps the value of its first call, so a guard at the
-      # outer store does not see a nested `||=` the tests reach through it
-      # (a false survivor): it stays out, so it stays `unplaceable`.
-      nested = stores.filter_map { |store, _, stored| store.value.location if stored }
       stores.reject { |_, no_guard| no_guard }.flat_map do |store, _|
-        or_writes(store.value).reject { |write| nested.any? { |at| at.start_offset <= write.location.start_offset && write.location.end_offset <= at.end_offset } }
-                              .map { |write| [write, store] }
+        or_writes(store.value.body).map { |write| [write, store] }
       end
     end
 
@@ -701,15 +697,21 @@ module Mutineer
       end.map(&:first)
     end
 
+    # The nodes whose `||=` writes {or_writes} leaves out: a constant scope of
+    # their own, or a callable that boot code may keep from an earlier call
+    # of the stored lambda (#715).
+    OR_WRITE_STOPS = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode, Prism::LambdaNode,
+                      Prism::BlockNode].freeze
+
     # The constant `||=` writes in `node`, at any depth, that have the
     # constant scope of `node`: not inside a `class`, `module` or `class << x`
-    # statement, and not on a path whose parent is not a {constant_scope?}
-    # (#655).
+    # statement, a lambda or a block ({OR_WRITE_STOPS}), and not on a path
+    # whose parent is not a {constant_scope?} (#655, #715).
     #
     # @param node [Prism::Node]
     # @return [Array<Prism::Node>]
     def self.or_writes(node)
-      return [] if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::SingletonClassNode)
+      return [] if node.nil? || OR_WRITE_STOPS.any? { |type| node.is_a?(type) }
 
       own = node.is_a?(Prism::ConstantOrWriteNode) ||
             (node.is_a?(Prism::ConstantPathOrWriteNode) && constant_scope?(node.target.parent)) ? [node] : []

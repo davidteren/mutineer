@@ -329,8 +329,8 @@ than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). When no muta
 one such `error` is enough to exit 1. The check sees the constant only at
 the scope of the lambda store, so a `||=` under a `class`, `module` or `class << x` statement in the
 lambda, or one whose target has a parent that is not a constant (`m::Cell ||=`), stays `unplaceable`, as
-does one in a lambda that is stored inside another stored lambda (#715), as
-does a store under a `rescue` clause, a `rescue` modifier or an `ensure`, which could swallow the check. The nested lambda case marks no method in 49,833 Ruby files of installed gems; no Rails app count was measured. Names match by their last part, so `defined?(A::Cell)` matches a write of
+does one in a lambda or block inside the stored lambda (#715), as
+does a store under a `rescue` clause, a `rescue` modifier or an `ensure`, which could swallow the check. The nested lambda and block case marks no method in 49,837 Ruby files of installed gems; no Rails app count was measured. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 branch that runs once the name is defined. Any other guard is not marked, so a mutant there can still
