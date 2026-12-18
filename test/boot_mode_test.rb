@@ -110,6 +110,62 @@ class BootModeTest < Minitest::Test
                  counts)
   end
 
+  # #742 under redefine: the parent loads a source that the boot file left
+  # unloaded. Before the fix, a missing class gave an error for each mutant.
+  def test_redefine_loads_a_source_whose_class_the_boot_file_did_not_define
+    counts = run_forked(File.join(REQ_LIB, "boot_require/calc.rb"), [File.join(REQ, "test/calc_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "redefine", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  # The module exists after boot, the method does not: before the fix the
+  # test's require loaded the original over each mutant (3 survivors).
+  def test_redefine_mutant_of_a_module_method_survives_a_test_that_requires_its_source
+    counts = run_forked(File.join(REQ_LIB, "boot_require/extra.rb"), [File.join(REQ, "test/extra_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "redefine", root: REQ)
+    assert_one_true_survivor(counts, line: 5)
+  end
+
+  def test_redefine_mutant_survives_when_the_boot_file_used_load
+    counts = run_forked(File.join(REQ_LIB, "boot_require/loaded.rb"), [File.join(REQ, "test/loaded_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_load.rb"), strategy: "redefine", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  # The parent loads the file, so its file-level call is a load line and the
+  # mutant reads ran_at_load, as without --boot. A load in the child only
+  # would make it a silent survivor.
+  def test_redefine_marks_a_method_that_only_file_level_code_calls_as_ran_at_load
+    counts = run_forked(File.join(REQ_LIB, "boot_require/rated.rb"), [File.join(REQ, "test/rated_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "redefine", root: REQ,
+                        operators: ["return_nil"])
+    assert_equal({ "killed" => 0, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 1, "survivor_lines" => [] },
+                 counts)
+  end
+
+  # A source that raises at file level does not stop the owner preload.
+  def test_preload_owners_survives_a_source_that_raises_while_it_loads
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "raises_742.rb")
+      File.write(src, "module Raises742\n  def self.value = 1\nend\nraise 'file-level failure'\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        writer.write("ok")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok", out
+    end
+  end
+
   def test_strong_suite_kills_every_covered_mutant
     Dir.mktmpdir("mutineer-boot") do |cache|
       agg = run_boot(STRONG, cache_dir: cache)

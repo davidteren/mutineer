@@ -486,16 +486,27 @@ module Mutineer
     # class-body calls load lines, the same as an eager load. A constant that
     # fails to load stays lazy.
     #
+    # It then loads a source file that the boot file left unloaded
+    # ({Isolation.ensure_source_loaded}), so the file-level calls of that file
+    # are load lines too, and a test's own `require` of it does nothing (#742).
+    # A file that raises while it loads stays unloaded here, and the mutant's
+    # child raises the same error.
+    #
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
     def self.preload_owners(config)
       Project.discover(config.sources).each do |subject|
         next if subject.owner_unknown
 
-        Isolation.nesting_keywords(subject.lexical_namespace)
-        # The owner itself, as the child resolves it: a Class.new block owner
-        # has no lexical namespace.
-        Object.const_get(subject.namespace.join("::")) unless subject.namespace.empty?
+        begin
+          Isolation.nesting_keywords(subject.lexical_namespace)
+          # The owner itself, as the child resolves it: a Class.new block owner
+          # has no lexical namespace.
+          Object.const_get(subject.namespace.join("::")) unless subject.namespace.empty?
+        rescue StandardError, ScriptError
+          nil
+        end
+        Isolation.ensure_source_loaded(subject)
       rescue StandardError, ScriptError
         nil
       end

@@ -268,8 +268,12 @@ module Mutineer
 
     # Redefine strategy: extract just the enclosing DefNode, apply the mutation
     # to that snippet, wrap it in its real namespace, and `load` only that one
-    # method back into the running process. No file-level side effects re-run.
-    # Child-only.
+    # method back into the running process. Child-only.
+    #
+    # It first makes sure the subject's file is loaded
+    # ({ensure_source_loaded}). In a run, the parent loaded that file before
+    # the fork, so no file-level code runs again in the child. If the parent
+    # could not load it, the load error leaves this method.
     #
     # The snippet keeps its own `def self.x` for singletons, so the namespace
     # wrapper redefines instance and singleton methods correctly without any
@@ -290,6 +294,7 @@ module Mutineer
       # namespace constants resolve exactly as the reload strategy would. A
       # bare redefinition on the owner would collapse Module.nesting to [owner]
       # and raise NameError on such constants (C2 scope-collapse).
+      ensure_source_loaded(subject)
       keywords = nesting_keywords(subject.lexical_namespace)
       prefix   = keywords.map { |kw, name| "#{kw} #{name}" }.join("\n")
       prefix  += "\n" unless prefix.empty?
@@ -428,7 +433,8 @@ module Mutineer
 
     # The file the live method was defined in, when that method is `subject`'s
     # own. An inherited method, or a method that is not defined yet, returns nil
-    # so {anchor_file} uses the subject path.
+    # so {anchor_file} uses the subject path, and {ensure_source_loaded}
+    # requires the subject's file.
     #
     # @api private
     # @param subject [Mutineer::Subject] the method being redefined.
@@ -442,6 +448,28 @@ module Mutineer
       method.source_location&.first
     rescue NameError
       nil
+    end
+
+    # Makes sure the subject's file is loaded, and recorded as loaded, before one
+    # of its methods is redefined. With a boot file the parent does not require
+    # the sources. A test that requires the source itself would then load the
+    # original method over the mutant (#742). A file whose method is already
+    # defined from it is only recorded as loaded: its file-level code does not
+    # run again. A file that is not on disk is left alone. An error that the
+    # file raises while it loads is not rescued here.
+    #
+    # @api private
+    # @param subject [Mutineer::Subject] the method to redefine.
+    # @return [void]
+    def self.ensure_source_loaded(subject)
+      return unless File.file?(subject.file)
+
+      defined_in = defined_path(subject)
+      if defined_in && same_file?(defined_in, subject.file)
+        ConcernBlocks.mark_loaded(subject.file)
+      else
+        require(ConcernBlocks.real_path(subject.file))
+      end
     end
 
     # Whether `left` and `right` are the same file after resolving symlinks.

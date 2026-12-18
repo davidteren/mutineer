@@ -589,4 +589,60 @@ class IsolationTest < Minitest::Test
       refute_path_exists marker
     end
   end
+
+  # #742: writes a source file with a file-level run counter and yields its
+  # path and its one subject. Each test runs the call in a fork.
+  def with_ensure_source(body = "")
+    Dir.mktmpdir("mutineer-742") do |dir|
+      path = File.join(dir, "ensure_loaded_742.rb")
+      File.write(path, "$ensure_742_runs = ($ensure_742_runs || 0) + 1\n" \
+                       "module Ensure742\n  def self.value = 1\nend\n#{body}")
+      yield path, Mutineer::Project.discover([path]).first
+    end
+  end
+
+  def test_ensure_source_loaded_requires_a_file_that_is_not_loaded
+    with_ensure_source do |path, subject|
+      result = Mutineer::Isolation.run do
+        Mutineer::Isolation.ensure_source_loaded(subject)
+        defined?(Ensure742) && $LOADED_FEATURES.count(File.realpath(path)) == 1 ? 0 : 1
+      end
+      assert_predicate result, :survived?, "the file is required and recorded once"
+    end
+  end
+
+  def test_ensure_source_loaded_only_records_a_file_loaded_with_load
+    with_ensure_source do |path, subject|
+      result = Mutineer::Isolation.run do
+        load path
+        Mutineer::Isolation.ensure_source_loaded(subject)
+        $ensure_742_runs == 1 && require(path) == false ? 0 : 1
+      end
+      assert_predicate result, :survived?, "file-level code does not run again"
+    end
+  end
+
+  def test_ensure_source_loaded_leaves_a_file_that_is_not_on_disk
+    with_ensure_source do |path, subject|
+      File.delete(path)
+      result = Mutineer::Isolation.run do
+        before = $LOADED_FEATURES.dup
+        Mutineer::Isolation.ensure_source_loaded(subject)
+        $LOADED_FEATURES == before ? 0 : 1
+      end
+      assert_predicate result, :survived?, "a missing file is left alone"
+    end
+  end
+
+  def test_ensure_source_loaded_raises_the_error_of_the_file
+    with_ensure_source("raise 'file-level failure 742'\n") do |_path, subject|
+      result = Mutineer::Isolation.run do
+        Mutineer::Isolation.ensure_source_loaded(subject)
+        1
+      rescue RuntimeError => e
+        e.message == "file-level failure 742" ? 0 : 1
+      end
+      assert_predicate result, :survived?, "the caller gets the file's own error"
+    end
+  end
 end
