@@ -84,7 +84,7 @@ module Mutineer
       scoped = Set.new
       opened = Set.new
       reset = Set.new
-      named = {}.compare_by_identity
+      named = named_scopes(program)
       nodes = [[program, false, nil, nil, false]]
       while ((node, nested, lexical, receiver, in_class) = nodes.pop)
         nodes.concat(write_children(node, nested).map do |child, inner|
@@ -270,17 +270,58 @@ module Mutineer
     # @param child [Prism::Node]
     # @param lexical [Symbol, nil] the lexical namespace of `node`.
     # @param receiver [Symbol, nil] the `self` namespace of `node`.
-    # @param named [Hash{Prism::BlockNode => Symbol}] by identity; filled here.
+    # @param named [Hash{Prism::BlockNode => Symbol}] by identity; filled
+    #   here. Its {ALIASED} key holds {aliased_constant_names} of the file:
+    #   such a block keeps {NEW_CLASS_SCOPE}, as `Alias = X` lets a write
+    #   name `X` by another name (`Alias::Y = Module.new`).
     # @return [Array(Symbol, Symbol)]
     def self.named_child_scopes(node, child, lexical, receiver, named)
       if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value) &&
-         node.value.receiver.name != :Module && node.value.block.is_a?(Prism::BlockNode)
+         node.value.receiver.name != :Module && node.value.block.is_a?(Prism::BlockNode) &&
+         !named.fetch(ALIASED).include?(defined_constant_name(node))
         named[node.value.block] = defined_constant_name(node)
       end
       lexical, self_scope = child_scopes(node, child, lexical, receiver)
       [lexical, named.fetch(child, self_scope)]
     end
     private_class_method :named_child_scopes
+
+    # The key of the `named` hash of {named_child_scopes} that holds the
+    # {aliased_constant_names} of the file.
+    ALIASED = :aliased
+
+    # A new `named` hash for {named_child_scopes}, by identity, with the
+    # {aliased_constant_names} of `program` under {ALIASED}.
+    #
+    # @param program [Prism::ProgramNode]
+    # @return [Hash]
+    def self.named_scopes(program)
+      {}.compare_by_identity.merge!(ALIASED => aliased_constant_names(program))
+    end
+    private_class_method :named_scopes
+
+    # The last names of the constants that `program` gives to another name:
+    # the whole value of a constant write or the value of a `const_set`
+    # (`Alias = X`, `Alias = NS::X`, `const_set(:Alias, X)`).
+    #
+    # @param program [Prism::ProgramNode]
+    # @return [Set<Symbol>]
+    def self.aliased_constant_names(program)
+      names = Set.new
+      nodes = [program]
+      while (node = nodes.pop)
+        nodes.concat(node.compact_child_nodes)
+        value = if CONSTANT_WRITES.any? { |type| node.is_a?(type) }
+                  node.value
+                elsif node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
+                  args = node.arguments&.arguments || []
+                  SEND_CALLS.include?(node.name) ? args[2] : args[1]
+                end
+        names << value.name if value.is_a?(Prism::ConstantReadNode) || value.is_a?(Prism::ConstantPathNode)
+      end
+      names
+    end
+    private_class_method :aliased_constant_names
 
     # Whether `child` of `node` is inside a class or singleton class body,
     # given `in_class` for `node` (#734). A bare constant read there may find
@@ -1169,7 +1210,7 @@ module Mutineer
     def self.rebuilt_names(program, unkept = unkept_constant_names(program))
       defs = Set.new
       constants = Set.new
-      named = {}.compare_by_identity
+      named = named_scopes(program)
       nodes = [[program, false, nil, false]]
       while ((node, nested, receiver, in_named) = nodes.pop)
         nodes.concat(write_children(node, nested).map do |child, inner|

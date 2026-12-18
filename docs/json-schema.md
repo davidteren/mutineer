@@ -218,7 +218,8 @@ the class again on each load (#699):
   (`X = Class.new do ... end`, also `Struct.new` and `Data.define`, not `Module.new`), it writes only
   into `X`: then only a builder written into `X` is left as written, and an argument counts only when it
   can read a constant of `X` (a path with a parent other than `Object`, such as `X::Base`, or a bare name
-  in a `class` body) (#734). A constant with a data literal
+  in a `class` body) (#734). When the file gives `X` another name (`Alias = X`), a write may name `X` by
+  that alias, so the block counts as any new class again. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
