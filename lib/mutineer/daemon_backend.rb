@@ -372,8 +372,16 @@ module Mutineer
       unless data && !(data["map"] || {}).empty?
         reason = data.is_a?(Hash) && data["error"] ? data["error"] : "empty map"
         warn_coverage_fallback(reason, narrowed: narrowed)
-        # Every reply ran a clean check. No reply means the daemon died mid-build.
+        # A reply with an error ran the fallback check (#729). No reply means
+        # the daemon died mid-build (#733).
         on_unchecked&.call unless data.is_a?(Hash)
+        # As in process: no coverage and a failed capture stops the run. The
+        # combined check left those files out, so they are unchecked.
+        if data.is_a?(Hash) && data["error"].nil? && Array(data["failed_test_files"]).any?
+          JobPlan.abort_if_unclean!(CoverageMap.from_data(map: {}, failed_test_files: data["failed_test_files"],
+                                                          project_root: config.project_root),
+                                    framework: config.framework)
+        end
         # No narrowing ({job_result} runs every test), but the lines and
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
