@@ -145,7 +145,8 @@ class ContinuationSurvivorTest < Minitest::Test
       err = File.open(File.join(dir, "err"), "w")
       err.sync = true
       db = Object.new
-      def db.after_fork(*, **) = nil
+      calls = File.join(dir, "calls")
+      db.define_singleton_method(:after_fork) { |_worker, _schema, seed: false| File.write(calls, "#{seed}\n", mode: "a") }
       { errio: err, worker_db: db, slot_ready: {}, source_dirs: [dir], framework: "minitest",
         shared_databases: [], schema_path: nil }.each { |name, value| daemon.instance_variable_set(:"@#{name}", value) }
       early = File.join(dir, "early_test.rb")
@@ -159,6 +160,13 @@ class ContinuationSurvivorTest < Minitest::Test
       reply = daemon.send(:run_mutant, "id" => -1, "worker" => 0, "timeout" => 30, "payload" => nil, "tests" => [green])
       assert_equal "survived", reply["verdict"]
       refute daemon.instance_variable_get(:@slot_ready)[0], "the check's writes must not reach the first mutant"
+      src = File.join(dir, "subject.rb")
+      File.write(src, "SUBJECT = 1\n")
+      payload = { "source_file" => src, "code" => "SUBJECT = 2\n" }
+      reply = daemon.send(:run_mutant, "id" => 1, "worker" => 0, "timeout" => 30, "payload" => payload, "tests" => [green])
+      assert_equal "survived", reply["verdict"], File.read(err.path)
+      assert_equal %w[true true true], File.readlines(calls, chomp: true), "the first mutant seeds the slot again"
+      assert daemon.instance_variable_get(:@slot_ready)[0]
     end
   ensure
     saved&.each { |name, value| daemon.instance_variable_set(name, value) }
