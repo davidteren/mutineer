@@ -234,9 +234,8 @@ its test.
     larger than the size above.
 - A limit that you leave in place for one of these reasons gets an issue.
   Name its number in the change (see "Shift-left rules" below). A limit that
-  the user sees as an error or a warning, or that a maintainer accepted in
-  writing on the pull request, is still tracked in an issue, but it is not a
-  reason to leave a small fix undone.
+  the user sees as an error or a warning is still tracked in an issue, but
+  that is not a reason to leave a small fix undone.
 
 **Sweep the backlog you touch.** Before the review of your diff, list the
 open issues labelled `backlog` that name a file your pull request changes

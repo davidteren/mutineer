@@ -24,9 +24,8 @@ conventions:
       projects first, or is in an area the change does not touch or is larger
       than the size above. Name that reason in the issue and in the pull request body. A limit that you leave
       in place for one of these reasons gets an issue. A limit that the user
-      sees as an error or a warning, or that a maintainer accepted in
-      writing, is still tracked in an issue, but it is not a reason to leave
-      a small fix undone. Before review, sweep the open `backlog`
+      sees as an error or a warning is still tracked in an issue, but that
+      is not a reason to leave a small fix undone. Before review, sweep the open `backlog`
       issues that name a file the change touches, and fix up to 3 that meet
       this rule, one commit each, with `Closes #N` and the version label of
       the pull request. Name each one you leave, with its reason, in the pull
