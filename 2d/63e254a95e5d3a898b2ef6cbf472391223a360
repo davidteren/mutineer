@@ -1,0 +1,35 @@
+CHANGELOG.md
+  s_a122464c4109b3::t_4504649458813b 13-16
+lib/mutineer/job_plan.rb
+  s_a122464c4109b3::t_3f88dbbdbac671 403-413,422,426-438
+lib/mutineer/reload_guards.rb
+  s_a122464c4109b3::t_3051b898b5d946 255-257
+test/call_superclass_reload_test.rb
+  s_a122464c4109b3::t_554e3135b3cb79 912-935,949,960,962,964,966,968,970,972,974,991,1018
+test/fixtures/lambda_or_nested.rb
+  s_a122464c4109b3::t_93ca4c427f08bd 1-8
+test/fixtures/lambda_or_nested_caller.rb
+  s_a122464c4109b3::t_c9fabd0bbe2644 1-5
+test/fixtures/lambda_or_nested_test.rb
+  s_a122464c4109b3::t_63c215af06d14e 1-11
+test/fixtures/lambda_or_nil.rb
+  s_a122464c4109b3::t_64766879208117 1-9
+test/fixtures/lambda_or_nil_test.rb
+  s_a122464c4109b3::t_78cf863a386079 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d63e254a95e5d3a898b2ef6cbf472391223a360",
+  "prompts": {},
+  "sessions": {
+    "s_a122464c4109b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09c4b942-b0f0-4fe4-a0e2-c962e64679fe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
