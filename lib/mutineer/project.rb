@@ -84,7 +84,7 @@ module Mutineer
       scoped = Set.new
       opened = Set.new
       reset = Set.new
-      named = named_scopes(program)
+      named = named_builder_blocks(program)
       nodes = [[program, false, nil, nil, false]]
       while ((node, nested, lexical, receiver, in_class) = nodes.pop)
         nodes.concat(write_children(node, nested).map do |child, inner|
@@ -109,12 +109,12 @@ module Mutineer
       end
       unkept |= set_names
       unkept |= overwritten_builder_names(scoped)
-      defs = rebuilt_names(program, unkept).first
+      defs = rebuilt_names(program, unkept, named).first
       unkept |= builder_writes.filter_map do |write, _, _|
         defined_constant_name(write) if hooked_subclass?(write.value, reset, defs)
       end
       loop do
-        rebuilt = rebuilt_names(program, unkept).last
+        rebuilt = rebuilt_names(program, unkept, named).last
         stale = builder_writes.select do |write, nested, in_class|
           # A reshaped name counts for an argument (`FIELDS << :c` changes the fields), not the receiver.
           kept_constant_write?(write, unkept) &&
@@ -141,7 +141,7 @@ module Mutineer
     # leaves out every builder constant in `pairs`, which holds no
     # {literal_builder?}. The block of a class builder that a constant write
     # holds (`X = Class.new do ... end`) has the scope `X` instead
-    # ({named_child_scopes}), so a write there matches only builders
+    # ({named_builder_blocks}), so a write there matches only builders
     # written into `X` (#734).
     #
     # @param pairs [Set<Array(Prism::Node, Symbol), Array(nil, Symbol)>]
@@ -254,38 +254,56 @@ module Mutineer
     # {builder_call?}: the new class. A class that no constant write names
     # here may get any name later, so {overwritten_builder_names} matches it
     # with any scope but `Object`. For `X = Class.new do ... end`,
-    # {named_child_scopes} uses `X` instead (#734). It is no valid
+    # {named_builder_blocks} names it `X` instead (#734). It is no valid
     # constant name.
     NEW_CLASS_SCOPE = :"#<Class>"
 
-    # The scopes of `child` of `node` ({child_scopes}), but the block of a
-    # class builder that a constant write holds (`X = Class.new do ... end`,
-    # also `Struct.new` and `Data.define`) gets the name `X` as its `self`
-    # namespace, not {NEW_CLASS_SCOPE} (#734): a `const_set` there writes
-    # into `X`. `named` keeps those blocks for both traversals. A
-    # `Module.new` block keeps {NEW_CLASS_SCOPE}, as `X` may be a module that
-    # another module includes.
+    # The scopes of `child` of `node` ({child_scopes}), but a block of
+    # `named` ({named_builder_blocks}) gets its name as its `self` namespace,
+    # not {NEW_CLASS_SCOPE} (#734).
     #
     # @param node [Prism::Node]
     # @param child [Prism::Node]
     # @param lexical [Symbol, nil] the lexical namespace of `node`.
     # @param receiver [Symbol, nil] the `self` namespace of `node`.
-    # @param named [Hash{Prism::BlockNode => Symbol}] by identity; filled
-    #   here. Its {ALIASED} key holds {aliased_constant_names} of the file:
-    #   such a block keeps {NEW_CLASS_SCOPE}, as `Alias = X` or `k = X`
-    #   lets a write name `X` by another name (`Alias::Y = Module.new`).
+    # @param named [Hash{Prism::BlockNode => Symbol}] {named_builder_blocks} of the file.
     # @return [Array(Symbol, Symbol)]
     def self.named_child_scopes(node, child, lexical, receiver, named)
-      if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value) &&
-         node.value.receiver.name != :Module && node.value.block.is_a?(Prism::BlockNode) &&
-         !named.fetch(ALIASED).include?(defined_constant_name(node)) && !stores_code?(node.value.block) &&
-         !hands_out_self?(node.value.block) && !struct_name_argument?(node.value)
-        named[node.value.block] = defined_constant_name(node)
-      end
       lexical, self_scope = child_scopes(node, child, lexical, receiver)
       [lexical, named.fetch(child, self_scope)]
     end
     private_class_method :named_child_scopes
+
+    # The blocks of the class builders that a constant write holds
+    # (`X = Class.new do ... end`, also `Struct.new` and `Data.define`), by
+    # identity, each with the name `X` (#734): a `const_set` there writes
+    # into `X`. A `Module.new` block is left out, as `X` may be a module that
+    # another module includes. So is the block of an `X` that the file reads
+    # in another way ({aliased_constant_names}), as `Alias = X` or `k = X`
+    # lets a write name `X` by another name (`Alias::Y = Module.new`), and a
+    # block that {stores_code?}, {hands_out_self?} or has a
+    # {struct_name_argument?}.
+    #
+    # @param program [Prism::ProgramNode]
+    # @return [Hash{Prism::BlockNode => Symbol}]
+    def self.named_builder_blocks(program)
+      aliased = aliased_constant_names(program)
+      named = {}.compare_by_identity
+      nodes = [program]
+      while (node = nodes.pop)
+        nodes.concat(node.compact_child_nodes)
+        next unless CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value) &&
+                    node.value.receiver.name != :Module && node.value.block.is_a?(Prism::BlockNode)
+
+        block = node.value.block
+        name = defined_constant_name(node)
+        next if aliased.include?(name) || stores_code?(block) || hands_out_self?(block) || struct_name_argument?(node.value)
+
+        named[block] = name
+      end
+      named
+    end
+    private_class_method :named_builder_blocks
 
     # The calls whose block runs at once with the `self` around it, so a
     # `const_set` in it still writes into the builder's class ({stores_code?}).
@@ -294,7 +312,7 @@ module Mutineer
     # Whether `block` holds code that may run later with another `self`: a
     # lambda, or the block of a call that is neither a {builder_call?} nor
     # one of {ITERATOR_CALLS} (`H = ->(n) { const_set(n, v) }` and then
-    # `Object.instance_exec(:Base, &H)`). {named_child_scopes} does not name
+    # `Object.instance_exec(:Base, &H)`). {named_builder_blocks} does not name
     # such a block, so it fails closed as an unnamed one.
     #
     # @param block [Prism::BlockNode]
@@ -314,7 +332,7 @@ module Mutineer
 
     # Whether `block` reads `self` other than as the receiver of a call or
     # the parent of a path (`Holder = self`, `keep(self)`): another constant
-    # may then name the builder's class, so {named_child_scopes} does not
+    # may then name the builder's class, so {named_builder_blocks} does not
     # name the block.
     #
     # @param block [Prism::BlockNode]
@@ -333,7 +351,7 @@ module Mutineer
 
     # Whether `call` is a `Struct.new` whose first argument may be a string:
     # `Struct.new("Foo")` also names its class `Struct::Foo`, so
-    # {named_child_scopes} does not name its block. Only a symbol, or no
+    # {named_builder_blocks} does not name its block. Only a symbol, or no
     # argument, is safe.
     #
     # @param call [Prism::CallNode] a {builder_call?} call.
@@ -343,20 +361,6 @@ module Mutineer
       call.receiver.name == :Struct && !first.nil? && !first.is_a?(Prism::SymbolNode)
     end
     private_class_method :struct_name_argument?
-
-    # The key of the `named` hash of {named_child_scopes} that holds the
-    # {aliased_constant_names} of the file.
-    ALIASED = :aliased
-
-    # A new `named` hash for {named_child_scopes}, by identity, with the
-    # {aliased_constant_names} of `program` under {ALIASED}.
-    #
-    # @param program [Prism::ProgramNode]
-    # @return [Hash]
-    def self.named_scopes(program)
-      {}.compare_by_identity.merge!(ALIASED => aliased_constant_names(program))
-    end
-    private_class_method :named_scopes
 
     # The last names of the constants that `program` may give to another
     # name: each constant read other than the parent of a path (`X::Row`)
@@ -514,9 +518,10 @@ module Mutineer
     # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
     # @param nested [Boolean] whether `node` is inside a class or module body.
     # @param in_class [Boolean] whether `node` is inside a class or singleton
-    #   class body ({in_class_body?}). It defaults to `nested`, which fails closed.
+    #   class body ({in_class_body?}). A caller that does not track it
+    #   passes `nested`, which fails closed.
     # @return [Boolean]
-    def self.rebuilt_constant?(node, names, nested, in_class = nested)
+    def self.rebuilt_constant?(node, names, nested, in_class)
       return true if names.include?(node.name)
       return true if names.include?(ANY_IN_CLASS) && class_constant_read?(node, in_class)
       return false unless names.include?(nil)
@@ -1262,13 +1267,13 @@ module Mutineer
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @param unkept [Set<Symbol>] {unkept_constant_names} of the file.
+    # @param named [Hash{Prism::BlockNode => Symbol}] {named_builder_blocks} of the file.
     # @return [Array(Set<Symbol>, Set<Symbol, nil>)] the def names and the
     #   constant names; `nil` among them stands for any constant, and
     #   {ANY_TOP_LEVEL} for any constant of `Object` ({rebuilt_constant?}).
-    def self.rebuilt_names(program, unkept = unkept_constant_names(program))
+    def self.rebuilt_names(program, unkept = unkept_constant_names(program), named = named_builder_blocks(program))
       defs = Set.new
       constants = Set.new
-      named = named_scopes(program)
       nodes = [[program, false, nil, false]]
       while ((node, nested, receiver, in_named) = nodes.pop)
         nodes.concat(write_children(node, nested).map do |child, inner|
@@ -1282,8 +1287,8 @@ module Mutineer
           constants << node.name
         elsif node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
           name = set_constant_name(node)
-          own = node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
-          if name.nil? && in_named && own
+          on_self = node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+          if name.nil? && in_named && on_self
             constants << ANY_IN_CLASS
           else
             constants << name

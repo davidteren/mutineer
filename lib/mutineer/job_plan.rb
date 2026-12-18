@@ -661,7 +661,8 @@ module Mutineer
 
       defs, constants = rebuilt
       return true if (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) &&
-                     Project.rebuilt_constant?(node, constants, nested)
+                     # No class-body tracking here: `nested` as `in_class` fails closed.
+                     Project.rebuilt_constant?(node, constants, nested, nested)
       if node.is_a?(Prism::CallNode) && !Project.builder_call?(node)
         # `send(:build)` and `method(:build)` run `build`; a computed `send` or
         # `method` may run any method of the file.
