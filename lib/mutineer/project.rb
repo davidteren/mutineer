@@ -1191,9 +1191,8 @@ module Mutineer
             constants << ANY_TOP_LEVEL if name.nil? && top_level_set?(node, nested, receiver)
           end
         elsif computed_send?(node)
-          # `send(m, :Base, v)` may be a `const_set` of any name (#699).
-          constants << nil
-          constants << ANY_TOP_LEVEL if top_level_set?(node, nested, receiver)
+          # `send(m, :Base, v)` may be `const_set(:Base, v)` (#699).
+          constants << set_constant_name(node)
         elsif CONSTANT_WRITES.any? { |type| node.is_a?(type) } && !data_literal?(node.value) &&
               !kept_constant_write?(node, unkept)
           constants << defined_constant_name(node)
@@ -1203,8 +1202,10 @@ module Mutineer
     end
 
     # Whether `node` is a {SEND_CALLS} call whose method name is not a
-    # literal symbol or string, with three arguments or a splat
-    # (`send(m, :Base, v)`), so it may be a `const_set` of any name (#699).
+    # literal symbol or string, with exactly three arguments and a literal
+    # constant name second (`send(m, :Base, v)`), so it may be
+    # `const_set(:Base, v)` (#699). A splat or a computed second argument
+    # does not count: delegation such as `public_send(n, *a)` is common.
     #
     # @param node [Prism::Node]
     # @return [Boolean]
@@ -1212,10 +1213,11 @@ module Mutineer
       return false unless node.is_a?(Prism::CallNode) && SEND_CALLS.include?(node.name)
 
       args = node.arguments&.arguments || []
-      # `const_set` takes two arguments, so `send(m)` and `send(m, v)` cannot be one.
-      return false unless args.size >= 3 || args.any?(Prism::SplatNode)
+      return false unless args.size == 3 && args.none?(Prism::SplatNode)
+      return false if args.first.is_a?(Prism::SymbolNode) || args.first.is_a?(Prism::StringNode)
 
-      !args.first.is_a?(Prism::SymbolNode) && !args.first.is_a?(Prism::StringNode)
+      name = set_constant_name(node)
+      !name.nil? && name.match?(/\A[A-Z]/)
     end
     private_class_method :computed_send?
 

@@ -1127,6 +1127,9 @@ class CallSuperclassReloadTest < Minitest::Test
     # #699: a `send` with a computed method name may be that `const_set`.
     "send(m, :Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
     "send(m, :Base)\nclass Q < Class.new(Base)\nend\n" => :wrapped,
+    # Delegation with a splat or a computed second argument is no `const_set`.
+    "public_send(m, *args)\nclass Point < Struct.new(:x)\nend\n" => :wrapped,
+    "send(m, name, make)\nclass Q < Class.new(Base)\nend\n" => :wrapped,
     "Errs.const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :wrapped,
     "const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :as_written,
     "Object.const_set(name, make)\nclass Q < Class.new(::StandardError)\nend\n" => :as_written,

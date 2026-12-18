@@ -1986,18 +1986,13 @@ class ProjectTest < Minitest::Test
   # #699, test the rule: a `send` with a computed method name and room for
   # a `const_set` (three arguments, or a splat) may write any constant.
   def test_rebuilt_names_counts_a_send_that_may_be_a_const_set
-    { "send(m, :Base, make)\n" => true, "public_send(m, *args)\n" => true,
-      "module Errs\n__send__(m, :Base, make)\nend\n" => true, "send(m, v)\n" => false,
-      "send(:const_set, :Base, make)\n" => false, "public_send(:name)\n" => false }.each do |text, any|
+    { "send(m, :Base, make)\n" => :Base, "module Errs\n__send__(m, \"Base\", make)\nend\n" => :Base,
+      "public_send(m, *args)\n" => nil, "send(m, name, make)\n" => nil, "send(m, :base, make)\n" => nil,
+      "send(m, :Base, make, 1)\n" => nil, "send(m, v)\n" => nil, "public_send(:name)\n" => nil }.each do |text, name|
       constants = Mutineer::Project.rebuilt_names(Mutineer::Parser.parse_string(text).value).last
-      assert_equal any, constants.include?(nil), text
+      refute_includes constants, nil, text
+      assert_equal [name].compact, constants.to_a, text
     end
-    top = "send(m, :Base, make)\n"
-    assert_includes Mutineer::Project.rebuilt_names(Mutineer::Parser.parse_string(top).value).last,
-                    Mutineer::Project::ANY_TOP_LEVEL
-    nested = "module Errs\nsend(m, :Base, make)\nend\n"
-    refute_includes Mutineer::Project.rebuilt_names(Mutineer::Parser.parse_string(nested).value).last,
-                    Mutineer::Project::ANY_TOP_LEVEL
   end
 
   # #528, R22: the last names of the constants the file writes more than

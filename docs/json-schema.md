@@ -198,9 +198,9 @@ the class again on each load (#699):
 - no argument names a constant that the file builds again: a constant whose value this rule does not keep,
   a constant that `const_set` writes, or a constant whose builder reads such a constant, along the whole chain
   (`Base = make_base; Row = Class.new(Base)` leaves `Row` as written). Each part of a path counts
-  (`Class.new(NS::Error)` reads `NS`). A `const_set` with a computed name may write any constant, and so
-  may a `send`, `public_send` or `__send__` with a computed method name and three arguments or a splat
-  (`send(m, :Base, v)`, #699). Then
+  (`Class.new(NS::Error)` reads `NS`). A `send`, `public_send` or `__send__` with a computed method name,
+  three arguments and a literal constant name second (`send(m, :Base, v)`, #699) counts as a `const_set`
+  of that name. A `const_set` with a computed name may write any constant. Then
   a builder that reads a constant is not kept, other than a core constant such as `StandardError` read as
   `::StandardError`, `Object::StandardError`, `::Object::StandardError` or a bare name outside a class or
   module body (inside one, the body's own `const_set` may write that name). A read through another
