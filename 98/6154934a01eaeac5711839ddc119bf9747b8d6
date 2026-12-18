@@ -1,0 +1,321 @@
+docs/plans/2026-12-09-558-feat-reuse-main-coverage-map-plan.md
+  s_c70a84fbfda533::t_82679905c00382 1-5,9-10,12-44,47-48,50-72,75-82,85-124,126-152,154-157,159-160,162
+  s_c70a84fbfda533::t_4f7ffbfa799f94 125,158,161
+  s_c70a84fbfda533::t_c19197ed6a34d2 83-84
+  s_c70a84fbfda533::t_dcf69322feb1a0 11
+  s_c70a84fbfda533::t_1f31512b552b8f 49,73-74
+  s_c70a84fbfda533::t_7852e85f5ffcca 6-8,45-46
+  s_a122464c4109b3::t_0a85b8b210ad89 153
+lib/mutineer/coverage_map/cache.rb
+  s_c70a84fbfda533::t_8ea2f26e40851f 13-20,25,29,144
+  s_c70a84fbfda533::t_c6acaf4c6365eb 52-53,55-61,63-64,67,69,125-127,135,137,142-143,146-147,150-152,156,157,165-166,172-173,179,186-187,193,209-210,213-230
+  s_c70a84fbfda533::t_1e9a27465e0387 167-170
+  s_c70a84fbfda533::t_ae3172e133f46f 211-212,231
+  s_c70a84fbfda533::t_f2a9bb5522731e 26-28
+  s_c70a84fbfda533::t_4ec36440ba52b3 153-155,164,202-204
+  s_c70a84fbfda533::t_dcf69322feb1a0 21-24
+  s_dc7c8b01ba1cf6::t_b7a074cf2d061f 128-129,133-134,180-182,189,206
+  s_dc7c8b01ba1cf6::t_81d668de43ef22 145,158-163
+lib/mutineer/coverage_map/capture_reuse.rb
+  s_c70a84fbfda533::t_8ea2f26e40851f 79,81-83,86-88
+  s_c70a84fbfda533::t_ae3172e133f46f 39-44
+  s_c70a84fbfda533::t_dcf69322feb1a0 84
+  s_dc7c8b01ba1cf6::t_5909a746b1cacc 80
+test/coverage_map_test.rb
+  s_c70a84fbfda533::t_6b39458dac81f7 1998-2001
+  s_c70a84fbfda533::t_1e9a27465e0387 2045-2046
+  s_c70a84fbfda533::t_b48a0fcf01b366 1957-1961,1963,1965-1975,1978-1983,1985-1988,1996,2002-2003,2008-2012,2014-2018,2020,2022,2025,2031-2032,2035-2041,2047-2058,2062
+  s_c70a84fbfda533::t_7d67697b190f48 1962,1964,1976-1977,2021,2024,2026-2030,2042-2044,2059-2061
+  s_c70a84fbfda533::t_ae3172e133f46f 1989-1990,2019,2783-2784,2786-2787
+  s_c70a84fbfda533::t_4ec36440ba52b3 1997,2013
+  s_c70a84fbfda533::t_3f098bff5d8712 2005
+  s_c70a84fbfda533::t_dcf69322feb1a0 2023,2033-2034,2063-2064
+  s_dc7c8b01ba1cf6::t_9f86d43e208c3a 1343-1348,1350,1357-1365,1367-1375,1377-1397,1413-1417,1420-1427,1447-1460,1941-1943,1950-1951,1984,2004,2006-2007,2223-2224,2234,2241-2243,2284,2291,2499-2500
+  s_dc7c8b01ba1cf6::t_c64ef2df0f06e9 1991-1992,1993-1995
+test/coverage_map_work_tree_test.rb
+  s_c70a84fbfda533::t_1e9a27465e0387 912-913
+  s_c70a84fbfda533::t_8cda18fb4fa43c 872-888,893,895-896,898-908,910-911,914
+  s_c70a84fbfda533::t_ae3172e133f46f 539-540,550-551
+  s_c70a84fbfda533::t_4ec36440ba52b3 224-226,316,392
+  s_c70a84fbfda533::t_dcf69322feb1a0 257
+  s_dc7c8b01ba1cf6::t_75788a6844b273 892,894,897,909
+  s_a122464c4109b3::t_74e693972026f1 566-568,575-578,889-891
+docs/ci.md
+  s_c70a84fbfda533::t_b376a233c114ba 274
+  s_c70a84fbfda533::t_9d4073a4c38b6d 239-240,245-248,250,254-273,275-278,282,284-288,294-296,300,305-307
+  s_c70a84fbfda533::t_ae3172e133f46f 253,301-302
+  s_c70a84fbfda533::t_f2a9bb5522731e 244,291,298,303
+  s_c70a84fbfda533::t_4ec36440ba52b3 304
+  s_c70a84fbfda533::t_e1e9a48aff9a64 292-293
+  s_c70a84fbfda533::t_72a87535b8acc2 252,297
+  s_c70a84fbfda533::t_ec1c366dfb99cc 279
+  s_c70a84fbfda533::t_1f31512b552b8f 249
+  s_dc7c8b01ba1cf6::t_ad1150b9b561ec 241,299
+  s_a122464c4109b3::t_7a768b9f1c7583 280-281,283,290
+  s_a122464c4109b3::t_d242b825caec2a 251
+  s_a122464c4109b3::t_6e4eebfd2dd596 242-243
+  s_a122464c4109b3::t_695c68f299808f 289
+README.md
+  s_c70a84fbfda533::t_fda1ec2b744937 60,189
+  s_c70a84fbfda533::t_7852e85f5ffcca 188
+  s_dc7c8b01ba1cf6::t_07c2bc088abb30 180,220,229-230
+  s_a122464c4109b3::t_fa3116c837bf38 250
+docs/cli.md
+  s_c70a84fbfda533::t_f2a9bb5522731e 242,244,259
+  s_c70a84fbfda533::t_7852e85f5ffcca 258
+  s_dc7c8b01ba1cf6::t_a28ae02e3e56a8 16,86,119,199-203,243,316-318
+  s_a122464c4109b3::t_bf1aabe2c1571d 205-208
+  s_a122464c4109b3::t_e2ea59e8081151 29
+CHANGELOG.md
+  s_c70a84fbfda533::t_1f31512b552b8f 22
+  s_dc7c8b01ba1cf6::t_c50c21e65cb45c 24,46-63,65,71-73,76-78,97-111,3143
+  s_a122464c4109b3::t_156b0b407ade75 9-11,16,23
+  s_a122464c4109b3::t_86ea3f3eae093d 12
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_dc7c8b01ba1cf6::t_d5d3a8f86577a2 14-17,21
+STABILITY.md
+  s_dc7c8b01ba1cf6::t_42b050183132aa 13
+  s_a122464c4109b3::t_296299c7d5158b 64,78-79,82-85,89-90
+  s_a122464c4109b3::t_845dfc2c6bd78a 86
+  s_a122464c4109b3::t_85122d68c35e8a 88
+  s_a122464c4109b3::t_c7343452a80135 87
+docs/json-schema.md
+  s_dc7c8b01ba1cf6::t_8233b807663dbe 152-166,168-169,178-180,182,187-188,192-201,205-216,219-224,227-230,236,240-241,266-267,274-276,322,327-333,338-351,404-406,611-612,616,691-699,701-748
+docs/llms.txt
+  s_dc7c8b01ba1cf6::t_ed41f16a44262e 29
+docs/rails-setup.md
+  s_dc7c8b01ba1cf6::t_77bf831aa8c2a8 327,345-382
+docs/results.md
+  s_dc7c8b01ba1cf6::t_2852a7e083454e 236-259
+lib/mutineer/baseline.rb
+  s_dc7c8b01ba1cf6::t_ca0b51e1e9efae 54-57
+lib/mutineer/cli.rb
+  s_dc7c8b01ba1cf6::t_d1cb96efd4dadd 21,55-58,181-187
+  s_a122464c4109b3::t_87712f460787fe 116-117,205,1160,1164-1189,1193,1195-1199,1203-1206,1209,1236-1238,1264-1265
+  s_a122464c4109b3::t_ca6a5b30eea610 288-289,505-507,1162,1200,1234-1235,1260-1261
+  s_a122464c4109b3::t_fd07271b1641e1 1201
+  s_a122464c4109b3::t_d4f325d9d48ac6 599-609,1190-1192,1207-1208,1213,1215
+  s_a122464c4109b3::t_667b35658439bd 1161,1163,1202,1212,1216-1219,1222,1228,1230-1233,1239-1252
+  s_a122464c4109b3::t_1ff44e1bd92e7d 1194,1210-1211,1227
+  s_a122464c4109b3::t_c1dd8b44d6ace6 1214,1224-1226
+  s_a122464c4109b3::t_f4321519b1c353 1220-1221,1229
+lib/mutineer/coverage_map.rb
+  s_dc7c8b01ba1cf6::t_9bfec08d28d57a 63-66,100-101,284-288,293-295,298-302
+lib/mutineer/coverage_map/clean_check.rb
+  s_dc7c8b01ba1cf6::t_e72ad40a41190a 18,216
+lib/mutineer/coverage_map/skeleton_digest.rb
+  s_dc7c8b01ba1cf6::t_21fa3b102aa6e1 26-29,40,42,45,47-51,53
+lib/mutineer/daemon_backend.rb
+  s_dc7c8b01ba1cf6::t_0e7c629d8ccf78 355-358,365
+  s_a122464c4109b3::t_e8cda4989a4eaa 57,205,361-363,366,459,463-464,466-467,475-481,483,485-490,492-494,496
+  s_a122464c4109b3::t_73996d4301d67b 223,328,359,383,409
+  s_a122464c4109b3::t_4ecaf0b29a09bb 329,360,460-461,465
+  s_a122464c4109b3::t_1cd2bbdc34b2e3 56,482,484,491,495
+lib/mutineer/daemon_server.rb
+  s_dc7c8b01ba1cf6::t_63f2695e45bb64 345-347,379,382-385,387-395,399-401
+lib/mutineer/job_plan.rb
+  s_dc7c8b01ba1cf6::t_032f6e7413ac2d 260-261,377,379,391-393,396-397,401-406,420-427,429-431,451-467,515,535-537,541,546,548,574,622-623,625,632,635,648-652,661-662,665,671-672,681-682,889
+lib/mutineer/matrix_merge.rb
+  s_dc7c8b01ba1cf6::t_adfd573a1a2054 4-7,9-31,33-34,36-52,55-85,87-98,101-120,123-135,138-164,166-213,215-236,239-247,249-404
+lib/mutineer/project.rb
+  s_dc7c8b01ba1cf6::t_74a35b1ac1896f 21,54-72,80-426,428-483,489-491,512-513,592,595-598,607-615,619,621,629-632,642,646,706-707,715-717,790-798,861,881-883,956-959,1013-1023,1026-1028,1030,1034-1048,1050,1052-1053,1087-1094,1098-1100,1104-1106,1111-1114,1177-1182,1184,1186-1188,1190-1205,1207-1229,1231-1232,1234-1245,1247-1255,1257-1258,1263-1280,1289-1296,1300-1314,1316-1321,1323-1326,1712-1715,1717,1878,1917-1923,1925,1928-1929,1934,1942-1964,2001
+lib/mutineer/reload_guards.rb
+  s_dc7c8b01ba1cf6::t_f576b8ca0ee4d2 151-154,165,179-181,200,269-270,275-280,284-286
+lib/mutineer/reporter.rb
+  s_dc7c8b01ba1cf6::t_0d0dc5ed3b64cf 43-46,345,646,655-658,662-663,668,673-683,1182
+lib/mutineer/statement_lines.rb
+  s_dc7c8b01ba1cf6::t_927fbda322a070 25-27,34-35,80-81,83,87-89
+lib/mutineer/subject.rb
+  s_dc7c8b01ba1cf6::t_c5f633b065477e 32,36-39,43-44,83
+lib/mutineer/triage.rb
+  s_dc7c8b01ba1cf6::t_0009d005adb8ea 127-131
+lib/mutineer/version.rb
+  s_dc7c8b01ba1cf6::t_6aeff1f6301b11 5
+rake/docs_contract.rb
+  s_dc7c8b01ba1cf6::t_175ae73d1313a6 29-30,61-62
+rake/site_docs.rb
+  s_dc7c8b01ba1cf6::t_732e16da4a9ed9 29
+test/baseline_test.rb
+  s_dc7c8b01ba1cf6::t_4ba91f7ece7699 218-228
+test/call_superclass_reload_test.rb
+  s_dc7c8b01ba1cf6::t_14ab5b4910483d 302-303,306-313,338-341,343-344,401-404,572-573,576-585,590-603,608,619,626-628,646-648,890-902,927-939,941-950,952,954,956,958,960,962,964,966-970,972-976,1013-1018,1020-1045,1047-1144,1150-1151,1160-1178,1197-1198,1232-1234,1236,1243-1255
+test/daemon_backend_contract_test.rb
+  s_dc7c8b01ba1cf6::t_7d12482127b963 484-487,489,495,497-498,501,503-508,892,894-908
+  s_a122464c4109b3::t_a60bef6b01f2e3 72-99
+test/fixtures/builder_argument_a.rb
+  s_dc7c8b01ba1cf6::t_f66306011b9b07 1-8
+test/fixtures/builder_argument_a_holders.rb
+  s_dc7c8b01ba1cf6::t_6b5306988f189c 1-6
+test/fixtures/builder_argument_a_test.rb
+  s_dc7c8b01ba1cf6::t_b95a4af00de82e 1-11
+test/fixtures/builder_argument_b.rb
+  s_dc7c8b01ba1cf6::t_dbf1dbbbf4f665 1-8
+test/fixtures/builder_argument_b_holders.rb
+  s_dc7c8b01ba1cf6::t_4025c6cc0bbd96 1-6
+test/fixtures/builder_argument_b_test.rb
+  s_dc7c8b01ba1cf6::t_7c16f230e3bbd9 1-11
+test/fixtures/builder_argument_c.rb
+  s_dc7c8b01ba1cf6::t_91d30845077dba 1-8
+test/fixtures/builder_argument_c_holders.rb
+  s_dc7c8b01ba1cf6::t_139f42a1306a30 1-6
+test/fixtures/builder_argument_c_test.rb
+  s_dc7c8b01ba1cf6::t_02e261d173f0a3 1-11
+test/fixtures/builder_argument_d.rb
+  s_dc7c8b01ba1cf6::t_b3fadf6324b8fb 1-6
+test/fixtures/builder_argument_d_holders.rb
+  s_dc7c8b01ba1cf6::t_a79b3f17a81cdd 1-8
+test/fixtures/builder_argument_d_test.rb
+  s_dc7c8b01ba1cf6::t_8d50d8711ce0b5 1-11
+test/fixtures/builder_argument_e.rb
+  s_dc7c8b01ba1cf6::t_cae807208c45d3 1-11
+test/fixtures/builder_argument_e_holders.rb
+  s_dc7c8b01ba1cf6::t_e27cc92b9b96de 1-6
+test/fixtures/builder_argument_e_test.rb
+  s_dc7c8b01ba1cf6::t_95df11fa7973e8 1-11
+test/fixtures/builder_argument_f.rb
+  s_dc7c8b01ba1cf6::t_2d2417729ff1b8 1-11
+test/fixtures/builder_argument_f_holders.rb
+  s_dc7c8b01ba1cf6::t_025df92b18c5d6 1-6
+test/fixtures/builder_argument_f_test.rb
+  s_dc7c8b01ba1cf6::t_69b818a77ec0ae 1-11
+test/fixtures/builder_argument_g.rb
+  s_dc7c8b01ba1cf6::t_6fde208fe674e2 1-11
+test/fixtures/builder_argument_g_holders.rb
+  s_dc7c8b01ba1cf6::t_1385fa1946ad37 1-6
+test/fixtures/builder_argument_g_test.rb
+  s_dc7c8b01ba1cf6::t_12c2bc66564ef7 1-11
+test/fixtures/builder_argument_h.rb
+  s_dc7c8b01ba1cf6::t_f4ea52fe4a58bd 1-11
+test/fixtures/builder_argument_h_holders.rb
+  s_dc7c8b01ba1cf6::t_1c12c1d1d30ed7 1-6
+test/fixtures/builder_argument_h_test.rb
+  s_dc7c8b01ba1cf6::t_81dcdb3f47c834 1-11
+test/fixtures/builder_argument_i.rb
+  s_dc7c8b01ba1cf6::t_08e9696ee272a5 1-12
+test/fixtures/builder_argument_i_holders.rb
+  s_dc7c8b01ba1cf6::t_f9ca93ae7b5c25 1-10
+test/fixtures/builder_argument_i_test.rb
+  s_dc7c8b01ba1cf6::t_0f9431a9fe63f1 1-10
+test/fixtures/builder_argument_inner.rb
+  s_dc7c8b01ba1cf6::t_75e84cfb9b4d7d 1-17
+test/fixtures/builder_argument_inner_holders.rb
+  s_dc7c8b01ba1cf6::t_6cad40b78e0c79 1-6
+test/fixtures/builder_argument_inner_module.rb
+  s_dc7c8b01ba1cf6::t_4c0474656b6d22 1-12
+test/fixtures/builder_argument_inner_module_holders.rb
+  s_dc7c8b01ba1cf6::t_46bcfa6d4805be 1-6
+test/fixtures/builder_argument_inner_module_test.rb
+  s_dc7c8b01ba1cf6::t_e927a96cb12f7e 1-11
+test/fixtures/builder_argument_inner_test.rb
+  s_dc7c8b01ba1cf6::t_747dfc0ce6488b 1-11
+test/fixtures/builder_argument_j.rb
+  s_dc7c8b01ba1cf6::t_4b5aa64de1bfdf 1-12
+test/fixtures/builder_argument_j_holders.rb
+  s_dc7c8b01ba1cf6::t_c7b12d8db35349 1-6
+test/fixtures/builder_argument_j_test.rb
+  s_dc7c8b01ba1cf6::t_5a91b6e48cb7d9 1-11
+test/fixtures/def_singleton_constant.rb
+  s_dc7c8b01ba1cf6::t_c967495aaf830f 1-15
+test/fixtures/def_singleton_constant_test.rb
+  s_dc7c8b01ba1cf6::t_64279fe4fdfa7e 1-14
+test/fixtures/guard_forms.rb
+  s_dc7c8b01ba1cf6::t_b9d6fba9bec0de 1-29
+test/fixtures/guard_forms_test.rb
+  s_dc7c8b01ba1cf6::t_68a20e389aeb24 1-19
+test/fixtures/guard_return.rb
+  s_dc7c8b01ba1cf6::t_4ab282b018ab78 1-9
+test/fixtures/guard_return_else.rb
+  s_dc7c8b01ba1cf6::t_735babee70b22b 1-13
+test/fixtures/guard_return_else_test.rb
+  s_dc7c8b01ba1cf6::t_61f7c0bf404a01 1-11
+test/fixtures/guard_return_test.rb
+  s_dc7c8b01ba1cf6::t_5d81d72983e27a 1-11
+test/fixtures/lambda_or_boot.rb
+  s_dc7c8b01ba1cf6::t_312eafbee41adb 1-8
+test/fixtures/lambda_or_boot_caller.rb
+  s_dc7c8b01ba1cf6::t_14b58cd3d4b035 1-6
+test/fixtures/lambda_or_boot_test.rb
+  s_dc7c8b01ba1cf6::t_1dea9fcf9f1d8d 1-11
+test/fixtures/load_time/lib/load_conditional.rb
+  s_dc7c8b01ba1cf6::t_3cf6e65b1b0fd5 1-12
+test/fixtures/load_time/test/load_conditional_test.rb
+  s_dc7c8b01ba1cf6::t_9aca784f9fcf65 1-10
+test/fixtures/load_time/test/load_conditional_weak_test.rb
+  s_dc7c8b01ba1cf6::t_05ad5e99a4e7d8 1-11
+test/fixtures/matrix_merge/adder.rb
+  s_dc7c8b01ba1cf6::t_19ceb40a86615e 1-8
+test/fixtures/matrix_merge/matrix_merge_spec.rb
+  s_dc7c8b01ba1cf6::t_d149469d277d93 1-37
+test/fixtures/matrix_merge/multiplier.rb
+  s_dc7c8b01ba1cf6::t_12e1518ed30aac 1-8
+test/fixtures/matrix_merge/subtracter.rb
+  s_dc7c8b01ba1cf6::t_75b0730c68f871 1-8
+test/fixtures/stale_superclass_constant.rb
+  s_dc7c8b01ba1cf6::t_90e657ed7af2a3 3-5
+test/load_time_test.rb
+  s_dc7c8b01ba1cf6::t_6b72fe44db2103 53-55,59-64,67-68
+test/matrix_merge_test.rb
+  s_dc7c8b01ba1cf6::t_f135836c4d1894 1-399
+test/project_test.rb
+  s_dc7c8b01ba1cf6::t_db80f54cfdc82f 1685-1699,1724-1743,1746-1770,1791-1799,1825-1860,2099-2101,2142-2144,2157-2253,2257-2298
+test/runner_test.rb
+  s_dc7c8b01ba1cf6::t_9053a2733346f8 331-339
+test/statement_lines_test.rb
+  s_dc7c8b01ba1cf6::t_1836620c988092 413-456
+test/triage_test.rb
+  s_dc7c8b01ba1cf6::t_fca4026a2224c8 69-81
+lib/mutineer/config.rb
+  s_a122464c4109b3::t_66e3fd15284b56 81-83,127,157
+lib/mutineer/runner.rb
+  s_a122464c4109b3::t_07e4042167b9ef 302
+  s_a122464c4109b3::t_1832e1c108b46d 112,115,158-159,303-305
+  s_a122464c4109b3::t_77d3887a641fc5 113-114
+  s_a122464c4109b3::t_29be9a31a17e6e 73-75
+test/cli_test.rb
+  s_a122464c4109b3::t_245d1dbbbe4547 197-227,230-231,234-262,265-286,289-291,293-365,367-370
+  s_a122464c4109b3::t_7c11ecf21d000f 1640-1646
+  s_a122464c4109b3::t_d90397e23b88c4 232,263-264,366,371-401,407-409,412-419,466-485
+  s_a122464c4109b3::t_7baf9396775b24 402-406,410-411
+  s_a122464c4109b3::t_ba99a67542e214 287-288,292,446-448,450-456,458,464-468
+  s_a122464c4109b3::t_6237d0eab4c519 228-229,233,420-422
+  s_a122464c4109b3::t_a5f90d239a18db 426-432,439-445
+  s_a122464c4109b3::t_6049754b4e219b 459-462
+  s_a122464c4109b3::t_64511e3267d39a 434-437
+  s_a122464c4109b3::t_6d639ff447be41 433,438,449,457,463
+test/runner_daemon_test.rb
+  s_a122464c4109b3::t_caefa03b840486 91,93-102,104-123,125-136
+  s_a122464c4109b3::t_b80b1d2d937a9b 92,103
+  s_a122464c4109b3::t_77bcc201f5162a 124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "986154934a01eaeac5711839ddc119bf9747b8d6",
+  "prompts": {},
+  "sessions": {
+    "s_a122464c4109b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09c4b942-b0f0-4fe4-a0e2-c962e64679fe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    },
+    "s_c70a84fbfda533": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9c1f732c-e7f2-44b0-86db-66788dbf4a03",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    },
+    "s_dc7c8b01ba1cf6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5af0ca95-e848-482f-b292-4605c3c185f4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
