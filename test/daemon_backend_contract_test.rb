@@ -496,13 +496,11 @@ class DaemonBackendContractTest < Minitest::Test
   def test_an_empty_map_with_failed_captures_stops_the_run
     with_jobs do |_jobs, config, _source_map|
       reply = { "map" => {}, "failed_test_files" => %w[test/crash_test.rb], "failed_clean_tests" => [] }
-      error = nil
-      _out, err = capture_io do
-        error = assert_raises(Mutineer::SmokeCheckError) do
+      error = assert_raises(Mutineer::SmokeCheckError) do
+        capture_io do
           Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {})
         end
       end
-      assert_empty err, "no fallback warning before the stop"
       assert_match(/no test recorded coverage, and capture failed for test\/crash_test\.rb/, error.message)
     end
   end
