@@ -342,6 +342,9 @@ module Mutineer
     # @param block [Prism::BlockNode]
     # @return [Boolean]
     def self.plain_builder_block?(block)
+      # The builder passes the new class to its block: `|k|`, `_1` and `it` hold it.
+      return false if block.parameters
+
       # Each entry: the node, its parent, how many blocks deep it is in its
       # local scope (a local write may reach that far), and whether it is in a def.
       nodes = [[block, nil, 0, false]]
@@ -441,7 +444,8 @@ module Mutineer
     # name: each constant read other than the parent of a path (`X::Row`)
     # or the name of a `class` or `module` statement. That fails closed on
     # `Alias = X`, `Alias = (X)`, `k = X`, `X.itself` and any other way to
-    # hold `X`. A path read as a value (`X::I.class`, not a write target)
+    # hold `X`. A path read as a value (`X::I.class`, `X::I ||= v`, not the
+    # target of a plain write)
     # adds the names of its parents too, as the value under `X` may be an
     # instance of `X`, or `X` itself.
     #
@@ -457,7 +461,7 @@ module Mutineer
                 ((parent.is_a?(Prism::ClassNode) || parent.is_a?(Prism::ModuleNode)) && parent.constant_path.equal?(node))
 
         names << node.name
-        next if parent.respond_to?(:target) && parent.target.equal?(node)
+        next if parent.is_a?(Prism::ConstantPathWriteNode) && parent.target.equal?(node)
 
         # `X::I.class` may reach `X` through a value that `X`'s block stored.
         while node.is_a?(Prism::ConstantPathNode) && (node = node.parent)

@@ -2314,6 +2314,10 @@ class ProjectTest < Minitest::Test
     "Holder = module R\nX = Class.new do\nconst_set(name, 1)\nend\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
     # A path read as a value may hold an instance of `X`, which hands out `X` (#734).
     "X = Class.new do\nconst_set(:I, new)\nconst_set(name, 1)\nend\nHolder = X::I.class\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nconst_set(:I, new)\nconst_set(name, 1)\nend\nHolder = (X::I ||= 0).class\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    # The builder passes the class to its block parameter (#734).
+    "X = Class.new do |k|\nconst_set(:Holder, k)\nconst_set(name, 1)\nend\nX::Holder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nconst_set(:Holder, it)\nconst_set(name, 1)\nend\nX::Holder::Row = Module.new do\nend\n" => %i[Row],
     # A `def self.x` is off the list of #734, so its block falls back to the unnamed rule.
     "X = Class.new do\nself.const_set(name, 1)\ndef self.add(n) = const_set(n, 1)\nend\nRow = Class.new(Base)\n" => %i[Row],
     # A `Module.new` block, or a `const_set` on another receiver in the block, may write elsewhere.
