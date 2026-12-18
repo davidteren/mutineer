@@ -450,6 +450,11 @@ class CliTest < Minitest::Test
       assert_equal 1, status.exitstatus, err
       assert_match(/^mutineer: --capture-only could not save the coverage map: /, err)
       refute_match(/coverage map saved/, err)
+      # A cache folder whose parent cannot be written: the error names the parent.
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--cache-dir", "ro_cache/x/.mutineer", chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_match(/^mutineer: --capture-only could not save the coverage map: /, err)
     ensure
       File.chmod(0o755, cache) if cache && File.directory?(cache)
     end

@@ -1211,6 +1211,7 @@ module Mutineer
       map = File.join(cache, "coverage.json")
       before = map_signature(map)
       begin
+        FileUtils.mkdir_p(cache) # so a later error that names the map is the save itself
         _, _, extras = Runner.execute(config)
         raise SmokeCheckError, "--capture-only built no coverage map" unless extras[:capture_only]
 
@@ -1220,9 +1221,9 @@ module Mutineer
                                  "lacks the lines they cover. Fix the cause (a load error, a timeout or a crash) and run again."
         end
       rescue SystemCallError => e
-        # Only a cache write is a failed capture (#766); a missing boot or
-        # require file stays a usage error (exit 2).
-        raise unless e.message.include?(cache)
+        # Only the cache folder or the map save is a failed capture (#766); a
+        # missing boot or require file stays a usage error (exit 2).
+        raise unless !File.directory?(cache) || e.message.include?(map)
 
         File.delete(map) if map_signature(map) != before && File.file?(map)
         raise SmokeCheckError, "--capture-only could not save the coverage map: #{Redaction.text(e.message)}"
