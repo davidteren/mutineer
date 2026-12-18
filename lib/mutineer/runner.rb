@@ -490,7 +490,8 @@ module Mutineer
     # ({Isolation.ensure_source_loaded}), so the file-level calls of that file
     # are load lines too, and a test's own `require` of it does nothing (#742).
     # A file that raises while it loads stays unloaded here, and the mutant's
-    # child raises the same error.
+    # child raises the same error, also when the file defined the method
+    # before it raised.
     #
     # @param config [Mutineer::Config] run configuration.
     # @return [void]

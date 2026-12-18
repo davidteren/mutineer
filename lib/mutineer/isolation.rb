@@ -456,7 +456,10 @@ module Mutineer
     # original method over the mutant (#742). A file whose method is already
     # defined from it is only recorded as loaded: its file-level code does not
     # run again. A file that is not on disk is left alone. An error that the
-    # file raises while it loads is not rescued here.
+    # file raises while it loads is not rescued here. It is kept in
+    # {FAILED_SOURCE_LOADS} and raised again on the next call, also in a
+    # forked child, so a file that defines the method and then raises does not
+    # leave the mutant to run against a half-loaded file.
     #
     # @api private
     # @param subject [Mutineer::Subject] the method to redefine.
@@ -464,13 +467,26 @@ module Mutineer
     def self.ensure_source_loaded(subject)
       return unless File.file?(subject.file)
 
+      path = ConcernBlocks.real_path(subject.file)
+      raise FAILED_SOURCE_LOADS[path] if FAILED_SOURCE_LOADS.key?(path)
+
       defined_in = defined_path(subject)
       if defined_in && same_file?(defined_in, subject.file)
         ConcernBlocks.mark_loaded(subject.file)
       else
-        require(ConcernBlocks.real_path(subject.file))
+        begin
+          require(path)
+        rescue StandardError, ScriptError => e
+          FAILED_SOURCE_LOADS[path] = e
+          raise
+        end
       end
     end
+
+    # The error each source raised while {ensure_source_loaded} required it,
+    # by real path. Kept for the life of the process, so a forked child
+    # inherits what the booted parent recorded (#742).
+    FAILED_SOURCE_LOADS = {}
 
     # Whether `left` and `right` are the same file after resolving symlinks.
     #

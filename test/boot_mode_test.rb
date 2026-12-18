@@ -152,7 +152,16 @@ class BootModeTest < Minitest::Test
       pid = fork do
         reader.close
         Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
-        writer.write("ok")
+        # The method is defined, but the file failed after it: the child must
+        # raise that error, not run the mutant against a half-loaded file.
+        subject = Mutineer::Project.discover([src]).first
+        child_error = begin
+          Mutineer::Isolation.ensure_source_loaded(subject)
+          "no error"
+        rescue RuntimeError => e
+          e.message
+        end
+        writer.write("ok #{child_error}")
       rescue Exception => e # rubocop:disable Lint/RescueException
         writer.write("#{e.class}: #{e.message}")
       ensure
@@ -162,7 +171,7 @@ class BootModeTest < Minitest::Test
       writer.close
       out = reader.read
       Process.wait(pid)
-      assert_equal "ok", out
+      assert_equal "ok file-level failure", out
     end
   end
 
