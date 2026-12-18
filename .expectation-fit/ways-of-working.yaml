@@ -22,7 +22,7 @@ conventions:
       pull request. File an issue only when the fix needs a maintainer
       decision, is a breaking change or 2.0 work, needs a measurement on real
       projects first, or is in an area the change does not touch or is larger
-      than the size above. Name that reason in the issue. A limit that you leave
+      than the size above. Name that reason in the issue and in the pull request body. A limit that you leave
       in place, and that the user sees as an error or a warning or that a
       maintainer accepted in writing, gets an issue. Before review, sweep the open `backlog`
       issues that name a file the change touches, and fix up to 3 that meet

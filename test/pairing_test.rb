@@ -1203,7 +1203,7 @@ class PairingTest < Minitest::Test
         ["packs/*/tests/*"] => ["packs/a/tests", "packs/b/tests"],
         # A brace spells the folder name too.
         ["packs/*/{test,tests}/**/*_test.rb"] => ["packs/a/tests"],
-        # A bracket class spells it too; a `?` segment and a brace that holds a slash do not (#710).
+        # A bracket class spells it too; a `?` segment and a brace that holds a slash do not (#710; the brace limit is #750, update this row when it is fixed).
         ["[t]ests/**/*_test.rb"] => ["tests"],
         ["?ests/**/*_test.rb"] => [],
         ["{tests,spec/unit}/**/*_test.rb"] => [],

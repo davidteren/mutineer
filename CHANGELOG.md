@@ -8,7 +8,6 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
-- **The rules say: fix a finding in the pull request first, and sweep the backlog you touch.** `AGENTS.md` and `.expectation-fit/ways-of-working.yaml` list the four reasons to file an issue instead. A limit that stays and shows as an error or a warning still gets an issue. A silent wrong result from new code is still fixed in its pull request at any size.
 - **The `--test` folder rule docs name `?`, bracket classes and the brace-with-slash exception (#710).** `docs/ci.md` and `docs/getting-started.md` say that a glob must spell the folder name.
 
 ## [1.12.0] - 2026-12-17
