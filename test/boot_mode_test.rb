@@ -3,6 +3,7 @@
 require_relative "test_helper"
 require "tmpdir"
 require "open3"
+require "json"
 
 # Proves boot mode end to end WITHOUT Rails/DB: the parent starts Coverage,
 # requires a plain boot file once (loading Widget), captures per-test coverage by
@@ -23,6 +24,90 @@ class BootModeTest < Minitest::Test
       strategy: "redefine", project_root: BOOT, cache_dir: cache_dir, jobs: 1
     )
     Mutineer::Runner.execute(config).first
+  end
+
+  REQ = File.expand_path("fixtures/boot_require", __dir__)
+  REQ_LIB = File.join(REQ, "lib")
+  MF = File.expand_path("fixtures/boot_module_function", __dir__)
+
+  # Runs one boot run in a forked child and returns its counts. Runner.execute
+  # loads the boot file (and, under redefine, the sources) into its own
+  # process, so a run in the suite process would leave the sources loaded for
+  # the next test (#742).
+  #
+  # @return [Hash{String => Object}] the counts, and the line of each survivor.
+  def run_forked(source, tests, boot:, strategy:, root:, operators: nil)
+    reader, writer = IO.pipe
+    pid = fork do
+      reader.close
+      Dir.mktmpdir("mutineer-boot") do |cache|
+        config = Mutineer::Config.new(
+          sources: [source], tests: tests, boot: boot, strategy: strategy, operators: operators,
+          project_root: root, cache_dir: cache, jobs: 1
+        )
+        agg = Mutineer::Runner.execute(config).first
+        writer.write(JSON.generate(
+                       "killed" => agg.killed_count, "errored" => agg.errored_count,
+                       "no_coverage" => agg.no_coverage_count, "ran_at_load" => agg.ran_at_load_count,
+                       "survivor_lines" => agg.surviving_mutants.map { |r| Mutineer::Parser.line_at(File.read(r.subject.file), r.mutation.start_offset) }
+                     ))
+      end
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      writer.write(JSON.generate("error" => "#{e.class}: #{e.message}"))
+    ensure
+      writer.close
+      exit!(0)
+    end
+    writer.close
+    out = reader.read
+    Process.wait(pid)
+    counts = JSON.parse(out)
+    flunk(counts["error"]) if counts["error"]
+    counts
+  end
+
+  # The counts of a run of one fixture source with one true survivor (`<=` to
+  # `<`, on the `quantity <= 0` line) and no other verdict.
+  def assert_one_true_survivor(counts, line: 6)
+    assert_equal({ "killed" => 2, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [line] },
+                 counts)
+  end
+
+  # #742: the test requires the source itself, and the boot file does not
+  # load it. Before the fix, its own require loaded the original over each
+  # mutant, so all three survived.
+  def test_reload_mutant_survives_a_test_that_requires_its_source
+    counts = run_forked(File.join(REQ_LIB, "boot_require/calc.rb"), [File.join(REQ, "test/calc_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "reload", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  def test_reload_mutant_survives_a_test_that_require_relatives_its_source
+    counts = run_forked(File.join(REQ_LIB, "boot_require/calc.rb"), [File.join(REQ, "test/calc_relative_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "reload", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  def test_reload_mutant_of_a_module_method_survives_a_test_that_requires_its_source
+    counts = run_forked(File.join(REQ_LIB, "boot_require/extra.rb"), [File.join(REQ, "test/extra_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "reload", root: REQ)
+    assert_one_true_survivor(counts, line: 5)
+  end
+
+  # The boot file runs the source with `load`, so Ruby never recorded it.
+  def test_reload_mutant_survives_when_the_boot_file_used_load
+    counts = run_forked(File.join(REQ_LIB, "boot_require/loaded.rb"), [File.join(REQ, "test/loaded_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_load.rb"), strategy: "reload", root: REQ)
+    assert_one_true_survivor(counts)
+  end
+
+  # A method that only file-level code calls: the reload mutant runs that code.
+  def test_reload_kills_a_method_that_only_file_level_code_calls
+    counts = run_forked(File.join(REQ_LIB, "boot_require/rated.rb"), [File.join(REQ, "test/rated_test.rb")],
+                        boot: File.join(REQ_LIB, "boot_require.rb"), strategy: "reload", root: REQ,
+                        operators: ["return_nil"])
+    assert_equal({ "killed" => 1, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] },
+                 counts)
   end
 
   def test_strong_suite_kills_every_covered_mutant
