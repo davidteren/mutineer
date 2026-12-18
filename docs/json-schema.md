@@ -222,7 +222,8 @@ the class again on each load (#699):
   or a `class X` name, such as `Alias = X`, `k = X` or `X.add(:Y, v)`, a write may name `X` by another
   name, so the block counts as any new class again. A block that holds a lambda, or the block of a
   call other than an iterator such as `each`, also counts as any new class, as that code can run
-  later with another `self`. So does a block that hands out `self` (`Holder = self`), and the block of
+  later with another `self`. So does a block that hands out `self` (`Holder = self`, `Holder = itself`) or sets a constant to
+  a value other than a plain literal, and the block of
   a `Struct.new` whose first argument is not a symbol, as `Struct.new("Foo")` also names the class
   `Struct::Foo`. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
