@@ -431,6 +431,11 @@ class CliTest < Minitest::Test
                                 "--require", "missing.rb", chdir: proj)
       assert_equal 2, status.exitstatus, err
       refute_match(/could not save the coverage map/, err)
+      # A missing file inside the cache folder is not the map save either.
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--require", ".mutineer/missing.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      refute_match(/could not save the coverage map/, err)
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--operators", "no_such_operator", chdir: proj)
       assert_equal 0, status.exitstatus, err
