@@ -1705,6 +1705,9 @@ class ProjectTest < Minitest::Test
     m80: "if defined?(X)\n  return\nelsif ready?\n  X = true\nelse\n  X = false\nend\ndef m80; end\n",
     # #715: a store in a class in a stored lambda runs on each outer call.
     m81: "F = -> { class K\n  G = -> { X ||= Struct.new(:a) { def m81 = 1 } }\n  nil\nend; nil }\n",
+    # #715: boot code that called `F` keeps the first `G`, which the guard
+    # at `F` cannot see, so a `||=` in a nested stored lambda stays marked.
+    m82: "F = -> { G = -> { X ||= Struct.new(:a) { def m82 = 1 } }; nil }\n",
     # #655: the reload text checks `defined?` at the lambda store, and this
     # constant has another scope there, so it stays marked.
     m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",

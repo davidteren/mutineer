@@ -597,8 +597,8 @@ module Mutineer
     # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is
     # a store under a `rescue` clause, a `rescue` modifier or an `ensure`,
     # which could swallow that check (#655). A store inside another stored
-    # lambda is left out too: its `||=` counts only when the outer store
-    # reaches it, not under a `class` statement in the outer lambda (#715).
+    # lambda is left out too, with its `||=` writes: the outer store's guard
+    # does not see a call of the inner lambda that boot code kept (#715).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
@@ -633,9 +633,9 @@ module Mutineer
           found = lambda_stores(node, node.equal?(program.statements))
           # A store in a stored body runs again on each call of the outer
           # lambda, so its guard would raise on the second call (a false
-          # kill, #715). Its `||=` counts only through the outer store.
+          # kill, #715). Its `||=` stays out (see below).
           no_guard = rescued || stored
-          stores.concat(found.map { |store| [store, no_guard] })
+          stores.concat(found.map { |store| [store, no_guard, stored] })
           found.each { |store| bodies << store.value }
         end
         node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child), rescued] }
@@ -644,7 +644,14 @@ module Mutineer
       # every stored body, and a named one may run at load (`case 1 when G`).
       return [] if stores.any? { |store, _| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
 
-      stores.reject { |_, no_guard| no_guard }.flat_map { |store, _| or_writes(store.value).map { |write| [write, store] } }
+      # A nested lambda keeps the value of its first call, so a guard at the
+      # outer store does not see a nested `||=` the tests reach through it
+      # (a false survivor): it stays out, so it stays `unplaceable`.
+      nested = stores.filter_map { |store, _, stored| store.value.location if stored }
+      stores.reject { |_, no_guard| no_guard }.flat_map do |store, _|
+        or_writes(store.value).reject { |write| nested.any? { |at| at.start_offset <= write.location.start_offset && write.location.end_offset <= at.end_offset } }
+                              .map { |write| [write, store] }
+      end
     end
 
     # The nodes that read a constant by its name ({deferred_or_writes}).
