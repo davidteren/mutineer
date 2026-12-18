@@ -277,12 +277,14 @@ module Mutineer
     # The blocks of the class builders that a constant write holds
     # (`X = Class.new do ... end`, also `Struct.new` and `Data.define`), by
     # identity, each with the name `X` (#734): a `const_set` there writes
-    # into `X`. A `Module.new` block is left out, as `X` may be a module that
-    # another module includes. So is the block of an `X` that the file reads
-    # in another way ({aliased_constant_names}), as `Alias = X` or `k = X`
-    # lets a write name `X` by another name (`Alias::Y = Module.new`), and a
-    # block that {stores_code?}, {hands_out_self?} or has a
-    # {struct_name_argument?}.
+    # into `X`. Only a write that is a statement whose value nothing reads
+    # counts ({unread_statements}), as `Holder = X = Class.new do ... end`
+    # gives the class a second name. A `Module.new` block is left out, as
+    # `X` may be a module that another module includes. So is the block of
+    # an `X` that the file reads in another way ({aliased_constant_names}),
+    # as `Alias = X` or `k = X` lets a write name `X` by another name
+    # (`Alias::Y = Module.new`), a block that is not a {plain_builder_block?},
+    # and one with a {struct_name_argument?}.
     #
     # @param program [Prism::ProgramNode]
     # @return [Hash{Prism::BlockNode => Symbol}]
@@ -292,160 +294,123 @@ module Mutineer
       nodes = [program]
       while (node = nodes.pop)
         nodes.concat(node.compact_child_nodes)
-        next unless CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value) &&
-                    node.value.receiver.name != :Module && node.value.block.is_a?(Prism::BlockNode)
+        next unless node.is_a?(Prism::StatementsNode)
 
-        block = node.value.block
-        name = defined_constant_name(node)
-        next if aliased.include?(name) || stores_code?(block) || hands_out_self?(block) || struct_name_argument?(node.value)
+        unread_statements(node, node.equal?(program.statements)).each do |write|
+          next unless CONSTANT_WRITES.any? { |type| write.is_a?(type) } && builder_call?(write.value) &&
+                      write.value.receiver.name != :Module && write.value.block.is_a?(Prism::BlockNode)
 
-        named[block] = name
+          name = defined_constant_name(write)
+          next if aliased.include?(name) || struct_name_argument?(write.value) || !plain_builder_block?(write.value.block)
+
+          named[write.value.block] = name
+        end
       end
       named
     end
     private_class_method :named_builder_blocks
 
     # The calls whose block runs at once with the `self` around it, so a
-    # `const_set` in it still writes into the builder's class ({stores_code?}).
+    # `const_set` in it still writes into the builder's class ({plain_call?}).
     ITERATOR_CALLS = %i[each each_with_index each_pair each_key each_value map times upto downto].freeze
 
-    # Whether `block` holds code that may run later with another `self`: a
-    # lambda, or the block of a call that is neither a {builder_call?} nor
-    # one of {ITERATOR_CALLS} (`H = ->(n) { const_set(n, v) }` and then
-    # `Object.instance_exec(:Base, &H)`). {named_builder_blocks} does not name
-    # such a block, so it fails closed as an unnamed one.
+    # Whether every node of `block` is on a list of forms that cannot hand
+    # out the builder's class (#734), so {named_builder_blocks} may name it.
+    # Any other node fails closed, and the block keeps the rule for an
+    # unnamed one. The forms: the {PLAIN_NODES} (literals, local reads,
+    # parameters, constant reads), a {plain_call?}, a write to a local of
+    # the block, a constant or instance variable write of a {data_literal?},
+    # `self` only as the receiver of a {plain_call?}, and a `def` without a
+    # receiver directly in the block. In the body of that `def`, `self` is
+    # an instance, so `self` and an instance variable write may hold any
+    # value there. Not caught: a hook in other code that gets the class,
+    # such as an `inherited` of the superclass or an `included` of a module
+    # that the block includes (issue #757).
     #
     # @param block [Prism::BlockNode]
     # @return [Boolean]
-    def self.stores_code?(block)
-      nodes = block.compact_child_nodes
-      while (node = nodes.pop)
-        return true if node.is_a?(Prism::LambdaNode)
-        return true if node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode) &&
-                       !builder_call?(node) && !ITERATOR_CALLS.include?(node.name)
+    def self.plain_builder_block?(block)
+      # Each entry: the node, its parent, how many blocks deep it is in its
+      # local scope (a local write may reach that far), and whether it is in a def.
+      nodes = [[block, nil, 0, false]]
+      while ((node, parent, level, in_def) = nodes.pop)
+        return false unless plain_block_node?(node, parent, level, in_def)
 
-        nodes.concat(node.compact_child_nodes)
-      end
-      false
-    end
-    private_class_method :stores_code?
-
-    # Whether `block` reads `self` other than as the receiver of a call or
-    # the parent of a path (`Holder = self`, `keep(self)`), calls a
-    # {SELF_RETURNING_CALLS} method on it (`Holder = itself`, `tap { |k| Holder = k }`),
-    # or stores a value that is not a {data_literal?} where it outlives the
-    # block: a constant or a global, instance or class variable, by any
-    # write form, by a setter, or by a `const_set` or `*_variable_set` call,
-    # on another receiver (`Holder = send(:itself)`, `$h = binding.receiver`,
-    # `REG.err = send(:itself)`). A local from outside the block counts too. Another
-    # constant may then name the builder's class, so {named_builder_blocks}
-    # does not name the block. The store check fails closed, as no list of
-    # calls finds every way to reach `self`. In the body of a `def` without a
-    # receiver, `self` is an instance, so the walk skips the `self` checks
-    # and instance variable writes there. It still checks the other stores,
-    # as `self.class` reaches the class. Not caught: `self` reached by a
-    # computed expression and passed to a call that stores it
-    # (`REG.store(send(:itself))`, issue #757).
-    #
-    # @param block [Prism::BlockNode]
-    # @return [Boolean]
-    def self.hands_out_self?(block)
-      nodes = [[block, nil, false]]
-      while ((node, parent, on_instance) = nodes.pop)
-        on_instance ||= node.is_a?(Prism::DefNode) && node.receiver.nil?
-        unless on_instance
-          return true if node.is_a?(Prism::SelfNode) && !(parent.respond_to?(:receiver) && parent.receiver.equal?(node)) &&
-                         !(parent.is_a?(Prism::ConstantPathNode) && parent.parent.equal?(node))
-          return true if node.is_a?(Prism::CallNode) && SELF_RETURNING_CALLS.include?(node.name) &&
-                         (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
+        node.compact_child_nodes.each do |child|
+          if node.is_a?(Prism::DefNode)
+            nodes << [child, node, 0, true]
+          else
+            nodes << [child, node, child.is_a?(Prism::BlockNode) ? level + 1 : level, in_def]
+          end
         end
-        return true if stores_non_literal?(node, on_instance)
-
-        nodes.concat(node.compact_child_nodes.map { |child| [child, node, on_instance] })
       end
-      false
+      true
     end
-    private_class_method :hands_out_self?
+    private_class_method :plain_builder_block?
 
-    # Whether `node` stores a value that is not a {data_literal?} where it
-    # outlives the block ({hands_out_self?}). A multiple assignment, a
-    # `for` loop and a `rescue => target` count when one of their targets does.
-    #
-    # A `const_set` with no receiver or `self` writes into the builder's own
-    # class, which {rebuilt_names} counts already (#734).
+    # Whether `node` is one of the forms {plain_builder_block?} allows.
     #
     # @param node [Prism::Node]
-    # @param on_instance [Boolean] whether `node` is in a `def` without a
-    #   receiver, where an instance variable belongs to an instance.
+    # @param parent [Prism::Node, nil]
+    # @param level [Integer] how many blocks deep `node` is in its local scope.
+    # @param in_def [Boolean] whether `node` is in the body of a `def`.
     # @return [Boolean]
-    def self.stores_non_literal?(node, on_instance)
-      if node.is_a?(Prism::CallNode)
-        return false unless (VALUE_SETTING_CALLS.include?(node.name) || node.attribute_write?) && node.arguments
-        return false if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
-
-        return !data_literal?(node.arguments.arguments.last)
-      end
-      return !data_literal?(node.value) && escaping_targets?(node, on_instance) if node.is_a?(Prism::MultiWriteNode)
-      return !data_literal?(node.collection) && escaping_targets?(node.index, on_instance) if node.is_a?(Prism::ForNode)
-      # An exception can carry `self` (`NameError#receiver`).
-      return !node.reference.nil? && escaping_targets?(node.reference, on_instance) if node.is_a?(Prism::RescueNode)
-
-      type = node.type.to_s
-      return false unless type.end_with?("_write_node")
-
-      escaping_target?(node, on_instance, type.sub(/_(?:or_|and_|operator_)?write_node\z/, "_target_node")) &&
-        !data_literal?(node.value)
-    end
-    private_class_method :stores_non_literal?
-
-    # Whether a multiple-assignment or `for` target list holds a target that
-    # outlives the block ({escaping_target?}). A nested group (`a, (b, c) =`)
-    # counts, which fails closed.
-    #
-    # @param node [Prism::Node] a `MultiWriteNode`, the index of a `ForNode`,
-    #   or the reference of a `RescueNode`.
-    # @param on_instance [Boolean] as in {stores_non_literal?}.
-    # @return [Boolean]
-    def self.escaping_targets?(node, on_instance)
-      return escaping_target?(node, on_instance) unless node.is_a?(Prism::MultiWriteNode) || node.is_a?(Prism::MultiTargetNode)
-
-      rest = node.rest.respond_to?(:expression) ? node.rest.expression : nil
-      (node.lefts + node.rights + [rest]).compact.any? do |target|
-        target.is_a?(Prism::MultiTargetNode) || escaping_target?(target, on_instance)
+    def self.plain_block_node?(node, parent, level, in_def)
+      case node
+      when Prism::SelfNode
+        in_def || (parent.is_a?(Prism::CallNode) && parent.receiver.equal?(node))
+      when Prism::CallNode then plain_call?(node)
+      when Prism::DefNode
+        node.receiver.nil? && !in_def && level.zero? && !PLAIN_VALUE_CALLS.include?(node.name)
+      when Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode then node.depth <= level
+      when Prism::InstanceVariableWriteNode then in_def || data_literal?(node.value)
+      when Prism::ConstantWriteNode then data_literal?(node.value)
+      else PLAIN_NODES.any? { |type| node.is_a?(type) }
       end
     end
-    private_class_method :escaping_targets?
+    private_class_method :plain_block_node?
 
-    # Whether a write target outlives the block ({stores_non_literal?}): a
-    # {ESCAPING_TARGET_TYPES} target, or a local from outside the block.
+    # Whether {plain_builder_block?} allows `call`: a {PLAIN_SELF_CALLS} call
+    # with no receiver or `self`, a {PLAIN_VALUE_CALLS} call on a local or a
+    # {data_literal?}, or a {builder_call?} with no block. Only an
+    # {ITERATOR_CALLS} call may have a block.
     #
-    # @param target [Prism::Node] a target node, or a write node.
-    # @param on_instance [Boolean] as in {stores_non_literal?}.
-    # @param type [String] the target type; a write node passes the type of
-    #   its target, such as `global_variable_target_node`.
+    # @param call [Prism::CallNode]
     # @return [Boolean]
-    def self.escaping_target?(target, on_instance, type = target.type.to_s)
-      return false if on_instance && type == "instance_variable_target_node"
-      return target.depth.positive? if type == "local_variable_target_node"
+    def self.plain_call?(call)
+      return false unless call.block.nil? || (call.block.is_a?(Prism::BlockNode) && ITERATOR_CALLS.include?(call.name))
+      return call.block.nil? if builder_call?(call)
 
-      ESCAPING_TARGET_TYPES.include?(type)
+      receiver = call.receiver
+      return PLAIN_SELF_CALLS.include?(call.name) if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+
+      (receiver.is_a?(Prism::LocalVariableReadNode) || data_literal?(receiver)) && PLAIN_VALUE_CALLS.include?(call.name)
     end
-    private_class_method :escaping_target?
+    private_class_method :plain_call?
 
-    # The `Kernel` methods that hand their receiver to a caller or a block
-    # ({hands_out_self?}).
-    SELF_RETURNING_CALLS = %i[itself tap then yield_self].freeze
-    private_constant :SELF_RETURNING_CALLS
+    # The calls on the builder's class that {plain_call?} allows. `include`
+    # and `extend` hand the class to a hook of the module (issue #757).
+    PLAIN_SELF_CALLS = %i[const_set new name attr_reader attr_writer attr_accessor include extend
+                          private public protected private_constant].freeze
+    private_constant :PLAIN_SELF_CALLS
 
-    # The calls that store their last argument by name ({stores_non_literal?}).
-    VALUE_SETTING_CALLS = %i[const_set instance_variable_set class_variable_set].freeze
-    private_constant :VALUE_SETTING_CALLS
+    # The calls on a local or a data literal that {plain_call?} allows. A
+    # `def` in the block may not take one of these names ({plain_block_node?}),
+    # as a local may hold an instance of the class.
+    PLAIN_VALUE_CALLS = (ITERATOR_CALLS + %i[freeze upcase downcase capitalize to_s to_sym split]).freeze
+    private_constant :PLAIN_VALUE_CALLS
 
-    # The Prism target types that keep their value after the block ends
-    # ({escaping_target?}). A write node maps to one by its type name.
-    ESCAPING_TARGET_TYPES = %w[constant constant_path global_variable instance_variable class_variable call index]
-                            .map { |kind| "#{kind}_target_node" }.freeze
-    private_constant :ESCAPING_TARGET_TYPES
+    # The node types {plain_builder_block?} allows with no further check.
+    # Their children are checked in turn.
+    PLAIN_NODES = [Prism::BlockNode, Prism::BlockParametersNode, Prism::ParametersNode, Prism::RequiredParameterNode,
+                   Prism::OptionalParameterNode, Prism::NumberedParametersNode, Prism::ItParametersNode,
+                   Prism::StatementsNode, Prism::ArgumentsNode, Prism::ParenthesesNode, Prism::LocalVariableReadNode,
+                   Prism::ItLocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::ConstantReadNode,
+                   Prism::ConstantPathNode, Prism::MultiWriteNode, Prism::MultiTargetNode, Prism::SymbolNode,
+                   Prism::StringNode, Prism::IntegerNode, Prism::FloatNode, Prism::TrueNode, Prism::FalseNode,
+                   Prism::NilNode, Prism::ArrayNode, Prism::HashNode, Prism::AssocNode, Prism::KeywordHashNode,
+                   Prism::InterpolatedStringNode, Prism::InterpolatedSymbolNode, Prism::EmbeddedStatementsNode].freeze
+    private_constant :PLAIN_NODES
 
     # Whether `call` is a `Struct.new` whose first argument may be a string:
     # `Struct.new("Foo")` also names its class `Struct::Foo`, so
@@ -917,7 +882,8 @@ module Mutineer
           # A store in a stored body runs again on each call of the outer
           # lambda, so its guard would raise on the second call (a false
           # kill, #715). Its `||=` counts only through the outer store.
-          stores.concat(found.map { |store| [store, rescued || stored] })
+          no_guard = rescued || stored
+          stores.concat(found.map { |store| [store, no_guard] })
           found.each { |store| bodies << store.value }
         end
         node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child), rescued] }
@@ -926,7 +892,7 @@ module Mutineer
       # every stored body, and a named one may run at load (`case 1 when G`).
       return [] if stores.any? { |store, _| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
 
-      stores.reject(&:last).flat_map { |store, _| or_writes(store.value).map { |write| [write, store] } }
+      stores.reject { |_, no_guard| no_guard }.flat_map { |store, _| or_writes(store.value).map { |write| [write, store] } }
     end
 
     # The nodes that read a constant by its name ({deferred_or_writes}).
@@ -957,23 +923,30 @@ module Mutineer
       (LOAD_SAFE_CALLS.include?(call.name) || builder_call?(call)) && !call.block.is_a?(Prism::BlockArgumentNode)
     end
 
-    # The statements of `statements` that store a `->` lambda in a constant
-    # and whose value nothing reads: a statement before the last one, or any
-    # statement of the file's own top level. The last statement of a body,
-    # block or `begin` is its value, and a write inside an expression
-    # (`G = (F = -> { })`, `when (F = -> { })`) hands the lambda on, which
-    # `case` can then call through `===` with no call node
-    # ({deferred_or_writes}).
+    # The {unread_statements} of `statements` that store a `->` lambda in a
+    # constant. A write inside an expression (`G = (F = -> { })`,
+    # `when (F = -> { })`) hands the lambda on, which `case` can then call
+    # through `===` with no call node ({deferred_or_writes}).
     #
     # @param statements [Prism::StatementsNode]
     # @param top [Boolean] whether these are the file's top-level statements.
     # @return [Array<Prism::ConstantWriteNode, Prism::ConstantPathWriteNode>]
     def self.lambda_stores(statements, top)
-      statements.body.each_with_index.select do |statement, index|
-        (top || index < statements.body.size - 1) &&
-          (statement.is_a?(Prism::ConstantWriteNode) || statement.is_a?(Prism::ConstantPathWriteNode)) &&
+      unread_statements(statements, top).select do |statement|
+        (statement.is_a?(Prism::ConstantWriteNode) || statement.is_a?(Prism::ConstantPathWriteNode)) &&
           statement.value.is_a?(Prism::LambdaNode)
-      end.map(&:first)
+      end
+    end
+
+    # The statements of `statements` whose value nothing reads: a statement
+    # before the last one, or any statement of the file's own top level. The
+    # last statement of a body, block, `begin` or `( )` is its value.
+    #
+    # @param statements [Prism::StatementsNode]
+    # @param top [Boolean] whether these are the file's top-level statements.
+    # @return [Array<Prism::Node>]
+    def self.unread_statements(statements, top)
+      top ? statements.body : statements.body[0...-1]
     end
 
     # The constant `||=` writes in `node`, at any depth, that have the

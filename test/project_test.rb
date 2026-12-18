@@ -2267,18 +2267,32 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\nHolder &&= send(:itself)\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nObject.const_set(:Holder, send(:itself))\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\ndef keep = ($h = self.class)\nnew.keep\nconst_set(name, 1)\nend\nHolder = $h\nHolder::Row = Module.new do\nend\n" => %i[Row],
-    # A plain def runs on an instance, and a local, a data literal or a const_set into X cannot hand out self: the block stays named.
+    # Any form off the list fails closed, even one that cannot hand out the class (#734).
+    "X = Class.new do\n@a, @b = 1, 2\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
+    "X = Class.new do\nbegin\nrescue => e\nend\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
+    "X = Class.new do\nh = send(:itself)\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
+    "X = Class.new do\nfor $i in [1]\nend\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
+    # A second name for the class: the builder write must be a statement whose value nothing reads.
+    "X = Holder = Class.new do\nconst_set(name, 1)\nend\nX::Row = Module.new do\nend\n" => %i[Row],
+    "Holder = (X = Class.new do\nconst_set(name, 1)\nend)\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X ||= Holder = Class.new do\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "Holder = begin\nX = Class.new do\nconst_set(name, 1)\nend\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    # A def in a nested block, a store through `send`, and a `const_set` of the class into itself.
+    "X = Class.new do\nextend(Module.new do\ndef reg = keep(self)\nend)\nreg\nconst_set(name, 1)\nend\nHolder = REG.first\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nObject.send(:const_set, :Holder, send(:itself))\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nObject.public_send(:const_set, :Holder, send(:itself))\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nREG.__send__(:e=, send(:itself))\nconst_set(name, 1)\nend\nHolder = REG.e\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nconst_set(:Holder, send(:itself))\nconst_set(name, 1)\nend\nX::Holder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\ndef self.keep = REG.e = self\nconst_set(name, 1)\nend\nHolder = REG.e\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    # The listed forms stay named: a plain def (where `self` is an instance), a block local, a data literal, a const_set into X.
+    "X = Class.new do\ndef initialize\n@me = self\nend\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
     "X = Class.new do\n%w[a].each { |n| const_set(n.upcase, new(n)) }\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
-    "X = Class.new do\n@a, @b = 1, 2\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
-    "X = Class.new do\nbegin\nrescue => e\nend\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
     "X = Class.new do\nbegin\nnope\nrescue NameError => $e\nend\nconst_set(name, 1)\nend\nHolder = $e.receiver\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "h = nil\nX = Class.new do\nbegin\nnope\nrescue NameError => h\nend\nconst_set(name, 1)\nend\nHolder = h.receiver\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "h = nil\nX = Class.new do\nh = send(:itself)\nconst_set(name, 1)\nend\nHolder = h\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nbegin\nnope\nrescue NameError => REG.err\nend\nconst_set(name, 1)\nend\nHolder = REG.err.receiver\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nREG[:e] = send(:itself)\nconst_set(name, 1)\nend\nHolder = REG[:e]\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nREG.e = send(:itself)\nconst_set(name, 1)\nend\nHolder = REG.e\nHolder::Row = Module.new do\nend\n" => %i[Row],
-    "X = Class.new do\nh = send(:itself)\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
-    "X = Class.new do\nfor $i in [1]\nend\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
     "X = Class.new do\na, (Holder, b) = 1, [send(:itself), 2]\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nfor $h in [send(:itself)]\nend\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\n%w[a:b].each { |s| k, v = s.split(\":\") }\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => [],
@@ -2293,7 +2307,9 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\nconst_set(name, 1)\nend\nclass Sub < X\nRow = Class.new(Base)\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nclass << self\nRow = Class.new(Base)\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nclass C\nmodule M\nRow = Class.new(Base)\nend\nend\n" => %i[Row],
-    "X = Class.new do\nself.const_set(name, 1)\ndef self.add(n) = const_set(n, 1)\nend\nRow = Class.new(Base)\n" => [],
+    "X = Class.new do\nself.const_set(name, 1)\nend\nRow = Class.new(Base)\n" => [],
+    # A `def self.x` is off the list of #734, so its block falls back to the unnamed rule.
+    "X = Class.new do\nself.const_set(name, 1)\ndef self.add(n) = const_set(n, 1)\nend\nRow = Class.new(Base)\n" => %i[Row],
     # A `Module.new` block, or a `const_set` on another receiver in the block, may write elsewhere.
     "X = Module.new do\nconst_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
     "X = Class.new do\nklass.const_set(name, 1)\nend\nmodule M\nRow = Class.new(Base)\nend\n" => %i[Row],
