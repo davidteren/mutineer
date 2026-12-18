@@ -423,6 +423,21 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #766 review: a missing require file stays a usage error, and an unknown
+  # operator, which the run ignores, does not stop the capture.
+  def test_capture_only_keeps_exit_two_for_a_missing_require_and_ignores_operators
+    with_project do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--require", "missing.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      refute_match(/could not save the coverage map/, err)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--operators", "no_such_operator", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "[mutineer] --operators has no effect with --capture-only (no mutant runs); ignoring it."
+    end
+  end
+
   # #766 review: a cache folder the run cannot write is a failed capture
   # (exit 1), not a usage error (exit 2).
   def test_capture_only_exits_one_when_the_map_cannot_be_saved

@@ -1191,6 +1191,7 @@ module Mutineer
       # cache must still count them as own files (JobPlan.own_paths), or the
       # next run does not reuse the map. validate! skips their checks.
       config.since = nil
+      config.operators = nil # Runner resolves it before the capture-only branch.
       config.matrix = false
       config.fail_fast = false
     end
@@ -1206,7 +1207,8 @@ module Mutineer
     # @raise [Mutineer::SmokeCheckError] when no complete map was built or
     #   the map could not be saved.
     def self.capture_only(config)
-      map = File.join(File.expand_path(config.cache_dir, config.project_root), "coverage.json")
+      cache = File.expand_path(config.cache_dir, config.project_root)
+      map = File.join(cache, "coverage.json")
       before = map_signature(map)
       begin
         _, _, extras = Runner.execute(config)
@@ -1218,7 +1220,10 @@ module Mutineer
                                  "lacks the lines they cover. Fix the cause (a load error, a timeout or a crash) and run again."
         end
       rescue SystemCallError => e
-        # validate! has checked the paths, so this is the cache save (#766).
+        # Only a cache write is a failed capture (#766); a missing boot or
+        # require file stays a usage error (exit 2).
+        raise unless e.message.include?(cache)
+
         File.delete(map) if map_signature(map) != before && File.file?(map)
         raise SmokeCheckError, "--capture-only could not save the coverage map: #{Redaction.text(e.message)}"
       rescue SmokeCheckError
