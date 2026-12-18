@@ -212,17 +212,38 @@ to that command too: add the missing labels when you file the issue.
 
 ### Fix it in the pull request, or file an issue?
 
-An issue filed for later is not a substitute for a fix. Before you file an
-issue for something a pull request found, ask what caused it:
+An issue filed for later is not a substitute for a fix. Fix a finding in the
+pull request first. This holds for a review finding, a limit, and an older
+defect that you find. It holds when the fix is in a file the pull request
+changes, or in a sibling path of the same change (reload and redefine, daemon
+and in-process), and the fix is small: about 100 lines of code or fewer, with
+its test.
 
 - **New code in this pull request gives a silent wrong result** (a false
   survivor, a false kill, a wrong score or exit code, with no error or
-  warning): fix it in this pull request, or take that code out. Do not file
-  it for later, unless a maintainer accepts it in writing on the pull request.
-- **The defect is older than this pull request**, or the user sees an error
-  or a warning, or a maintainer accepted the limit in writing on the pull
-  request: file an issue, with its labels, and name its number in the change
-  (see "Shift-left rules" below).
+  warning): fix it in this pull request, or take that code out. This holds at
+  any size. Do not file it for later, unless a maintainer accepts it in
+  writing on the pull request.
+- **File an issue only for one of these reasons.** Name the reason in the
+  issue and in the pull request body:
+  - It needs a decision from a maintainer (a product choice, or a public
+    contract change that no item asks for).
+  - It is a breaking change or 2.0 work.
+  - It needs a measurement on real projects first.
+  - It is in an area that this pull request does not touch, or the fix is
+    larger than the size above.
+- A limit that you leave in place for one of these reasons gets an issue.
+  Name its number in the change (see "Shift-left rules" below). A limit that
+  the user sees as an error or a warning is still tracked in an issue, but
+  that is not a reason to leave a small fix undone.
+
+**Sweep the backlog you touch.** Before the review of your diff, list the
+open issues labelled `backlog` that name a file your pull request changes
+(`gh issue list --label backlog --limit 1000 --search "<file name>"`). Fix up to 3 that
+meet the rules above, one commit each. Add `Closes #N` for each, and the
+version label of the pull request. Name the ones you leave, with the reason
+for each, in the pull request body. An issue you file gets all four labels
+(see "Labels").
 
 ### After the pull request is open
 
