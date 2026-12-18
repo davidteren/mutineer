@@ -974,12 +974,17 @@ class CallSuperclassReloadTest < Minitest::Test
       "module SelfF; self::F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
         '(::Mutineer::ReloadGuards.raise_built("X", "self::F") if defined?(X) && X); self::F =',
       "module LVar; end\nm = LVar; m::F = -> { LVar::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
-        '(::Mutineer::ReloadGuards.raise_built("LVar::X", "F") if defined?(LVar::X) && LVar::X); m::F =' }.each do |source, guard|
+        '(::Mutineer::ReloadGuards.raise_built("LVar::X", "F") if defined?(LVar::X) && LVar::X); m::F =',
+      # A store nested in the stored lambda gets no guard: each `F.call` in
+      # the tests runs that store again, and its guard would raise there.
+      "F = -> { G = -> { X ||= Struct.new(:v) { def big? = v > 1 } }; nil }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X) && X); F =' }.each do |source, guard|
       at = source.index("v > 1") + 2
       mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
       mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
       code, = Mutineer::JobPlan.reload_code(mutated, mutation, nil, source)
       assert_includes code, guard
+      assert_equal 1, code.scan("raise_built").size, code
       assert_empty Prism.parse(code).errors, code
       assert_equal source.lines.size, code.lines.size
     end

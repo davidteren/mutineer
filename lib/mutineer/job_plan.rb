@@ -406,7 +406,10 @@ module Mutineer
     # (#655). A `nil` or `false` value does not raise: the `||=` builds the
     # class then (#714). Each `||=` that holds the mutant gets its own guard,
     # not only the outer one: a call that set only the inner constant and
-    # returned early would keep the original class too (#715). A guard goes
+    # returned early would keep the original class too (#715). Only the
+    # outermost store that holds the mutant gets guards: a store nested in
+    # its lambda runs again on each call of the outer lambda in the tests,
+    # and a guard there would raise on the second call (a false kill). A guard goes
     # at the start of its store, which comes before the mutant, so its offset
     # in the original text holds in `code`, unless {hook_mutant} added text
     # at or before it (`moved`). It adds no line. `defined?` there sees the
@@ -423,8 +426,9 @@ module Mutineer
         value = candidate.value.location
         mutation.start_offset >= value.start_offset && mutation.start_offset < value.end_offset
       end
-      # From the end of the text, so an insert does not move a later offset.
-      writes.group_by { |_, store| store }.sort_by { |store, _| -store.location.start_offset }.each do |store, pairs|
+      # Every selected store holds the mutant, so the first one holds the others.
+      outer = writes.map(&:last).min_by { |store| store.location.start_offset }
+      writes.select { |_, store| store.equal?(outer) }.group_by { |_, store| store }.each do |store, pairs|
         held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
         guard = pairs.sort_by { |write, _| write.location.start_offset }.map do |write, _|
           # From the path parts, not the source text: a path can span lines or hold a comment.
