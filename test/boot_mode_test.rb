@@ -175,6 +175,48 @@ class BootModeTest < Minitest::Test
     end
   end
 
+  # A source that defines its method and then raises at file level: each
+  # mutant scores error, not a verdict against a half-loaded file.
+  def test_redefine_scores_error_for_a_source_that_raises_while_it_loads
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "raising_742.rb")
+      File.write(src, "module Raising742\n  def self.sum(a)\n    a + 1\n  end\nend\nraise 'file-level failure'\n")
+      boot = File.join(dir, "boot.rb")
+      File.write(boot, "module Raising742; end\n")
+      test = File.join(dir, "raising_742_test.rb")
+      File.write(test, "require 'minitest/autorun'\nclass Raising742Test < Minitest::Test\n" \
+                       "  def test_sum = assert_equal(2, Raising742.sum(1))\nend\n")
+      counts = run_forked(src, [test], boot: boot, strategy: "redefine", root: dir, operators: ["arithmetic"])
+      assert_equal({ "killed" => 0, "errored" => 1, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] },
+                   counts)
+    end
+  end
+
+  # A second run in one process does not replay the load error of the first.
+  def test_preload_owners_clears_the_load_errors_of_an_earlier_run
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "fine_742.rb")
+      File.write(src, "module Fine742\n  def self.value = 1\nend\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        Mutineer::Isolation::FAILED_SOURCE_LOADS[File.realpath(src)] = RuntimeError.new("old run")
+        Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        Mutineer::Isolation.ensure_source_loaded(Mutineer::Project.discover([src]).first)
+        writer.write("ok #{Fine742.value}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok 1", out
+    end
+  end
+
   # #743: a one-line `module_function` method was read as no_coverage under
   # --boot, because Ruby records it twice and the def line counted as shared.
   %w[reload redefine].each do |strategy|

@@ -491,27 +491,39 @@ module Mutineer
     # are load lines too, and a test's own `require` of it does nothing (#742).
     # A file that raises while it loads stays unloaded here, and the mutant's
     # child raises the same error, also when the file defined the method
-    # before it raised.
+    # before it raised. The errors of an earlier run in the same process are
+    # cleared first. The name stays from #596: it now loads whole source
+    # files too, not only the owners.
     #
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
     def self.preload_owners(config)
+      Isolation::FAILED_SOURCE_LOADS.clear
       Project.discover(config.sources).each do |subject|
         next if subject.owner_unknown
 
+        preload_owner(subject)
         begin
-          Isolation.nesting_keywords(subject.lexical_namespace)
-          # The owner itself, as the child resolves it: a Class.new block owner
-          # has no lexical namespace.
-          Object.const_get(subject.namespace.join("::")) unless subject.namespace.empty?
+          Isolation.ensure_source_loaded(subject)
         rescue StandardError, ScriptError
           nil
         end
-        Isolation.ensure_source_loaded(subject)
-      rescue StandardError, ScriptError
-        nil
       end
     end
+
+    # Loads the class or module of one subject, as the child resolves it. An
+    # owner that fails to load stays lazy.
+    #
+    # @param subject [Mutineer::Subject] a method in the sources.
+    # @return [void]
+    def self.preload_owner(subject)
+      Isolation.nesting_keywords(subject.lexical_namespace)
+      # The owner itself: a Class.new block owner has no lexical namespace.
+      Object.const_get(subject.namespace.join("::")) unless subject.namespace.empty?
+    rescue StandardError, ScriptError
+      nil
+    end
+    private_class_method :preload_owner
 
     # When --rails is on and RAILS_ENV is unset, default it to "test" (and say so)
     # before the app boots. Otherwise it boots development and nothing is measured.
