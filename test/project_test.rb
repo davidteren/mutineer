@@ -2262,6 +2262,7 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\nHolder = send(:itself)\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nHolder = method(:itself).call\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nHolder = binding.receiver\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\n$h = send(:itself)\nconst_set(name, 1)\nend\nHolder = $h\nHolder::Row = Module.new do\nend\n" => %i[Row],
     # Its reads: a top-level or module-body bare read cannot find `X::Base`;
     # a path read or a bare read in a class body can (#734).
     "X = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(Base)\nE = Class.new(StandardError)\n" => [],

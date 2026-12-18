@@ -333,8 +333,8 @@ module Mutineer
     # Whether `block` reads `self` other than as the receiver of a call or
     # the parent of a path (`Holder = self`, `keep(self)`), or calls a
     # {SELF_RETURNING_CALLS} method on it (`Holder = itself`, `tap { |k| Holder = k }`),
-    # or sets a constant to anything but a plain literal (`Holder = send(:itself)`,
-    # `Holder = binding.receiver`): another constant may then name the
+    # or sets a constant or a global, instance or class variable to anything
+    # but a plain literal (`Holder = send(:itself)`, `$h = binding.receiver`): another constant may then name the
     # builder's class, so {named_builder_blocks} does not name the block.
     # The last check fails closed, as no list of calls finds every way to
     # reach `self`.
@@ -348,7 +348,7 @@ module Mutineer
                        !(parent.is_a?(Prism::ConstantPathNode) && parent.parent.equal?(node))
         return true if node.is_a?(Prism::CallNode) && SELF_RETURNING_CALLS.include?(node.name) &&
                        (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
-        return true if CONSTANT_WRITE_NODES.any? { |type| node.is_a?(type) } &&
+        return true if ESCAPING_WRITE_NODES.any? { |type| node.is_a?(type) } &&
                        PLAIN_LITERAL_NODES.none? { |type| node.value.is_a?(type) }
 
         nodes.concat(node.compact_child_nodes.map { |child| [child, node] })
@@ -362,10 +362,13 @@ module Mutineer
     SELF_RETURNING_CALLS = %i[itself tap then yield_self].freeze
     private_constant :SELF_RETURNING_CALLS
 
-    # The constant writes that {hands_out_self?} checks.
-    CONSTANT_WRITE_NODES = [Prism::ConstantWriteNode, Prism::ConstantPathWriteNode,
-                            Prism::ConstantOrWriteNode, Prism::ConstantPathOrWriteNode].freeze
-    private_constant :CONSTANT_WRITE_NODES
+    # The writes that keep a value after the block ends ({hands_out_self?}).
+    ESCAPING_WRITE_NODES = [Prism::ConstantWriteNode, Prism::ConstantPathWriteNode,
+                            Prism::ConstantOrWriteNode, Prism::ConstantPathOrWriteNode,
+                            Prism::GlobalVariableWriteNode, Prism::GlobalVariableOrWriteNode,
+                            Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode,
+                            Prism::ClassVariableWriteNode, Prism::ClassVariableOrWriteNode].freeze
+    private_constant :ESCAPING_WRITE_NODES
 
     # The values that cannot be `self` ({hands_out_self?}).
     PLAIN_LITERAL_NODES = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode,
