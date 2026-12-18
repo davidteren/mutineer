@@ -214,27 +214,7 @@ the class again on each load (#699):
   builder's own name: into `Object`, into the builder's namespace, or into a namespace it cannot name.
   A receiverless `const_set` in a builder block writes into the new class, which may have any name but
   `Object`, so then a builder written into any namespace other than `Object` is left as written
-  (`::Row` and `Object::Row` stay kept). In the block of a class builder that a constant write names
-  (`X = Class.new do ... end`, also `Struct.new` and `Data.define`, not `Module.new`), it writes only
-  into `X`: then only a builder written into `X` is left as written, and an argument counts only when it
-  can read a constant of `X` (a path with a parent other than `Object`, such as `X::Base`, or a bare name
-  in a `class` body) (#734). When the file reads `X` in another way than as a path parent (`X::Base`)
-  or a `class X` name, such as `Alias = X`, `k = X` or `X.add(:Y, v)`, a write may name `X` by another
-  name, so the block counts as any new class again. A block that holds a lambda, or the block of a
-  call other than an iterator such as `each`, also counts as any new class, as that code can run
-  later with another `self`. So does a block that runs code that is not on a short list.
-  The block takes no parameter (the builder passes the class to it). The list is: a `def` with no
-  receiver directly in the block (not one named like an iterator or a string call on this list, such as
-  `each` or `to_s`), a local of the block, an instance variable inside such a `def`,
-  a constant or instance variable with a data literal value, `const_set`, `new`, `name`, `attr_*`,
-  `include`, `extend`, the visibility calls, and, on a local or a literal, an iterator such as
-  `each` with a block and a few string and symbol calls (`freeze`, `upcase`, `to_sym`). Anything else, such as
-  `Holder = self`, a `def self.x`, `send`, a setter or a global, counts as any new class. A hook in other
-  code that gets the class, such as an `inherited` of the superclass or an `included` of a module that
-  the block includes, is not caught (#757). The block of a `Struct.new` whose first argument is not a
-  symbol also counts as any new class, as `Struct.new("Foo")` also names the class `Struct::Foo`. The
-  write must be a statement whose value nothing reads: in `Holder = X = Class.new do ... end`, or when
-  the file reads a path under `X` as a value (`X::I.class`), the block counts as any new class too. A constant with a data literal
+  (`::Row` and `Object::Row` stay kept). A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
