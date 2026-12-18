@@ -404,13 +404,19 @@ module Mutineer
 
     # `code` with a guard before the stored lambda when the mutant is in the
     # value of one of its {Project.deferred_or_writes}: the guard raises
-    # ({ReloadGuards.raise_built}) when the constant is already set, because
-    # code outside the file called the lambda before the mutant load, and the
-    # `||=` would not build the mutated class (#655). The guard goes at the
-    # start of the store, which comes before the mutant, so its offset in the
-    # original text holds in `code`, unless {hook_mutant} added text at or
-    # before it (`moved`). It adds no line. `defined?` there sees
-    # the constant as the `||=` does: the lambda has the scope of its store.
+    # ({ReloadGuards.raise_built}) when the constant is already set to a
+    # truthy value, because code outside the file called the lambda before
+    # the mutant load, and the `||=` would not build the mutated class
+    # (#655). A `nil` or `false` value does not raise: the `||=` builds the
+    # class then (#714). A pending autoload raises without being read, so
+    # the guard does not load it before the tests run. Each `||=` that holds the mutant gets its own guard,
+    # not only the outer one: a call that set only the inner constant and
+    # returned early would keep the original class too (#715). A store nested
+    # in a stored lambda gets no guard ({Project.deferred_or_writes}). A guard goes
+    # at the start of its store, which comes before the mutant, so its offset
+    # in the original text holds in `code`, unless {hook_mutant} added text
+    # at or before it (`moved`). It adds no line. `defined?` there sees the
+    # constant as the `||=` does: the lambda has the scope of its store.
     #
     # @param code [String] the mutated text.
     # @param mutation [Mutineer::Mutation]
@@ -419,19 +425,29 @@ module Mutineer
     #   {hook_mutant} added text, and the byte size it added; nil for none.
     # @return [String]
     def self.guard_built_constant(code, mutation, program, moved = nil)
-      write, store = Project.deferred_or_write_stores(program).find do |candidate, _|
+      writes = Project.deferred_or_write_stores(program).select do |candidate, _|
         value = candidate.value.location
         mutation.start_offset >= value.start_offset && mutation.start_offset < value.end_offset
       end
-      return code unless write
-
-      # From the path parts, not the source text: a path can span lines or hold a comment.
-      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : constant_path_text(write.target)
-      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
-      at = store.location.start_offset
-      at += moved.last if moved && moved.first <= at
-      guard = "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name})); "
-      code.byteslice(0...at) + guard + code.byteslice(at..)
+      # From the end of the text, so an insert does not move a later offset.
+      writes.group_by { |_, store| store }.sort_by { |store, _| -store.location.start_offset }.each do |store, pairs|
+        held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
+        guard = pairs.sort_by { |write, _| write.location.start_offset }.map do |write, _|
+          # From the path parts, not the source text: a path can span lines or hold a comment.
+          if write.is_a?(Prism::ConstantOrWriteNode)
+            name, last, scopes = write.name.to_s, write.name, "[*Module.nesting, ::Object]"
+          else
+            parent = write.target.parent ? constant_path_text(write.target.parent) : "::Object"
+            name, last, scopes = constant_path_text(write.target), write.target.name, "[#{parent}]"
+          end
+          pending = "::Mutineer::ReloadGuards.autoload_pending?(#{scopes}, :#{last})"
+          "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name}) && (#{pending} || #{name})); "
+        end.join
+        at = store.location.start_offset
+        at += moved.last if moved && moved.first <= at
+        code = code.byteslice(0...at) + guard + code.byteslice(at..)
+      end
+      code
     end
 
     # The text of a constant path built from its parts, for the #655 guard:

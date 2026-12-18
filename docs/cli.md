@@ -123,6 +123,12 @@ Pass sources as positional arguments and tests with `--test`.
 With no boot file, an in-process run requires each source, then each `require` file.
 A source that raises `NameError` while it loads cannot take the missing name from `require`.
 With a boot file, `require` files load after that file, and the parent does not require the sources.
+A test can load a source itself with `require` or `require_relative`. Reload and `--daemon` load each mutant in its own process
+and record the source as loaded, so that `require` does not load the original over the mutant.
+With `--strategy redefine`, the parent loads a source that the boot file left unloaded, after the boot file.
+If that source raises while it loads, each of its mutants scores `error` with that exception (`--verbose` lists it):
+make the boot file load what the source needs ([#753](https://github.com/davidteren/mutineer/issues/753)).
+A test that loads its source with `load` still gets the original ([#752](https://github.com/davidteren/mutineer/issues/752)).
 Point `boot` at an app entry point or a gem's entry file (`lib/<name>.rb`), or pass `--boot`.
 Listing that file as an earlier source also loads it first.
 A dry run does not load the sources, so it does not report this.
@@ -209,7 +215,12 @@ since the run that saved it:
 - the test seed;
 - a Mutineer upgrade that changes what a capture records. Not every upgrade does. The fix for
   [#673](https://github.com/davidteren/mutineer/issues/673) does: a map saved before it may come from the base test
-  database, not a worker database. The run prints no line for this recapture. `--coverage-from` also refuses a capture saved before it;
+  database, not a worker database. The run prints no line for this recapture. `--coverage-from` also refuses a capture saved before it.
+  The fixes for [#742](https://github.com/davidteren/mutineer/issues/742) (`redefine` with a boot file) and
+  [#743](https://github.com/davidteren/mutineer/issues/743) do too: a map saved before them can hold the line of a one-line
+  `module_function` method as not covered, and (`redefine` with a boot file) can credit a source's file-level lines to a test
+  instead of to the load. The run prints no line for this recapture, and `--coverage-from` refuses a
+  capture saved before it;
 - the strategy of an in-process `--rails` or `--boot` run: `redefine` loads the class of every source before the
   capture and `reload` does not, so their maps differ (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596));
 - any other file below the project root that git lists: a tracked file that differs from the commit, or an
