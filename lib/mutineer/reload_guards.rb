@@ -252,8 +252,9 @@ module Mutineer
 
     # Raised by the guard that {JobPlan.reload_code} puts before a stored
     # lambda when the mutant is in the value of a constant `||=` inside it,
-    # and the constant is already set (#655). The `||=` would not build the
-    # mutated class, so the mutant scores `error` instead of a false survivor.
+    # and the constant is already set to a truthy value (#655, #714). The
+    # `||=` would not build the mutated class, so the mutant scores `error`
+    # instead of a false survivor.
     #
     # @param name [String] the constant the `||=` writes, as written.
     # @param store [String] the constant that holds the lambda, as written.
