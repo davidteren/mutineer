@@ -113,6 +113,8 @@ module Mutineer
         --coverage-from FILE Reuse the coverage.json of a --rails/--boot capture over
                              these sources or more; runs alone only the tests that
                              cover these sources
+        --capture-only       Build and save the coverage map for every source; run no
+                             mutant and write no report
         --framework NAME     minitest or rspec (default: auto-detect from --test names)
         --boot FILE          Require FILE once in the parent before the sources, then
                              fork per mutant (an app entry point or a gem's lib/<name>.rb;
@@ -200,6 +202,7 @@ module Mutineer
         end
         o.on("--list-operators") { show_operators = true }
         o.on("--dry-run") { opts[:dry_run] = true }
+        o.on("--capture-only") { opts[:capture_only] = true }
         # A typed --no-* beats the .mutineer.yml key, so a file key that
         # conflicts with another flag can be turned off for one run.
         o.on("--[no-]fail-fast") { |on| opts[:fail_fast] = on }
@@ -282,6 +285,9 @@ module Mutineer
         # Expand --test before the guard. The guard reads config.tests.
         # migrate and config do not call this (#380).
         # A bad --test-command is reported next, not hidden by a --test error.
+        # Before every other check: it clears the settings a capture-only run
+        # ignores, so their checks do not exit 2 (#739).
+        apply_capture_only!(config) if config.capture_only
         validate_matrix!(config) if config.matrix
         validate_test_command_shape!(config) if config.test_command
         # The test list as given, before a folder becomes its files: a folder
@@ -1147,6 +1153,53 @@ module Mutineer
       exit 2
     end
 
+    # The settings a capture-only run ignores, because it runs no mutant (#739).
+    CAPTURE_ONLY_IGNORED = %i[since baseline threshold only fail_fast matrix output].freeze
+
+    # Checks --capture-only (#739): exits 2 for a setting that cannot go with
+    # it, warns once for each typed flag it ignores, and clears the ignored
+    # settings that a later step reads.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.apply_capture_only!(config)
+      conflict = if config.dry_run
+                   "--dry-run (a dry run captures no coverage)"
+                 elsif config.test_command
+                   "#{config.origin(:test_command)} (that backend builds no coverage map)"
+                 elsif JobPlan.coverage_from_reused?(config)
+                   "--coverage-from (the run would reuse that map, not capture one)"
+                 end
+      if conflict
+        warn "mutineer: --capture-only cannot be combined with #{conflict}"
+        exit 2
+      end
+      CAPTURE_ONLY_IGNORED.each do |key|
+        next unless config.explicit?(key) && config.origin(key).start_with?("--") && config[key]
+
+        warn "[mutineer] #{config.origin(key)} has no effect with --capture-only (no mutant runs); ignoring it."
+      end
+      # Only these are read later in the run; only, threshold and format are not.
+      config.since = nil
+      config.baseline = nil
+      config.output = nil
+      config.matrix = false
+      config.fail_fast = false
+    end
+
+    # Runs a capture-only run: builds and saves the coverage map, runs no
+    # mutant, writes no report, and exits 0. A failed capture raises.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.capture_only(config)
+      Runner.execute(config)
+      warn "mutineer: coverage map saved to #{config.cache_dir}/coverage.json. No mutant ran."
+      exit 0
+    end
+
     # Executes the run command.
     #
     # @param config [Mutineer::Config] run configuration.
@@ -1157,6 +1210,8 @@ module Mutineer
         warn "mutineer: run requires at least one --test file (or use --dry-run)"
         exit 2
       end
+      # Here, not in CLI.run as --dry-run: it needs the test check above and the autopair before it.
+      return capture_only(config) if config.capture_only
 
       operator_classes = MutatorRegistry.resolve(config.operators || MutatorRegistry::DEFAULT_NAMES)
       unpaired, failures, unpaired_ids = JobPlan.unpaired_counts(config, operator_classes)

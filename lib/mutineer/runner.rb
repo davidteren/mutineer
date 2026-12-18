@@ -291,6 +291,8 @@ module Mutineer
       # The clean checks run inside the map build; report them apart.
       timing[:coverage_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - coverage_started - timing[:clean_check_seconds].to_f
       JobPlan.abort_if_unclean!(coverage_map, framework: config.framework)
+      # --capture-only (#739): the map is saved; run no mutant.
+      return [AggregateResult.new([]), {}, { capture_only: true }] if config.capture_only
 
       # Collect every (subject, mutation) up front so the pool can fan them out.
       if since_scope

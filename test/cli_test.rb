@@ -194,6 +194,174 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #739: the three settings that cannot go with --capture-only exit 2, and
+  # each message names where the setting was written.
+  def test_capture_only_usage_errors_exit_two
+    with_project do |proj|
+      base = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only"]
+      { ["--dry-run"] => "--dry-run (a dry run captures no coverage)",
+        ["--test-command", "ruby %{files}"] => "--test-command (that backend builds no coverage map)",
+        ["--boot", "calculator.rb", "--coverage-from", "x/coverage.json"] =>
+          "--coverage-from (the run would reuse that map, not capture one)" }
+        .each do |extra, tail|
+          _, err, status = mutineer(*base, *extra, chdir: proj)
+          assert_equal 2, status.exitstatus, "#{extra.first}: #{err}"
+          assert_equal "mutineer: --capture-only cannot be combined with #{tail}\n", err
+        end
+      File.write(File.join(proj, ".mutineer.yml"), "test_command: \"ruby %{files}\"\n")
+      _, err, status = mutineer(*base, chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "mutineer: --capture-only cannot be combined with test_command in .mutineer.yml " \
+                           "(that backend builds no coverage map)"
+      refute_path_exists File.join(proj, ".mutineer/coverage.json")
+    end
+  end
+
+  # #739: each typed flag a capture-only run ignores gets one line, and the
+  # checks of an ignored --baseline, --output or --since do not exit 2.
+  def test_capture_only_warns_once_for_each_ignored_flag
+    with_project do |proj|
+      init_git_project(proj)
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                "--threshold", "80", "--baseline", "missing.json", "--since", "HEAD~1",
+                                "--only", "x", "--fail-fast", "--matrix", "--output", "no_such_dir/r.json",
+                                chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      %w[--threshold --baseline --since --only --fail-fast --matrix --output].each do |flag|
+        line = "[mutineer] #{flag} has no effect with --capture-only (no mutant runs); ignoring it."
+        assert_equal 1, err.lines.count { |l| l.chomp == line }, "#{flag}: #{err}"
+      end
+      assert_path_exists File.join(proj, ".mutineer/coverage.json")
+      refute_path_exists File.join(proj, "no_such_dir")
+    end
+  end
+
+  # #739: a setting from .mutineer.yml is not a typed flag, so it gets no line.
+  def test_capture_only_does_not_warn_for_config_file_keys
+    with_project do |proj|
+      init_git_project(proj)
+      File.write(File.join(proj, ".mutineer.yml"), "threshold: 80\nsince: HEAD\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_match(/has no effect with --capture-only/, err)
+    end
+  end
+
+  # #739: a capture-only run saves the map, prints one stderr line, and
+  # leaves stdout empty.
+  def test_capture_only_saves_the_map_and_prints_nothing_on_stdout
+    with_project do |proj|
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
+                                  chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_empty out
+      assert_path_exists File.join(proj, ".mutineer/coverage.json")
+      assert_includes err, "mutineer: coverage map saved to .mutineer/coverage.json. No mutant ran.\n"
+    end
+  end
+
+  # #739: no mutant runs. The weak suite leaves survivors, so a normal run
+  # exits 1; the capture-only run of the same command exits 0 and writes no report.
+  def test_capture_only_runs_no_mutant_and_writes_no_report
+    with_project do |proj|
+      args = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--format", "json",
+              "--output", "r.json", "--threshold", "100"]
+      out, err, status = mutineer(*args, "--capture-only", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_empty out
+      refute_path_exists File.join(proj, "r.json")
+      refute_match(/--format has no effect/, err)
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_path_exists File.join(proj, "r.json")
+    end
+  end
+
+  # #739: the recipe. A capture-only run saves the map that the next full run
+  # with the same arguments reuses whole, with --jobs, --baseline and --output.
+  def test_capture_only_map_is_a_full_cache_hit_for_the_next_run
+    with_project do |proj|
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--jobs", "2",
+              "--baseline", "b.json", "--output", "r.json", "--format", "json"]
+      init_git_project(proj)
+      # Untracked report files, as in CI: a baseline from a run with another
+      # cache (so that run leaves no map here) and an old report.
+      _, err, = mutineer(*args.first(4), "--format", "json", "--output", "b.json", "--cache-dir", "other", chdir: proj)
+      assert_path_exists File.join(proj, "b.json"), err
+      FileUtils.rm_rf(File.join(proj, "other"))
+      File.write(File.join(proj, "r.json"), "{}\n")
+      _, err, status = mutineer(*args, "--capture-only", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      _, err, status = mutineer(*args, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_match(/capturing every test/, err)
+      refute_match(/coverage capture/, err)
+    end
+  end
+
+  # #739: a red suite saves no map and exits 1.
+  def test_capture_only_with_a_red_suite_exits_one_and_saves_no_map
+    with_project do |proj|
+      File.write(File.join(proj, "calculator_red_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "calculator"
+        class CalculatorRedTest < Minitest::Test
+          def test_add = assert_equal(6, Calculator.new.add(2, 3))
+        end
+      RUBY
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_red_test.rb", "--capture-only",
+                                "--cache-dir", "fresh", chdir: proj)
+      assert_equal 1, status.exitstatus, err
+      assert_match(/^mutineer: the unmutated suite is not green/, err)
+      refute_path_exists File.join(proj, "fresh/coverage.json")
+      refute_match(/coverage map saved/, err)
+    end
+  end
+
+  # #739: --since is ignored, so the map covers a source the commit range
+  # does not touch.
+  def test_capture_only_with_since_captures_every_source
+    with_project do |proj|
+      File.write(File.join(proj, "other.rb"), "class Other\n  def one = 1\nend\n")
+      File.write(File.join(proj, "other_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "other"
+        class OtherTest < Minitest::Test
+          def test_one = assert_equal(1, Other.new.one)
+        end
+      RUBY
+      init_git_project(proj)
+      _, err, status = mutineer("run", "calculator.rb", "other.rb", "--test", "calculator_strong_test.rb",
+                                "--test", "other_test.rb", "--capture-only", "--since", "HEAD", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      map = File.read(File.join(proj, ".mutineer/coverage.json"))
+      assert_includes map, "calculator.rb"
+      assert_includes map, "other.rb"
+    end
+  end
+
+  # #739: the Action reads settings with `mutineer config` and the extra-args
+  # value, so the flag must not break that command.
+  def test_config_accepts_capture_only
+    out, err, status = mutineer("config", "cache_dir", "--cache-dir", "tmp/c", "--capture-only")
+    assert_equal 0, status.exitstatus, err
+    assert_equal "tmp/c\n", out
+  end
+
+  # #739: a library caller gets an empty result and the capture_only extra.
+  def test_runner_capture_only_returns_an_empty_result
+    with_project do |proj|
+      config = Mutineer::Config.new(sources: ["calculator.rb"], tests: ["calculator_strong_test.rb"],
+                                    project_root: proj, jobs: 1, capture_only: true)
+      aggregate, source_map, extras = Dir.chdir(proj) { Mutineer::Runner.execute(config) }
+      assert_equal 0, aggregate.total
+      assert_empty source_map
+      assert_equal({ capture_only: true }, extras)
+      assert_path_exists File.join(proj, ".mutineer/coverage.json")
+    end
+  end
+
   def shared_capture_run(proj, *args)
     mutineer("run", *args, "--test", "alpha_test.rb", "--test", "beta_test.rb", "--strategy", "redefine",
              "--jobs", "1", "--format", "json", chdir: proj)
