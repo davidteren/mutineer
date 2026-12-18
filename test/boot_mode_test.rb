@@ -262,6 +262,33 @@ class BootModeTest < Minitest::Test
     end
   end
 
+  # A file that starts the run at its top level (a binstub that `load`s the
+  # executable) calls the require. It did not fail, so it keeps no error.
+  def test_require_source_keeps_no_error_for_the_file_that_called_it
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "raises_742.rb")
+      starter = File.join(dir, "starter_742.rb")
+      File.write(src, "raise 'src failing'\n")
+      File.write(starter, "begin\n  Mutineer::Isolation.require_source(#{Mutineer::ConcernBlocks.real_path(src).inspect})\n" \
+                          "rescue RuntimeError\n  nil\nend\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        load starter
+        writer.write("ok #{Mutineer::Isolation::FAILED_SOURCE_LOADS.keys.map { |k| File.basename(k) }.sort.join(',')}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok raises_742.rb", out
+    end
+  end
+
   # A third run in the same process that has the file as a source must still
   # see its error, so a run without it keeps the entry and does not load it.
   def test_preload_owners_keeps_the_load_error_of_a_file_that_is_not_a_source

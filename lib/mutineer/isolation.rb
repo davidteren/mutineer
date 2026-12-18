@@ -452,10 +452,13 @@ module Mutineer
     end
 
     # The error each source raised while {require_source} required it, by
-    # real path. Mutable on purpose: a forked child inherits what the booted
+    # real path. The same error is also kept for each file that was still
+    # loading when it raised, such as a source that the required source
+    # requires. Mutable on purpose: a forked child inherits what the booted
     # parent recorded (#742). {Runner.preload_owners} loads each recorded
-    # source again at the start of a run, so a second run in one process
-    # records only the errors that still happen.
+    # source of its run again at the start of the run, so a second run in one
+    # process records only the errors that still happen. A recorded file that
+    # is not a source of that run keeps its error.
     FAILED_SOURCE_LOADS = {}
 
     # Makes sure the subject's file is loaded, and recorded as loaded, before one
@@ -502,18 +505,22 @@ module Mutineer
     def self.require_source(path)
       require(path)
     rescue StandardError, ScriptError => e
-      ([path] + loading_files(e)).each { |file| FAILED_SOURCE_LOADS[file] = e }
+      ([path] + loading_files(e, caller_locations(1).size)).each { |file| FAILED_SOURCE_LOADS[file] = e }
       raise
     end
 
     # The real paths of the files that were loading when `error` was raised:
-    # the backtrace frames that run a file's top level.
+    # the backtrace frames that run a file's top level. The last
+    # `caller_depth` frames are the callers of the require (a binstub or a
+    # script that runs at its top level), so they are left out.
     #
     # @api private
     # @param error [Exception] the load error.
+    # @param caller_depth [Integer] the number of frames below the require.
     # @return [Array<String>]
-    def self.loading_files(error)
-      Array(error.backtrace_locations).filter_map do |location|
+    def self.loading_files(error, caller_depth)
+      locations = Array(error.backtrace_locations)
+      locations.first([locations.size - caller_depth, 0].max).filter_map do |location|
         file = location.absolute_path
         ConcernBlocks.real_path(file) if file && location.label == "<top (required)>" && File.file?(file)
       end
