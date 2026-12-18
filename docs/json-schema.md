@@ -211,14 +211,20 @@ the class again on each load (#699):
   kept, as before #575. Any other builder is left as written when that `const_set` may write the
   builder's own name: into `Object`, into the builder's namespace, or into a namespace it cannot name.
   A receiverless `const_set` in a builder block writes into the new class, which may have any name but
-  `Object`, so then a builder written into any named namespace is left as written. A constant with a data literal
+  `Object`, so then a builder written into any namespace other than `Object` is left as written
+  (`::Row` and `Object::Row` stay kept). In the block of a class builder that a constant write names
+  (`X = Class.new do ... end`, also `Struct.new` and `Data.define`, not `Module.new`), it writes only
+  into `X`: then only a builder written into `X` is left as written, and an argument counts only when it
+  can read a constant of `X` (a path with a parent other than `Object`, such as `X::Base`, or a bare name
+  in a `class` body) (#734). A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
   counts;
 - the builder's receiver is the core class: a file that opens or rebuilds a constant named `Struct`,
   `Class`, `Module` or `Data` (`module Struct` in another body) keeps no builder that calls it. A
-  top-level `class Struct`, or a `class ::Struct` anywhere, reopens the core class itself and does not count;
+  top-level `class Struct`, `class Class`, `class Module` or `class Data`, or such a `class ::Struct`
+  anywhere, reopens the core class itself and does not count;
 - it is not a `Class.new(Parent)` whose `inherited` hook the file can change: when the file defines an
   `inherited` method, or opens the class `Parent` with a body that runs a statement other than a method
   definition (`@children = []`), the child is left as written, because a kept child
