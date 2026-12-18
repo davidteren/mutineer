@@ -996,6 +996,20 @@ class CallSuperclassReloadTest < Minitest::Test
     Object.send(:remove_const, :F714) if Object.const_defined?(:F714, false)
   end
 
+  # #714: the nearest scope that has the name decides. A set constant in
+  # the module shadows an outer autoload, and an autoload in the module is
+  # pending under a set outer constant.
+  def test_autoload_pending_takes_the_nearest_scope_that_has_the_name
+    inner = Module.new
+    outer = Module.new
+    outer.autoload(:Shade714, "/nonexistent/shade714.rb")
+    inner.const_set(:Shade714, false)
+    refute Mutineer::ReloadGuards.autoload_pending?([inner, outer], :Shade714)
+    assert Mutineer::ReloadGuards.autoload_pending?([outer, inner], :Shade714)
+    assert Mutineer::ReloadGuards.autoload_pending?([Module.new, outer], :Shade714)
+    refute Mutineer::ReloadGuards.autoload_pending?([Module.new, nil], :Shade714)
+  end
+
   # #655: the hook-def path ({JobPlan.hook_mutant}) gets the guard too, at
   # the store, whether the hook call comes after the store or before it (then
   # the added def text moves the store). Discovery gives no such subject:

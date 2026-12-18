@@ -1347,7 +1347,7 @@ module Mutineer
     # depth, also one in a nested `if`, a `begin ... rescue` or a block, which
     # may run on a second load and skip every def after it (#712). Fail
     # closed: a `return` that does not run on that load marks the defs
-    # anyway. A `return` in a def, a lambda or a class or module body
+    # anyway. A `return` in a def, a lambda or a class, module or singleton class body
     # ({RETURN_SCOPES}) leaves only that scope, so it does not count.
     #
     # @param node [Prism::Node, nil]
