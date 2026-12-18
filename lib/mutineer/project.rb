@@ -331,25 +331,28 @@ module Mutineer
     private_class_method :stores_code?
 
     # Whether `block` reads `self` other than as the receiver of a call or
-    # the parent of a path (`Holder = self`, `keep(self)`), or calls a
+    # the parent of a path (`Holder = self`, `keep(self)`), calls a
     # {SELF_RETURNING_CALLS} method on it (`Holder = itself`, `tap { |k| Holder = k }`),
-    # or sets a constant or a global, instance or class variable to anything
-    # but a plain literal (`Holder = send(:itself)`, `$h = binding.receiver`): another constant may then name the
-    # builder's class, so {named_builder_blocks} does not name the block.
-    # The last check fails closed, as no list of calls finds every way to
-    # reach `self`.
+    # or stores a value that is not a {data_literal?} where it outlives the
+    # block: a constant or a global, instance or class variable, by any
+    # write form or by `const_set` and the `*_variable_set` calls
+    # (`Holder = send(:itself)`, `$h = binding.receiver`). Another constant
+    # may then name the builder's class, so {named_builder_blocks} does not
+    # name the block. The store check fails closed, as no list of calls finds
+    # every way to reach `self`. The body of a `def` without a receiver runs
+    # on an instance, not the class, so the walk skips it.
     #
     # @param block [Prism::BlockNode]
     # @return [Boolean]
     def self.hands_out_self?(block)
       nodes = [[block, nil]]
       while ((node, parent) = nodes.pop)
+        next if node.is_a?(Prism::DefNode) && node.receiver.nil?
         return true if node.is_a?(Prism::SelfNode) && !(parent.respond_to?(:receiver) && parent.receiver.equal?(node)) &&
                        !(parent.is_a?(Prism::ConstantPathNode) && parent.parent.equal?(node))
         return true if node.is_a?(Prism::CallNode) && SELF_RETURNING_CALLS.include?(node.name) &&
                        (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
-        return true if ESCAPING_WRITE_NODES.any? { |type| node.is_a?(type) } &&
-                       PLAIN_LITERAL_NODES.none? { |type| node.value.is_a?(type) }
+        return true if stores_non_literal?(node)
 
         nodes.concat(node.compact_child_nodes.map { |child| [child, node] })
       end
@@ -357,23 +360,36 @@ module Mutineer
     end
     private_class_method :hands_out_self?
 
+    # Whether `node` stores a value that is not a {data_literal?} where it
+    # outlives the block ({hands_out_self?}).
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.stores_non_literal?(node)
+      if node.is_a?(Prism::CallNode)
+        return false unless VALUE_SETTING_CALLS.include?(node.name) && node.arguments
+
+        return !data_literal?(node.arguments.arguments.last)
+      end
+      return !data_literal?(node.value) if node.is_a?(Prism::MultiWriteNode)
+
+      ESCAPING_WRITE_TYPE.match?(node.type) && !data_literal?(node.value)
+    end
+    private_class_method :stores_non_literal?
+
     # The `Kernel` methods that hand their receiver to a caller or a block
     # ({hands_out_self?}).
     SELF_RETURNING_CALLS = %i[itself tap then yield_self].freeze
     private_constant :SELF_RETURNING_CALLS
 
-    # The writes that keep a value after the block ends ({hands_out_self?}).
-    ESCAPING_WRITE_NODES = [Prism::ConstantWriteNode, Prism::ConstantPathWriteNode,
-                            Prism::ConstantOrWriteNode, Prism::ConstantPathOrWriteNode,
-                            Prism::GlobalVariableWriteNode, Prism::GlobalVariableOrWriteNode,
-                            Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode,
-                            Prism::ClassVariableWriteNode, Prism::ClassVariableOrWriteNode].freeze
-    private_constant :ESCAPING_WRITE_NODES
+    # The calls that store their last argument by name ({stores_non_literal?}).
+    VALUE_SETTING_CALLS = %i[const_set instance_variable_set class_variable_set].freeze
+    private_constant :VALUE_SETTING_CALLS
 
-    # The values that cannot be `self` ({hands_out_self?}).
-    PLAIN_LITERAL_NODES = [Prism::IntegerNode, Prism::FloatNode, Prism::StringNode, Prism::SymbolNode,
-                           Prism::NilNode, Prism::TrueNode, Prism::FalseNode].freeze
-    private_constant :PLAIN_LITERAL_NODES
+    # The Prism types of a write that keeps its value after the block ends,
+    # in each form: `=`, `||=`, `&&=` and `+=` ({stores_non_literal?}).
+    ESCAPING_WRITE_TYPE = /\A(?:constant|constant_path|global_variable|instance_variable|class_variable)_(?:or_|and_|operator_)?write_node\z/
+    private_constant :ESCAPING_WRITE_TYPE
 
     # Whether `call` is a `Struct.new` whose first argument may be a string:
     # `Struct.new("Foo")` also names its class `Struct::Foo`, so
