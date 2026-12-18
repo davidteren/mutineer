@@ -335,14 +335,17 @@ module Mutineer
     # {SELF_RETURNING_CALLS} method on it (`Holder = itself`, `tap { |k| Holder = k }`),
     # or stores a value that is not a {data_literal?} where it outlives the
     # block: a constant or a global, instance or class variable, by any
-    # write form or by a `const_set` or `*_variable_set` call on another
-    # receiver (`Holder = send(:itself)`, `$h = binding.receiver`). Another
+    # write form, by a setter, or by a `const_set` or `*_variable_set` call,
+    # on another receiver (`Holder = send(:itself)`, `$h = binding.receiver`,
+    # `REG.err = send(:itself)`). A local from outside the block counts too. Another
     # constant may then name the builder's class, so {named_builder_blocks}
     # does not name the block. The store check fails closed, as no list of
     # calls finds every way to reach `self`. In the body of a `def` without a
     # receiver, `self` is an instance, so the walk skips the `self` checks
     # and instance variable writes there. It still checks the other stores,
-    # as `self.class` reaches the class.
+    # as `self.class` reaches the class. Not caught: `self` reached by a
+    # computed expression and passed to a call that stores it
+    # (`REG.store(send(:itself))`, issue #757).
     #
     # @param block [Prism::BlockNode]
     # @return [Boolean]
@@ -377,7 +380,7 @@ module Mutineer
     # @return [Boolean]
     def self.stores_non_literal?(node, on_instance)
       if node.is_a?(Prism::CallNode)
-        return false unless VALUE_SETTING_CALLS.include?(node.name) && node.arguments
+        return false unless (VALUE_SETTING_CALLS.include?(node.name) || node.attribute_write?) && node.arguments
         return false if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
 
         return !data_literal?(node.arguments.arguments.last)
@@ -390,7 +393,7 @@ module Mutineer
       type = node.type.to_s
       return false unless type.end_with?("_write_node")
 
-      escaping_target?(type.sub(/_(?:or_|and_|operator_)?write_node\z/, "_target_node"), on_instance) &&
+      escaping_target?(node, on_instance, type.sub(/_(?:or_|and_|operator_)?write_node\z/, "_target_node")) &&
         !data_literal?(node.value)
     end
     private_class_method :stores_non_literal?
@@ -404,23 +407,26 @@ module Mutineer
     # @param on_instance [Boolean] as in {stores_non_literal?}.
     # @return [Boolean]
     def self.escaping_targets?(node, on_instance)
-      return escaping_target?(node.type, on_instance) unless node.is_a?(Prism::MultiWriteNode) || node.is_a?(Prism::MultiTargetNode)
+      return escaping_target?(node, on_instance) unless node.is_a?(Prism::MultiWriteNode) || node.is_a?(Prism::MultiTargetNode)
 
       rest = node.rest.respond_to?(:expression) ? node.rest.expression : nil
       (node.lefts + node.rights + [rest]).compact.any? do |target|
-        target.is_a?(Prism::MultiTargetNode) || escaping_target?(target.type, on_instance)
+        target.is_a?(Prism::MultiTargetNode) || escaping_target?(target, on_instance)
       end
     end
     private_class_method :escaping_targets?
 
-    # Whether a write target of `type` outlives the block ({stores_non_literal?}).
+    # Whether a write target outlives the block ({stores_non_literal?}): a
+    # {ESCAPING_TARGET_TYPES} target, or a local from outside the block.
     #
-    # @param type [Symbol, String] a Prism target node type, such as `:global_variable_target_node`.
+    # @param target [Prism::Node] a target node, or a write node.
     # @param on_instance [Boolean] as in {stores_non_literal?}.
+    # @param type [String] the target type; a write node passes the type of
+    #   its target, such as `global_variable_target_node`.
     # @return [Boolean]
-    def self.escaping_target?(type, on_instance)
-      type = type.to_s
+    def self.escaping_target?(target, on_instance, type = target.type.to_s)
       return false if on_instance && type == "instance_variable_target_node"
+      return target.depth.positive? if type == "local_variable_target_node"
 
       ESCAPING_TARGET_TYPES.include?(type)
     end
@@ -437,7 +443,7 @@ module Mutineer
 
     # The Prism target types that keep their value after the block ends
     # ({escaping_target?}). A write node maps to one by its type name.
-    ESCAPING_TARGET_TYPES = %w[constant constant_path global_variable instance_variable class_variable]
+    ESCAPING_TARGET_TYPES = %w[constant constant_path global_variable instance_variable class_variable call index]
                             .map { |kind| "#{kind}_target_node" }.freeze
     private_constant :ESCAPING_TARGET_TYPES
 

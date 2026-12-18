@@ -223,7 +223,8 @@ the class again on each load (#699):
   name, so the block counts as any new class again. A block that holds a lambda, or the block of a
   call other than an iterator such as `each`, also counts as any new class, as that code can run
   later with another `self`. So does a block that hands out `self` (`Holder = self`, `Holder = itself`) or
-  stores a value that is not a data literal in a constant or a global, class or (outside a plain `def`) instance variable, and the block of
+  stores a value that is not a data literal in a constant, a global, class or (outside a plain `def`) instance variable, an outer
+  local, a setter or an index (a call that stores a computed value is not caught, #757), and the block of
   a `Struct.new` whose first argument is not a symbol, as `Struct.new("Foo")` also names the class
   `Struct::Foo`. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
