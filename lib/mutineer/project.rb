@@ -335,45 +335,73 @@ module Mutineer
     # {SELF_RETURNING_CALLS} method on it (`Holder = itself`, `tap { |k| Holder = k }`),
     # or stores a value that is not a {data_literal?} where it outlives the
     # block: a constant or a global, instance or class variable, by any
-    # write form or by `const_set` and the `*_variable_set` calls
-    # (`Holder = send(:itself)`, `$h = binding.receiver`). Another constant
-    # may then name the builder's class, so {named_builder_blocks} does not
-    # name the block. The store check fails closed, as no list of calls finds
-    # every way to reach `self`. The body of a `def` without a receiver runs
-    # on an instance, not the class, so the walk skips it.
+    # write form or by a `const_set` or `*_variable_set` call on another
+    # receiver (`Holder = send(:itself)`, `$h = binding.receiver`). Another
+    # constant may then name the builder's class, so {named_builder_blocks}
+    # does not name the block. The store check fails closed, as no list of
+    # calls finds every way to reach `self`. In the body of a `def` without a
+    # receiver, `self` is an instance, so the walk skips the `self` checks
+    # and instance variable writes there. It still checks the other stores,
+    # as `self.class` reaches the class.
     #
     # @param block [Prism::BlockNode]
     # @return [Boolean]
     def self.hands_out_self?(block)
-      nodes = [[block, nil]]
-      while ((node, parent) = nodes.pop)
-        next if node.is_a?(Prism::DefNode) && node.receiver.nil?
-        return true if node.is_a?(Prism::SelfNode) && !(parent.respond_to?(:receiver) && parent.receiver.equal?(node)) &&
-                       !(parent.is_a?(Prism::ConstantPathNode) && parent.parent.equal?(node))
-        return true if node.is_a?(Prism::CallNode) && SELF_RETURNING_CALLS.include?(node.name) &&
-                       (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
-        return true if stores_non_literal?(node)
+      nodes = [[block, nil, false]]
+      while ((node, parent, on_instance) = nodes.pop)
+        on_instance ||= node.is_a?(Prism::DefNode) && node.receiver.nil?
+        unless on_instance
+          return true if node.is_a?(Prism::SelfNode) && !(parent.respond_to?(:receiver) && parent.receiver.equal?(node)) &&
+                         !(parent.is_a?(Prism::ConstantPathNode) && parent.parent.equal?(node))
+          return true if node.is_a?(Prism::CallNode) && SELF_RETURNING_CALLS.include?(node.name) &&
+                         (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
+        end
+        return true if stores_non_literal?(node, on_instance)
 
-        nodes.concat(node.compact_child_nodes.map { |child| [child, node] })
+        nodes.concat(node.compact_child_nodes.map { |child| [child, node, on_instance] })
       end
       false
     end
     private_class_method :hands_out_self?
 
     # Whether `node` stores a value that is not a {data_literal?} where it
-    # outlives the block ({hands_out_self?}).
+    # outlives the block ({hands_out_self?}). A multiple assignment counts
+    # when one of its targets does.
+    #
+    # A `const_set` with no receiver or `self` writes into the builder's own
+    # class, which {rebuilt_names} counts already (#734).
     #
     # @param node [Prism::Node]
+    # @param on_instance [Boolean] whether `node` is in a `def` without a
+    #   receiver, where an instance variable belongs to an instance.
     # @return [Boolean]
-    def self.stores_non_literal?(node)
+    def self.stores_non_literal?(node, on_instance)
       if node.is_a?(Prism::CallNode)
         return false unless VALUE_SETTING_CALLS.include?(node.name) && node.arguments
+        return false if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
 
         return !data_literal?(node.arguments.arguments.last)
       end
-      return !data_literal?(node.value) if node.is_a?(Prism::MultiWriteNode)
+      if node.is_a?(Prism::MultiWriteNode)
+        targets = node.lefts + node.rights + [node.rest&.then { |rest| rest.respond_to?(:expression) ? rest.expression : rest }]
+        return !data_literal?(node.value) && targets.compact.any? { |target| escaping_target?(target.type, on_instance) }
+      end
 
-      ESCAPING_WRITE_TYPE.match?(node.type) && !data_literal?(node.value)
+      escaping_target?(node.type.to_s.sub(/_(?:or_|and_|operator_)?write_node\z/, "_target_node"), on_instance) &&
+        !data_literal?(node.value)
+    end
+    private_class_method :stores_non_literal?
+
+    # Whether a write target of `type` outlives the block ({stores_non_literal?}).
+    #
+    # @param type [Symbol, String] a Prism target node type, such as `:global_variable_target_node`.
+    # @param on_instance [Boolean] as in {stores_non_literal?}.
+    # @return [Boolean]
+    def self.escaping_target?(type, on_instance)
+      type = type.to_s
+      return false if on_instance && type == "instance_variable_target_node"
+
+      ESCAPING_TARGET_TYPES.include?(type)
     end
     private_class_method :stores_non_literal?
 
@@ -386,10 +414,11 @@ module Mutineer
     VALUE_SETTING_CALLS = %i[const_set instance_variable_set class_variable_set].freeze
     private_constant :VALUE_SETTING_CALLS
 
-    # The Prism types of a write that keeps its value after the block ends,
-    # in each form: `=`, `||=`, `&&=` and `+=` ({stores_non_literal?}).
-    ESCAPING_WRITE_TYPE = /\A(?:constant|constant_path|global_variable|instance_variable|class_variable)_(?:or_|and_|operator_)?write_node\z/
-    private_constant :ESCAPING_WRITE_TYPE
+    # The Prism target types that keep their value after the block ends
+    # ({escaping_target?}). A write node maps to one by its type name.
+    ESCAPING_TARGET_TYPES = %w[constant constant_path global_variable instance_variable class_variable]
+                            .map { |kind| "#{kind}_target_node" }.freeze
+    private_constant :ESCAPING_TARGET_TYPES
 
     # Whether `call` is a `Struct.new` whose first argument may be a string:
     # `Struct.new("Foo")` also names its class `Struct::Foo`, so
