@@ -269,16 +269,17 @@ module Mutineer
         lines
       end
 
-      # Calls of one def, from the rows of its owners. When one owner is a
-      # singleton class (`module_function`), only its calls count: redefine
-      # mutates that copy, so a call to the mixed-in instance copy must not
-      # credit the line.
+      # Calls of one def, from the rows of its owners. In a redefine run with a
+      # boot file, when one owner is a singleton class (`module_function`),
+      # only its calls count: redefine mutates that copy, so a call to the
+      # mixed-in instance copy must not credit the line. Reload mutates both
+      # copies, so it adds up the calls of all owners.
       #
       # @api private
       # @param rows [Array<Array>] rows from {#method_call_entries} for one def.
       # @return [Integer] calls to count.
       def def_calls(rows)
-        (rows.any?(&:last) ? rows.select(&:last) : rows).sum { |row| row[2] }
+        (@preloaded_owners && rows.any?(&:last) ? rows.select(&:last) : rows).sum { |row| row[2] }
       end
 
       # Start line, start column and call count for each method in a Coverage

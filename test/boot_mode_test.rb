@@ -201,12 +201,13 @@ class BootModeTest < Minitest::Test
       pid = fork do
         reader.close
         Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        recorded = Mutineer::Isolation::FAILED_SOURCE_LOADS[File.realpath(src)]
         subject = Mutineer::Project.discover([src]).first
         child_error = begin
           Mutineer::Isolation.ensure_source_loaded(subject)
           "no error"
-        rescue SystemExit => e
-          "SystemExit #{e.status}"
+        rescue RuntimeError => e
+          "#{recorded.equal?(e)} #{e.message.sub(File.realpath(dir), "DIR")}"
         end
         writer.write(child_error)
       rescue Exception => e # rubocop:disable Lint/RescueException
@@ -219,7 +220,7 @@ class BootModeTest < Minitest::Test
       out = reader.read
       Process.wait(pid)
 
-      assert_equal "SystemExit 3", out
+      assert_equal "true DIR/exits_742.rb called exit (status 3) while it loaded", out
     end
   end
 
@@ -389,12 +390,17 @@ class BootModeTest < Minitest::Test
 
   # #743 (review of #761): a test that reaches a `module_function` method only
   # through an including class runs the instance copy. Redefine mutates the
-  # singleton copy, so crediting that line would make a false survivor.
-  %w[reload redefine].each do |strategy|
-    define_method(:"test_#{strategy}_does_not_credit_a_module_function_reached_only_through_a_mixin") do
+  # singleton copy, so crediting that line would make a false survivor. Reload
+  # mutates both copies, so it does credit the line.
+  {
+    "reload" => { "killed" => 2, "no_coverage" => 0 },
+    "redefine" => { "killed" => 1, "no_coverage" => 1 }
+  }.each do |strategy, expected|
+    define_method(:"test_#{strategy}_scores_a_module_function_reached_only_through_a_mixin") do
       counts = run_forked(File.join(MF, "mf_mixed.rb"), [File.join(MF, "mf_mixed_test.rb")],
                           boot: File.join(MF, "boot.rb"), strategy: strategy, root: MF, operators: ["return_nil"])
-      assert_equal 0, counts["survivor_lines"].size, "no false survivor"
+      assert_equal({ "killed" => 0, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] }
+                     .merge(expected), counts)
     end
   end
 

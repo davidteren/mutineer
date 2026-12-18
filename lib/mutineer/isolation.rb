@@ -504,9 +504,13 @@ module Mutineer
     # @return [Boolean] what `require` returns.
     def self.require_source(path)
       require(path)
-    rescue StandardError, ScriptError, SystemExit => e # a source may `exit` at file level
-      ([path] + loading_files(e, caller_locations(1).size)).each { |file| FAILED_SOURCE_LOADS[file] = e }
-      raise
+    rescue StandardError, ScriptError, SystemExit => e
+      # An `exit` at file level becomes a load error: replayed as a SystemExit
+      # in a mutant child, its status would read as a test result (exit 0 as
+      # survived, exit 1 as killed).
+      failure = e.is_a?(SystemExit) ? RuntimeError.new("#{path} called exit (status #{e.status}) while it loaded") : e
+      ([path] + loading_files(e, caller_locations(1).size)).each { |file| FAILED_SOURCE_LOADS[file] = failure }
+      raise failure
     end
 
     # The real paths of the files that were loading when `error` was raised:
