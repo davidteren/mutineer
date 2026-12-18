@@ -1516,6 +1516,13 @@ class CliTest < Minitest::Test
     assert_match(/\Amutineer: ambiguous option: --ver/, err)
   end
 
+  # #739: --capture-only made --cap to --capture- ambiguous (STABILITY.md).
+  def test_capture_prefix_is_ambiguous
+    _, err, status = mutineer("run", "x.rb", "--cap", "5")
+    assert_equal 2, status.exitstatus
+    assert_match(/\Amutineer: ambiguous option: --cap/, err)
+  end
+
   # The subcommands parse their own options; a malformed one exits 2 there too.
   def test_malformed_subcommand_options_are_usage_errors
     [%w[init --force=1], %w[triage report.json --all=1]].each do |argv|

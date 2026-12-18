@@ -247,6 +247,7 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 | `--jobs N` | Worker count; default: one per CPU |
 | `--format human\|json\|html` | Report format; default: human |
 | `--dry-run` | List mutants without running tests. With `--format json`, print them with their ids |
+| `--capture-only` | Build and save the coverage map for every source; run no mutant and write no report (1.13.0) |
 
 ### Exit codes
 

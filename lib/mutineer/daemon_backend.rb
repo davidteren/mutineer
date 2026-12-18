@@ -215,7 +215,8 @@ module Mutineer
         client.provision(worker_count)
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed)
+        coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed,
+                                                               capture_only: config.capture_only)
         # The daemon runs the clean checks inside its map build; report them apart.
         timing[:coverage_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - coverage_started - timing[:clean_check_seconds].to_f
         [coverage_map, worker_count, client]
@@ -318,8 +319,10 @@ module Mutineer
     # @param narrowed [Boolean] true when `since_paired_tests` narrowed the
     #   test list. An empty map from a capture that worked is then a real map
     #   (its mutants are no_coverage, as in the full run), not a fallback (#496).
+    # @param capture_only [Boolean] a --capture-only run (#739): the messages
+    #   say that no map was saved, not that every mutant runs.
     # @return [Mutineer::CoverageMap, nil]
-    def self.coverage_map_from_client(client, config, timing = {}, narrowed: false)
+    def self.coverage_map_from_client(client, config, timing = {}, narrowed: false, capture_only: false)
       data = client.coverage
       # #495: read it here, so a reply with an empty map keeps it too.
       timing[:clean_check_seconds] = data["clean_check_seconds"] if data.is_a?(Hash)
@@ -345,7 +348,7 @@ module Mutineer
       # checks them all clean first; when it could not, a red one would count
       # as a kill, so stop instead.
       if data.is_a?(Hash) && data["error"] && data["fallback_unchecked"]
-        consequence = if config.capture_only
+        consequence = if capture_only
                         "No map was saved."
                       else
                         "Without a map every mutant runs every --test file, so a failing one would count as a kill."
@@ -369,7 +372,7 @@ module Mutineer
 
       unless data && !(data["map"] || {}).empty?
         reason = data.is_a?(Hash) && data["error"] ? data["error"] : "empty map"
-        warn_coverage_fallback(reason, narrowed: narrowed, capture_only: config.capture_only)
+        warn_coverage_fallback(reason, narrowed: narrowed, capture_only: capture_only)
         # No narrowing ({job_result} runs every test), but the lines and
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
@@ -387,7 +390,7 @@ module Mutineer
     rescue DaemonBootTimeout
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e
-      warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: config.capture_only)
+      warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: capture_only)
       nil
     end
 

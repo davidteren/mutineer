@@ -26,6 +26,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--cache-dir DIR` | Coverage cache directory | `.mutineer` |
 | `--load-path DIR`, `-I DIR` | Put `DIR` on `$LOAD_PATH` before the boot file, the sources and the tests; repeat for more. Replaces `load_path:` in `.mutineer.yml` (unlike `ruby -I`, which adds). See the `load_path` key | None |
 | `--coverage-from FILE` | Reuse previous `coverage.json` (CLI only) | None |
+| `--capture-only` | Build the coverage map for every source, run the clean check, and save `<cache-dir>/coverage.json`. No mutant runs and no report is written. The result line `mutineer: coverage map saved to <cache-dir>/coverage.json. No mutant ran.` is on stderr; stdout stays empty. Exit 0 when the map is saved, 1 when the clean check fails or the map cannot be built, 2 for a usage error. It cannot be combined with `--dry-run`, `--test-command` (or `test_command:`) or `--coverage-from` (exit 2). A typed `--since`, `--baseline`, `--threshold`, `--only`, `--fail-fast`, `--matrix` or `--output` has no effect: the run prints one line for each and ignores it (the same keys in `.mutineer.yml` print nothing). In the GitHub Action, use `format: human` with it (see [Reuse main's coverage map on pull requests](https://github.com/davidteren/mutineer/blob/main/docs/ci.md#reuse-mains-coverage-map-on-pull-requests)). CLI only, 1.13.0 ([#739](https://github.com/davidteren/mutineer/issues/739)) | Off |
 | `--format human\|json\|html` | Report format (CLI only) | `human` |
 | `--output FILE` | Report file | stdout |
 | `--dry-run` | List mutants without testing. With `--format json`, print them with their ids | Off |
@@ -194,6 +195,10 @@ added or removed line and no change to a method that ran while the file loaded, 
 cover that source, plus any test file that was added or edited. The map matches a full capture. A class-body
 edit, an added or removed source line, a load-time method, a change to which test pairs with a source, a
 `--require` file, or another project file the tests load still recaptures every test (#421).
+
+A `--capture-only` run saves the map that a full run without `--since` saves for the same sources, tests and
+settings. `--jobs` does not change the saved map. When no test covers a source line, an in-process capture
+exits 0 and saves an empty map, and a `--daemon` capture exits 1 with the reason `empty map`.
 
 The cache key holds, among other inputs, the sources, the tests, the boot file, the `--require` files, the project's Ruby files
 that the tests load, and every file under each `load_path` directory (not only Ruby files). It also holds the test seed: the

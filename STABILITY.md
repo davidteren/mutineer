@@ -61,6 +61,7 @@ From 1.11.0, a `--test-command` run gets the directories in `RUBYLIB`. 1.10.0 ig
 An older version warns that the key is unknown and ignores it.
 An abbreviated flag is not part of this contract: a new flag can make a prefix ambiguous.
 `--load-path` made `--l` and `-l` ambiguous in 1.10.0; before, they meant `--list-operators`.
+`--capture-only` made `--cap` to `--capture-` ambiguous in 1.13.0; before, they meant `--capture-timeout`.
 
 `shared_databases` is new in 1.8.0.
 It is a file key with no flag.
@@ -74,9 +75,17 @@ Listing the primary database exits 2.
 An `ignore:` entry can be a mapping with an `id` and an optional `reason` from 1.7.0.
 An older version does not ignore the mutant a mapping names, and it does not warn.
 
-`format`, `strategy`, `output`, `baseline_epsilon`, `dry_run`, and
-`coverage_from` are flags only.
+`format`, `strategy`, `output`, `baseline_epsilon`, `dry_run`,
+`coverage_from`, and `capture_only` are flags only.
 They are not config keys.
+
+`--capture-only` is new in 1.13.0.
+It has no `.mutineer.yml` key.
+It saves the coverage map, runs no mutant, and writes no report.
+It ignores `--since` and captures every source.
+On success it prints `mutineer: coverage map saved to <cache_dir>/coverage.json. No mutant ran.` on stderr and exits 0.
+A failed clean check or a map that cannot be built exits 1, and a usage error exits 2.
+An older version exits 2 with `invalid option`.
 
 `--coverage-from FILE` is new in 1.7.0.
 It has no `.mutineer.yml` key.

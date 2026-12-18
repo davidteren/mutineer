@@ -248,7 +248,7 @@ Four rules make this work:
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
 4. Keep `since_paired_tests` off. It can change the test list on the pull request, and then the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
 
-On a push to `main`, this workflow runs a full scan (`since: none`, which also overrides a `since:` key in `.mutineer.yml`). A `--since` run with no mutant on a changed line, and a `--daemon` run with no mutant, stop before they save a map. A full scan runs every mutant of every source. Use this recipe only where a full scan fits the time limit of the job. A run that saves the map and skips the mutants (`run --capture-only`) is issue [#739](https://github.com/davidteren/mutineer/issues/739).
+On a push to `main`, this workflow runs `mutineer run --capture-only` ([#739](https://github.com/davidteren/mutineer/issues/739)). It captures the map for every source, runs the clean check, saves the map and runs no mutant. It ignores `--since`, also a `since:` key in `.mutineer.yml`. It exits 0 when the map is saved, and 1 when the clean check fails, so `main` saves no map from a red suite. The flag needs mutineer 1.13.0 or later; an older gem exits 2 with `invalid option`.
 
 The pull request restores the map that `main` saved at the base commit that GitHub merged the pull request into (`github.event.pull_request.base.sha`). The merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
 
@@ -276,15 +276,17 @@ jobs:
       - uses: davidteren/mutineer@v1
         with:
           sources: lib/                     # the same folders on main and on pull requests
-          since: ${{ github.event_name == 'push' && 'none' || '' }}
           use-bundler: "true"               # mutineer and your test framework in the Gemfile
-          extra-args: "--no-fail-fast"
+          format: ${{ github.event_name == 'push' && 'human' || 'json' }}
+          extra-args: ${{ github.event_name == 'push' && '--capture-only' || '--no-fail-fast' }}
       - uses: actions/cache/save@v6
-        if: github.event_name == 'push' && always()
+        if: github.event_name == 'push'
         with:
           path: .mutineer/coverage.json
           key: mutineer-coverage-${{ runner.os }}-${{ github.sha }}
 ```
+
+The push job uses `format: human`. A capture-only run writes no report, so with `format: json` the Action's step summary says `Mutineer did not produce a report (exit 0)`. With `format: human` the Action passes no `--output` and writes nothing to the step summary; the result line is in the job log. Issue [#764](https://github.com/davidteren/mutineer/issues/764) tracks an Action input for this run. A `threshold` or `baseline` input on the shared step has no effect on the push job: the run prints one `has no effect with --capture-only` line for it. The save step runs only when the capture succeeded, because a failed capture saves no map.
 
 When the run recaptures only part of the map, it prints `[mutineer] coverage cache: recaptured N of M test files; kept K.`
 When no map was restored, the run captures every test with no line; the log of the restore step says it found no cache. A map that the `restore-keys` fallback takes from a newer `main` commit sees `main`'s later changes as changed files, so that run usually captures every test.
