@@ -2238,6 +2238,8 @@ class ProjectTest < Minitest::Test
     # An alias names `X` by another name, so its block may write into any namespace again.
     "X = Class.new do\ndef self.add(n, v) = const_set(n, v)\nend\nAlias = X\nAlias::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nconst_set(:Alias, X)\nmodule M\nRow = Module.new\nend\n" => %i[Row],
+    "X = Class.new do\nconst_set(name, 1)\nend\nAlias = (X)\nAlias::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nconst_set(name, 1)\nend\nmodule M\nk = X\nk::Row = Module.new do\nend\nend\n" => %i[Row],
     # Its reads: a top-level or module-body bare read cannot find `X::Base`;
     # a path read or a bare read in a class body can (#734).
     "X = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(Base)\nE = Class.new(StandardError)\n" => [],

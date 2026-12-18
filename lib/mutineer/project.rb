@@ -272,8 +272,8 @@ module Mutineer
     # @param receiver [Symbol, nil] the `self` namespace of `node`.
     # @param named [Hash{Prism::BlockNode => Symbol}] by identity; filled
     #   here. Its {ALIASED} key holds {aliased_constant_names} of the file:
-    #   such a block keeps {NEW_CLASS_SCOPE}, as `Alias = X` lets a write
-    #   name `X` by another name (`Alias::Y = Module.new`).
+    #   such a block keeps {NEW_CLASS_SCOPE}, as `Alias = X` or `k = X`
+    #   lets a write name `X` by another name (`Alias::Y = Module.new`).
     # @return [Array(Symbol, Symbol)]
     def self.named_child_scopes(node, child, lexical, receiver, named)
       if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value) &&
@@ -300,24 +300,24 @@ module Mutineer
     end
     private_class_method :named_scopes
 
-    # The last names of the constants that `program` gives to another name:
-    # the whole value of a constant write or the value of a `const_set`
-    # (`Alias = X`, `Alias = NS::X`, `const_set(:Alias, X)`).
+    # The last names of the constants that `program` may give to another
+    # name: each constant read other than the parent of a path (`X::Row`)
+    # or the name of a `class` or `module` statement. That fails closed on
+    # `Alias = X`, `Alias = (X)`, `k = X`, `X.itself` and any other way to
+    # hold `X`.
     #
     # @param program [Prism::ProgramNode]
     # @return [Set<Symbol>]
     def self.aliased_constant_names(program)
       names = Set.new
-      nodes = [program]
-      while (node = nodes.pop)
-        nodes.concat(node.compact_child_nodes)
-        value = if CONSTANT_WRITES.any? { |type| node.is_a?(type) }
-                  node.value
-                elsif node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
-                  args = node.arguments&.arguments || []
-                  SEND_CALLS.include?(node.name) ? args[2] : args[1]
-                end
-        names << value.name if value.is_a?(Prism::ConstantReadNode) || value.is_a?(Prism::ConstantPathNode)
+      nodes = [[program, nil]]
+      while ((node, parent) = nodes.pop)
+        nodes.concat(node.compact_child_nodes.map { |child| [child, node] })
+        next unless node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+        next if (parent.respond_to?(:parent) && parent.parent.equal?(node)) ||
+                ((parent.is_a?(Prism::ClassNode) || parent.is_a?(Prism::ModuleNode)) && parent.constant_path.equal?(node))
+
+        names << node.name
       end
       names
     end
