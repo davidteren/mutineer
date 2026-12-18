@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- **The first run after the upgrade rebuilds the coverage map once.**
+  The saved map format has a new revision, because the fix for #743 changes which lines a capture credits. A map saved by an earlier version is not reused. The first run captures every test, and the run prints no line for it. Later runs reuse the new map as before. A `--coverage-from` capture saved by an earlier version is refused (exit 2, `cannot be reused: ... or an older version made it; capture it again`) and must be captured again.
+
+### Fixed
+
+- **With `--boot`, a test that requires its own source no longer makes every mutant of that source survive (#742).**
+  When the boot file did not load a source, or loaded it with `load`, a test that loaded the source with `require` or `require_relative` loaded the original over each mutant. Every mutant of that source scored `survived` with no message, in-process and with `--daemon`. Under `--strategy redefine`, a source whose class the boot file did not define scored `error` for each mutant instead. Reload now records the source as loaded when the mutant loads. Under `--strategy redefine`, the parent loads such a source after the boot file, so a mutant of a method that only file-level code calls reads `ran_at_load`, as it does without `--boot`. A source that raises while it loads scores `error` with that exception, not with the old `NameError`. After the upgrade, the score of such a source goes up or stays the same when its mutants all survived. When they were `error` under redefine (outside the score), the score can go up or down. So a `--threshold` result and the new-survivor list of `--baseline` can change. Still open: a test that loads its source with `load` still gets the original (#752).
+- **With `--boot`, a one-line method under `module_function` no longer reads as `no_coverage` (#743).**
+  Ruby records a `module_function` method once for each owner, on the same line. Mutineer counted that line as shared by two methods and gave the test no credit for it, so the mutants of a one-line method scored `no_coverage` although a test called it. After the upgrade such mutants move from `no_coverage` (outside the score) to killed or survived, so a score can go down, and a `--threshold` result and the new-survivor list of `--baseline` can change. Two different methods that start on one line still get no credit (#755).
+
 ## [1.12.0] - 2026-12-17
 
 ### Added
