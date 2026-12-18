@@ -1,0 +1,27 @@
+CHANGELOG.md
+  s_a122464c4109b3::t_30762d49252b96 14
+docs/json-schema.md
+  s_a122464c4109b3::t_2a57130e73a787 332
+lib/mutineer/project.rb
+  s_a122464c4109b3::t_9bc576add661d2 600-601,636,638,647-654
+test/call_superclass_reload_test.rb
+  s_a122464c4109b3::t_c8f17b8a139c01 965
+test/project_test.rb
+  s_a122464c4109b3::t_f9014170749799 1708-1710
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cbb53f8e621fbcb334ebf6b7a3e82d5c51458d3e",
+  "prompts": {},
+  "sessions": {
+    "s_a122464c4109b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09c4b942-b0f0-4fe4-a0e2-c962e64679fe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
