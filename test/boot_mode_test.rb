@@ -192,6 +192,37 @@ class BootModeTest < Minitest::Test
     end
   end
 
+  # A source that calls `exit` at file level is a load failure, not the end of the run.
+  def test_preload_owners_survives_a_source_that_exits_while_it_loads
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "exits_742.rb")
+      File.write(src, "module Exits742\n  def self.value = 1\nend\nexit 3\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        subject = Mutineer::Project.discover([src]).first
+        child_error = begin
+          Mutineer::Isolation.ensure_source_loaded(subject)
+          "no error"
+        rescue SystemExit => e
+          "SystemExit #{e.status}"
+        end
+        writer.write(child_error)
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+
+      assert_equal "SystemExit 3", out
+    end
+  end
+
   # A second run in one process does not replay the load error of the first
   # for a file that loads now.
   def test_preload_owners_forgets_the_load_error_of_a_file_that_loads_now
@@ -353,6 +384,17 @@ class BootModeTest < Minitest::Test
                           boot: File.join(MF, "boot.rb"), strategy: strategy, root: MF, operators: ["return_nil"])
       assert_equal({ "killed" => 2, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] },
                    counts)
+    end
+  end
+
+  # #743 (review of #761): a test that reaches a `module_function` method only
+  # through an including class runs the instance copy. Redefine mutates the
+  # singleton copy, so crediting that line would make a false survivor.
+  %w[reload redefine].each do |strategy|
+    define_method(:"test_#{strategy}_does_not_credit_a_module_function_reached_only_through_a_mixin") do
+      counts = run_forked(File.join(MF, "mf_mixed.rb"), [File.join(MF, "mf_mixed_test.rb")],
+                          boot: File.join(MF, "boot.rb"), strategy: strategy, root: MF, operators: ["return_nil"])
+      assert_equal 0, counts["survivor_lines"].size, "no false survivor"
     end
   end
 

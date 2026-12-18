@@ -432,7 +432,8 @@ score is `null`. `--threshold` passes a `null` score when no mutant broke. The r
   the mutant. When the macro and
   the class that calls it are both sources, a mutant that only the stored block runs is `ran_at_load` there.
   `--daemon` with lazy loading can kill it (#507). The same in-process `redefine` run with a boot file also loads
-  each source file that the boot file left unloaded, after the boot file (#742).
+  each source file that the boot file left unloaded, after the boot file (#742). A source that raises while it loads
+  stays unloaded, and its mutants report `error` with that load failure in `details`.
 
 Several mutants can share a line, so `operator` and `token` name the change and `id` identifies the mutant.
 The `id` is the value that `.mutineer.yml` `ignore:` takes. Before schema `1.6` these entries were

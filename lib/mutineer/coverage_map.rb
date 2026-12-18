@@ -95,7 +95,9 @@ module Mutineer
     # lines moved can hold stale entries under a current digest, and that
     # code was reverted, so every older map is rebuilt once. 3: a def line
     # that two copies of one method share is credited (#743), so an older map
-    # can hold that line as not covered.
+    # can hold that line as not covered. The same revision covers #742: a redefine
+    # run with a boot file now loads unloaded sources before the boot read, so an older
+    # map can credit their file-level lines to a test.
     CAPTURE_REVISION = 3
 
     # Keys a cache needs before a method-body edit can recapture part of the

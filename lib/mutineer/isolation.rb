@@ -504,7 +504,7 @@ module Mutineer
     # @return [Boolean] what `require` returns.
     def self.require_source(path)
       require(path)
-    rescue StandardError, ScriptError => e
+    rescue StandardError, ScriptError, SystemExit => e # a source may `exit` at file level
       ([path] + loading_files(e, caller_locations(1).size)).each { |file| FAILED_SOURCE_LOADS[file] = e }
       raise
     end

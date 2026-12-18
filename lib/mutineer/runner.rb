@@ -505,7 +505,7 @@ module Mutineer
         preload_owner(subject)
         begin
           Isolation.ensure_source_loaded(subject)
-        rescue StandardError, ScriptError
+        rescue StandardError, ScriptError, SystemExit
           nil
         end
       end

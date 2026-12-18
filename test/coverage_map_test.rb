@@ -2465,6 +2465,16 @@ class CoverageMapTest < Minitest::Test
     assert_equal [0, 5], map.send(:lines_with_called_defs, rows)
   end
 
+  # Review of #761: a call to the mixed-in instance copy of a `module_function`
+  # def must not credit the line, since redefine mutates the singleton copy.
+  def test_lines_with_called_defs_ignores_the_instance_copy_when_a_singleton_copy_exists
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object.singleton_class, :a, 2, 2, 2, 20] => 0, [Object, :a, 2, 2, 2, 20] => 4 } }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 0, true], [2, 2, 4, false]] }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, rows)
+  end
+
   def test_lines_with_called_defs_skips_copies_of_one_def_that_never_ran
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
     data = { lines: [0, 0], methods: { [Object, :a, 2, 2, 2, 20] => 0, [Integer, :a, 2, 2, 2, 20] => 0 } }
