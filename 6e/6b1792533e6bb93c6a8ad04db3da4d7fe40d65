@@ -1,0 +1,47 @@
+lib/mutineer/concern_blocks.rb
+  s_a122464c4109b3::t_c64ed8e1169e98 59-61,90,335-348
+test/boot_mode_test.rb
+  s_a122464c4109b3::t_d434a12f18a002 6,29-112
+test/concern_blocks_test.rb
+  s_a122464c4109b3::t_377b049b0ca665 466-526
+test/daemon_server_hook_def_test.rb
+  s_a122464c4109b3::t_f2745656a96cc7 5,158-174
+test/fixtures/boot_require/lib/boot_load.rb
+  s_a122464c4109b3::t_30c6ab93ee121e 1-4
+test/fixtures/boot_require/lib/boot_require.rb
+  s_a122464c4109b3::t_3a756c1e8935c1 1-8
+test/fixtures/boot_require/lib/boot_require/calc.rb
+  s_a122464c4109b3::t_94b926f40866a2 1-11
+test/fixtures/boot_require/lib/boot_require/extra.rb
+  s_a122464c4109b3::t_248c44a6f069b1 1-9
+test/fixtures/boot_require/lib/boot_require/loaded.rb
+  s_a122464c4109b3::t_6d82fba9cf2941 1-11
+test/fixtures/boot_require/lib/boot_require/rated.rb
+  s_a122464c4109b3::t_dc977a0d2186ac 1-11
+test/fixtures/boot_require/test/calc_relative_test.rb
+  s_a122464c4109b3::t_63d0b64c7de236 1-14
+test/fixtures/boot_require/test/calc_test.rb
+  s_a122464c4109b3::t_817055607937fb 1-14
+test/fixtures/boot_require/test/extra_test.rb
+  s_a122464c4109b3::t_cb9ebb231e4ddd 1-14
+test/fixtures/boot_require/test/loaded_test.rb
+  s_a122464c4109b3::t_7080b5a5f76f4d 1-14
+test/fixtures/boot_require/test/rated_test.rb
+  s_a122464c4109b3::t_112f67e1c2501c 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e6b1792533e6bb93c6a8ad04db3da4d7fe40d65",
+  "prompts": {},
+  "sessions": {
+    "s_a122464c4109b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09c4b942-b0f0-4fe4-a0e2-c962e64679fe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
