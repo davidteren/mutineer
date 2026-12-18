@@ -1209,6 +1209,8 @@ class CoverageMapTest < Minitest::Test
       _, err = capture_io { map.send(:verify_combined_clean) }
       assert_equal [%w[shared_test.rb a_test.rb], %w[b_test.rb shared_test.rb a_test.rb]], runs
       assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
+      # #728: the report names the narrowed files only when the run went on.
+      wide_ok ? assert_equal(%w[shared_test.rb a_test.rb], map.narrowed_clean_failed) : assert_nil(map.narrowed_clean_failed)
       if wide_ok
         assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
                              "but the 3 test files of every source passed together; the run goes on. A mutant " \
@@ -1393,18 +1395,53 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #728: the fallback reply carries the narrowed list of a wide retry.
+  def test_the_fallback_reply_carries_the_narrowed_clean_failure
+    with_daemon_build do |server, _cache|
+      cmap = Object.new
+      def cmap.verify_fallback_clean(**) = nil
+      def cmap.failed_clean_tests = []
+      def cmap.failed_clean_details = {}
+      def cmap.clean_timeouts = {}
+      def cmap.clean_check_seconds = 0.1
+      def cmap.narrowed_clean_failed = %w[a_test.rb]
+      reply = Coverage.stub(:running?, false) { server.send(:fallback_clean_check, cmap, RuntimeError.new) }
+      assert_equal %w[a_test.rb], reply["narrowed_clean_failed"]
+    end
+  end
+
   # #729: a fallback check that hits its deadline stops the run with the
   # timeout message, which names the check and --capture-timeout.
   def test_a_fallback_check_that_times_out_names_the_check
     cmap = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: Dir.pwd)
     cmap.instance_variable_set(:@test_paths, %w[a_test.rb b_test.rb])
-    def cmap.combined_clean_pass(paths, _after_fork) = [false, "", paths.size * 10]
+    cmap.instance_variable_set(:@capture_timeout, 120)
+    def cmap.combined_clean_pass(paths, _after_fork, floor:) = [false, "", paths.size * 10]
     cmap.verify_fallback_clean
     label = Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
     assert_equal({ label => 20 }, cmap.clean_timeouts)
     error = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(cmap) }
     assert_includes error.message, "the clean check before the daemon's fallback"
     assert_includes error.message, "--capture-timeout"
+  end
+
+  # #736: a build that failed before it measured a test gives the fallback
+  # check five capture timeouts, not one, so a slow green suite finishes.
+  # Measured seconds still raise the deadline above that floor.
+  def test_the_fallback_check_waits_five_capture_timeouts_for_an_unmeasured_suite
+    { {} => 10, { "a_test.rb" => 20.0 } => 30 }.each do |timings, deadline|
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: %w[a_test.rb b_test.rb], project_root: Dir.pwd,
+                                      capture_timeout: 2)
+      map.instance_variable_set(:@timings, timings)
+      seen = nil
+      map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
+        seen = timeout
+        [true, "", false]
+      end
+      map.verify_fallback_clean
+      assert_equal deadline, seen, "timings: #{timings}"
+      assert_empty map.failed_clean_tests
+    end
   end
 
   # A DaemonServer set up to build the shared fixture's map by fork into a
@@ -2557,6 +2594,61 @@ class CoverageMapTest < Minitest::Test
     assert_equal [0, 2, nil], map.send(:lines_with_called_defs, data)
     rows = { "lines" => [0, 0, nil], "methods" => [[1, 0, 0], [1, 20, 1], [2, 0, 2]] }
     assert_equal [0, 2, nil], map.send(:lines_with_called_defs, rows), "the capture JSON uses the same rule"
+  end
+
+  # #743: `module_function` records one def twice, with the same line and
+  # column. Those copies are one def, so the line is credited.
+  def test_lines_with_called_defs_credits_a_line_of_one_def_with_two_owners
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0, 0, 0], methods: { [Object.singleton_class, :event, 4, 2, 4, 37] => 1,
+                                             [Object, :event, 4, 2, 4, 37] => 0 } }
+    assert_equal [0, 0, 0, 1], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0, 0, 0], "methods" => [[4, 2, 1], [4, 2, 0]] }
+    assert_equal [0, 0, 0, 1], map.send(:lines_with_called_defs, rows), "the capture JSON uses the same rule"
+  end
+
+  def test_lines_with_called_defs_adds_the_calls_of_copies_of_one_def
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object, :a, 2, 2, 2, 20] => 2, [Integer, :a, 2, 2, 2, 20] => 3 } }
+    assert_equal [0, 5], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 2], [2, 2, 3]] }
+    assert_equal [0, 5], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Review of #761: a call to the mixed-in instance copy of a `module_function`
+  # def must not credit the line, since redefine mutates the singleton copy.
+  def test_lines_with_called_defs_ignores_the_instance_copy_when_a_singleton_copy_exists
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], preloaded_owners: true)
+    data = { lines: [0, 0], methods: { [Object.singleton_class, :a, 2, 2, 2, 20] => 0, [Object, :a, 2, 2, 2, 20] => 4 } }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 0, true], [2, 2, 4, false]] }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Reload mutates both copies, so a call to the instance copy is a real call.
+  def test_lines_with_called_defs_credits_the_instance_copy_without_a_preload
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object.singleton_class, :a, 2, 2, 2, 20] => 0, [Object, :a, 2, 2, 2, 20] => 4 } }
+    assert_equal [0, 4], map.send(:lines_with_called_defs, data)
+  end
+
+  def test_lines_with_called_defs_skips_copies_of_one_def_that_never_ran
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object, :a, 2, 2, 2, 20] => 0, [Integer, :a, 2, 2, 2, 20] => 0 } }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 0], [2, 2, 0]] }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Two copies of one def and a second def on the same line: two defs start
+  # there, so the line stays uncredited.
+  def test_lines_with_called_defs_skips_copies_that_share_a_line_with_another_def
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0], methods: { [Object, :a, 1, 0, 1, 18] => 1, [Integer, :a, 1, 0, 1, 18] => 1,
+                                    [Object, :b, 1, 20, 1, 38] => 0 } }
+    assert_equal [0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0], "methods" => [[1, 0, 1], [1, 0, 1], [1, 20, 0]] }
+    assert_equal [0], map.send(:lines_with_called_defs, rows)
   end
 
   def test_from_data_takes_load_lines
