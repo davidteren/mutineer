@@ -220,7 +220,9 @@ the class again on each load (#699):
   can read a constant of `X` (a path with a parent other than `Object`, such as `X::Base`, or a bare name
   in a `class` body) (#734). When the file reads `X` in another way than as a path parent (`X::Base`)
   or a `class X` name, such as `Alias = X`, `k = X` or `X.add(:Y, v)`, a write may name `X` by another
-  name, so the block counts as any new class again. A constant with a data literal
+  name, so the block counts as any new class again. A block that holds a lambda, or the block of a
+  call other than an iterator such as `each`, also counts as any new class, as that code can run
+  later with another `self`. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)

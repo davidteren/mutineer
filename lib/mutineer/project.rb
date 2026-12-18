@@ -278,13 +278,38 @@ module Mutineer
     def self.named_child_scopes(node, child, lexical, receiver, named)
       if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value) &&
          node.value.receiver.name != :Module && node.value.block.is_a?(Prism::BlockNode) &&
-         !named.fetch(ALIASED).include?(defined_constant_name(node))
+         !named.fetch(ALIASED).include?(defined_constant_name(node)) && !stores_code?(node.value.block)
         named[node.value.block] = defined_constant_name(node)
       end
       lexical, self_scope = child_scopes(node, child, lexical, receiver)
       [lexical, named.fetch(child, self_scope)]
     end
     private_class_method :named_child_scopes
+
+    # The calls whose block runs at once with the `self` around it, so a
+    # `const_set` in it still writes into the builder's class ({stores_code?}).
+    ITERATOR_CALLS = %i[each each_with_index each_pair each_key each_value map times upto downto].freeze
+
+    # Whether `block` holds code that may run later with another `self`: a
+    # lambda, or the block of a call that is neither a {builder_call?} nor
+    # one of {ITERATOR_CALLS} (`H = ->(n) { const_set(n, v) }` and then
+    # `Object.instance_exec(:Base, &H)`). {named_child_scopes} does not name
+    # such a block, so it fails closed as an unnamed one.
+    #
+    # @param block [Prism::BlockNode]
+    # @return [Boolean]
+    def self.stores_code?(block)
+      nodes = block.compact_child_nodes
+      while (node = nodes.pop)
+        return true if node.is_a?(Prism::LambdaNode)
+        return true if node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode) &&
+                       !builder_call?(node) && !ITERATOR_CALLS.include?(node.name)
+
+        nodes.concat(node.compact_child_nodes)
+      end
+      false
+    end
+    private_class_method :stores_code?
 
     # The key of the `named` hash of {named_child_scopes} that holds the
     # {aliased_constant_names} of the file.

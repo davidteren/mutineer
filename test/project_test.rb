@@ -1983,8 +1983,8 @@ class ProjectTest < Minitest::Test
     assert_equal Set[:Called, :A, :Multi, :Path, :Or, :Twice], constants
   end
 
-  # #699, test the rule: a `send` with a computed method name and room for
-  # a `const_set` (three arguments, or a splat) may write any constant.
+  # #699, test the rule: a `send` with a computed method name, exactly three
+  # arguments and a literal constant name second counts as that `const_set`.
   def test_rebuilt_names_counts_a_send_that_may_be_a_const_set
     { "send(m, :Base, make)\n" => :Base, "module Errs\n__send__(m, \"Base\", make)\nend\n" => :Base,
       "public_send(m, *args)\n" => nil, "send(m, name, make)\n" => nil, "send(m, :base, make)\n" => nil,
@@ -2238,6 +2238,9 @@ class ProjectTest < Minitest::Test
     # An alias names `X` by another name, so its block may write into any namespace again.
     "X = Class.new do\ndef self.add(n, v) = const_set(n, v)\nend\nAlias = X\nAlias::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nconst_set(:Alias, X)\nmodule M\nRow = Module.new\nend\n" => %i[Row],
+    # A lambda or a stored block in it may run `const_set` with another `self`.
+    "X = Class.new do\nH = ->(n) { const_set(n, 1) }\nend\nmodule M\nRow = Module.new\nend\n" => %i[Row],
+    "X = Class.new do\nstore { |n| const_set(n, 1) }\nend\nmodule M\nRow = Module.new\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nAlias = (X)\nAlias::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nmodule M\nk = X\nk::Row = Module.new do\nend\nend\n" => %i[Row],
     # Its reads: a top-level or module-body bare read cannot find `X::Base`;

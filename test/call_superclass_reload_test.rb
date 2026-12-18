@@ -1130,6 +1130,9 @@ class CallSuperclassReloadTest < Minitest::Test
     # Delegation with a splat or a computed second argument is no `const_set`.
     "public_send(m, *args)\nclass Point < Struct.new(:x)\nend\n" => :wrapped,
     "send(m, name, make)\nclass Q < Class.new(Base)\nend\n" => :wrapped,
+    # #734: a lambda in a named class block may run `const_set` on `Object`.
+    "X = Class.new do\nH = ->(n) { const_set(n, Class.new) }\nend\nObject.instance_exec(:Base, &H)\n" \
+    "class Q < Class.new(Base)\nend\n" => :as_written,
     "Errs.const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :wrapped,
     "const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :as_written,
     "Object.const_set(name, make)\nclass Q < Class.new(::StandardError)\nend\n" => :as_written,
