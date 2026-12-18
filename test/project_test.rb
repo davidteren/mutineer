@@ -1983,6 +1983,23 @@ class ProjectTest < Minitest::Test
     assert_equal Set[:Called, :A, :Multi, :Path, :Or, :Twice], constants
   end
 
+  # #699, test the rule: a `send` with a computed method name and room for
+  # a `const_set` (three arguments, or a splat) may write any constant.
+  def test_rebuilt_names_counts_a_send_that_may_be_a_const_set
+    { "send(m, :Base, make)\n" => true, "public_send(m, *args)\n" => true,
+      "module Errs\n__send__(m, :Base, make)\nend\n" => true, "send(m, v)\n" => false,
+      "send(:const_set, :Base, make)\n" => false, "public_send(:name)\n" => false }.each do |text, any|
+      constants = Mutineer::Project.rebuilt_names(Mutineer::Parser.parse_string(text).value).last
+      assert_equal any, constants.include?(nil), text
+    end
+    top = "send(m, :Base, make)\n"
+    assert_includes Mutineer::Project.rebuilt_names(Mutineer::Parser.parse_string(top).value).last,
+                    Mutineer::Project::ANY_TOP_LEVEL
+    nested = "module Errs\nsend(m, :Base, make)\nend\n"
+    refute_includes Mutineer::Project.rebuilt_names(Mutineer::Parser.parse_string(nested).value).last,
+                    Mutineer::Project::ANY_TOP_LEVEL
+  end
+
   # #528, R22: the last names of the constants the file writes more than
   # once, with any kind of write, a path write or a multiple-assignment target.
   def test_repeated_constant_names_counts_every_kind_of_write

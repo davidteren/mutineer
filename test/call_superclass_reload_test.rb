@@ -1124,6 +1124,9 @@ class CallSuperclassReloadTest < Minitest::Test
   STALE_SUPERCLASSES = {
     "const_set(:Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
     "const_set(name, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    # #699: a `send` with a computed method name may be that `const_set`.
+    "send(m, :Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    "send(m, :Base)\nclass Q < Class.new(Base)\nend\n" => :wrapped,
     "Errs.const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :wrapped,
     "const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :as_written,
     "Object.const_set(name, make)\nclass Q < Class.new(::StandardError)\nend\n" => :as_written,
