@@ -222,11 +222,15 @@ the class again on each load (#699):
   or a `class X` name, such as `Alias = X`, `k = X` or `X.add(:Y, v)`, a write may name `X` by another
   name, so the block counts as any new class again. A block that holds a lambda, or the block of a
   call other than an iterator such as `each`, also counts as any new class, as that code can run
-  later with another `self`. So does a block that hands out `self` (`Holder = self`, `Holder = itself`) or
-  stores a value that is not a data literal in a constant, a global, class or (outside a plain `def`) instance variable, an outer
-  local, a setter or an index (a call that stores a computed value is not caught, #757), and the block of
-  a `Struct.new` whose first argument is not a symbol, as `Struct.new("Foo")` also names the class
-  `Struct::Foo`. A constant with a data literal
+  later with another `self`. So does a block that runs code that is not on a short list.
+  The list is: a `def` with no receiver, a local of the block, an instance variable inside such a `def`,
+  a constant or instance variable with a data literal value, `const_set`, `new`, `name`, `attr_*`,
+  `include`, `extend`, the visibility calls, an iterator such as `each` with a block, and a few string
+  and symbol calls (`freeze`, `upcase`, `to_sym`) on a local or a literal. Anything else, such as
+  `Holder = self`, a `def self.x`, `send`, a setter or a global, counts as any new class. A hook in other
+  code that gets the class, such as an `inherited` of the superclass or an `included` of a module that
+  the block includes, is not caught (#757). So does the block of a `Struct.new` whose first argument is
+  not a symbol, as `Struct.new("Foo")` also names the class `Struct::Foo`. A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
@@ -342,7 +346,7 @@ one such `error` is enough to exit 1. The check sees the constant only at
 the scope of the lambda store, so a `||=` under a `class`, `module` or `class << x` statement in the
 lambda, or one whose target has a parent that is not a constant (`m::Cell ||=`), stays `unplaceable`, as
 does one in a lambda that is stored inside another stored lambda and that the outer store does not reach (#715), as
-does a store under a `rescue` clause, a `rescue` modifier or an `ensure`, which could swallow the check. Names match by their last part, so `defined?(A::Cell)` matches a write of
+does a store under a `rescue` clause, a `rescue` modifier or an `ensure`, which could swallow the check. The nested lambda case marks no method in 49,833 Ruby files of installed gems; no Rails app count was measured. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
 branch that runs once the name is defined. Any other guard is not marked, so a mutant there can still
