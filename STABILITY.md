@@ -83,7 +83,8 @@ They are not config keys.
 It has no `.mutineer.yml` key.
 It saves the coverage map, runs no mutant, and writes no report.
 It ignores `--since` and captures every source.
-On success it prints `mutineer: coverage map saved to <cache_dir>/coverage.json. No mutant ran.` on stderr and exits 0.
+On success it prints `[mutineer] coverage map saved to <cache_dir>/coverage.json. No mutant ran.` on stderr and exits 0.
+It exits 1 when a test file fails to load, because a later run does not reuse that map.
 A failed clean check or a map that cannot be built exits 1, and a usage error exits 2.
 An older version exits 2 with `invalid option`.
 

@@ -53,7 +53,7 @@ module Mutineer
     # @return [Array(Mutineer::AggregateResult, Hash<String,String>, Hash)] aggregate,
     #   source map, and the {JobPlan.collect_jobs} extras.
     def self.execute(config, operator_classes)
-      return capture_only(config) if config.capture_only
+      return capture_map(config) if config.capture_only
 
       jobs, ignored_results, source_map, extras = JobPlan.collect_jobs(config, operator_classes)
       jobs, ignored_results, extras[:unscoped_mutants] =
@@ -423,20 +423,20 @@ module Mutineer
     # @api private
     # @param config [Mutineer::Config] run configuration (daemon and capture_only set).
     # @return [Array(Mutineer::AggregateResult, Hash, Hash)] an empty result,
-    #   an empty source map, and `{ capture_only: true }`.
+    #   an empty source map, and `{ capture_only: true, failed_test_files: [...] }`.
     # @raise [Mutineer::SmokeCheckError] when the map could not be built.
-    def self.capture_only(config)
+    def self.capture_map(config)
       abs_tests = config.tests.map { |t| File.expand_path(t, config.project_root) }
       coverage_map, _count, client = prepare_run(config, abs_tests, 1)
       if coverage_map.nil? || coverage_map.fallback?
         raise SmokeCheckError, "--capture-only could not build the coverage map (the line above gives the reason)"
       end
 
-      [AggregateResult.new([]), {}, { capture_only: true }]
+      [AggregateResult.new([]), {}, { capture_only: true, failed_test_files: coverage_map.failed_test_files }]
     ensure
       client&.quit # execute's ensure sweeps the daemon temps
     end
-    private_class_method :capture_only
+    private_class_method :capture_map
 
     # Serial path: one worker daemon (worker 0), one mutant at a time. Honors
     # --fail-fast (stop at the first survivor). In a Rails run the prepare

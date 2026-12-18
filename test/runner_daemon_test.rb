@@ -121,7 +121,7 @@ class RunnerDaemonTest < Minitest::Test
         status = assert_raises(SystemExit) { Mutineer::CLI.run(cfg) }
         assert_equal 0, status.status
       end
-      assert_includes err, "mutineer: coverage map saved to #{cache}/coverage.json. No mutant ran."
+      assert_includes err, "[mutineer] coverage map saved to #{cache}/coverage.json. No mutant ran."
       refute_match(%r{\[mutineer\] \d+/\d+ mutants}, err, "a capture-only run runs no mutant")
       assert_path_exists File.join(cache, "coverage.json")
 

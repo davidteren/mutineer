@@ -106,6 +106,10 @@ module Mutineer
       # External backend: run the suite as a subprocess in the app's own runtime.
       # It does no in-process boot/require or coverage build, so branch before any
       # of that. The in-process path below is untouched.
+      # The CLI exits 2 first; a library caller gets the same refusal (#739).
+      if config.capture_only && config.test_command
+        raise ConfigError, "capture_only cannot be combined with test_command"
+      end
       return execute_external(config, operator_classes) if config.test_command
 
       # Daemon backend: boot the app ONCE in a persistent subprocess under the
@@ -148,7 +152,8 @@ module Mutineer
       # scope then keeps only the tests paired with the sources that have a job
       # (#496). Every source still loads.
       since_scope = nil
-      if config.since
+      # A capture-only run captures every source, so it ignores --since (#739).
+      if config.since && !config.capture_only
         # The empty-scope return skips the later require calls, so keep missing
         # boot and --require paths as usage errors on that path too.
         check_boot_files!(config)
@@ -292,7 +297,9 @@ module Mutineer
       timing[:coverage_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - coverage_started - timing[:clean_check_seconds].to_f
       JobPlan.abort_if_unclean!(coverage_map, framework: config.framework)
       # --capture-only (#739): the map is saved; run no mutant.
-      return [AggregateResult.new([]), {}, { capture_only: true }] if config.capture_only
+      if config.capture_only
+        return [AggregateResult.new([]), {}, { capture_only: true, failed_test_files: coverage_map.failed_test_files }]
+      end
 
       # Collect every (subject, mutation) up front so the pool can fan them out.
       if since_scope
