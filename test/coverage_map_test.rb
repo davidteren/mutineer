@@ -1209,6 +1209,8 @@ class CoverageMapTest < Minitest::Test
       _, err = capture_io { map.send(:verify_combined_clean) }
       assert_equal [%w[shared_test.rb a_test.rb], %w[b_test.rb shared_test.rb a_test.rb]], runs
       assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
+      # #728: the report names the narrowed files only when the run went on.
+      wide_ok ? assert_equal(%w[shared_test.rb a_test.rb], map.narrowed_clean_failed) : assert_nil(map.narrowed_clean_failed)
       if wide_ok
         assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
                              "but the 3 test files of every source passed together; the run goes on. A mutant " \
@@ -1393,18 +1395,53 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #728: the fallback reply carries the narrowed list of a wide retry.
+  def test_the_fallback_reply_carries_the_narrowed_clean_failure
+    with_daemon_build do |server, _cache|
+      cmap = Object.new
+      def cmap.verify_fallback_clean(**) = nil
+      def cmap.failed_clean_tests = []
+      def cmap.failed_clean_details = {}
+      def cmap.clean_timeouts = {}
+      def cmap.clean_check_seconds = 0.1
+      def cmap.narrowed_clean_failed = %w[a_test.rb]
+      reply = Coverage.stub(:running?, false) { server.send(:fallback_clean_check, cmap, RuntimeError.new) }
+      assert_equal %w[a_test.rb], reply["narrowed_clean_failed"]
+    end
+  end
+
   # #729: a fallback check that hits its deadline stops the run with the
   # timeout message, which names the check and --capture-timeout.
   def test_a_fallback_check_that_times_out_names_the_check
     cmap = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: Dir.pwd)
     cmap.instance_variable_set(:@test_paths, %w[a_test.rb b_test.rb])
-    def cmap.combined_clean_pass(paths, _after_fork) = [false, "", paths.size * 10]
+    cmap.instance_variable_set(:@capture_timeout, 120)
+    def cmap.combined_clean_pass(paths, _after_fork, floor:) = [false, "", paths.size * 10]
     cmap.verify_fallback_clean
     label = Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
     assert_equal({ label => 20 }, cmap.clean_timeouts)
     error = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(cmap) }
     assert_includes error.message, "the clean check before the daemon's fallback"
     assert_includes error.message, "--capture-timeout"
+  end
+
+  # #736: a build that failed before it measured a test gives the fallback
+  # check five capture timeouts, not one, so a slow green suite finishes.
+  # Measured seconds still raise the deadline above that floor.
+  def test_the_fallback_check_waits_five_capture_timeouts_for_an_unmeasured_suite
+    { {} => 10, { "a_test.rb" => 20.0 } => 30 }.each do |timings, deadline|
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: %w[a_test.rb b_test.rb], project_root: Dir.pwd,
+                                      capture_timeout: 2)
+      map.instance_variable_set(:@timings, timings)
+      seen = nil
+      map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
+        seen = timeout
+        [true, "", false]
+      end
+      map.verify_fallback_clean
+      assert_equal deadline, seen, "timings: #{timings}"
+      assert_empty map.failed_clean_tests
+    end
   end
 
   # A DaemonServer set up to build the shared fixture's map by fork into a

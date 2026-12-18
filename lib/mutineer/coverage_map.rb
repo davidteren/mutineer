@@ -64,6 +64,12 @@ module Mutineer
     # {#failed_clean_tests}: it ran every --test file together (#729).
     FALLBACK_CLEAN_LABEL = "combined suite (every --test file)"
 
+    # The shortest deadline of a clean check before a fallback that runs every
+    # --test file with each mutant, as a multiple of the capture timeout
+    # (#736). A build that failed early measured no test, so the usual
+    # deadline would be one capture timeout for the whole suite.
+    FALLBACK_CLEAN_TIMEOUT_FACTOR = 5
+
     # File descriptor in a capture subprocess that carries the JSON result to
     # the parent. Stdout stays free for test output, which goes to File::NULL.
     RESULT_FD = 3
@@ -130,6 +136,15 @@ module Mutineer
     # @return [Float, nil]
     attr_reader :clean_check_seconds
 
+    # The project-relative test files of the narrowed clean check, when they
+    # failed together under `--since` and the tests of every source then
+    # passed together, so the run went on (#722). A mutant that runs several
+    # of them together can count as killed by mistake. nil when that did not
+    # happen. The JSON report shows it as `summary.narrowed_clean_failed` (#728).
+    #
+    # @return [Array<String>, nil]
+    attr_reader :narrowed_clean_failed
+
     # The source lines that ran while the app booted or the sources and the
     # `--require` files loaded, before any test ran, as a Set of "file:line"
     # keys like {#map}'s (#187, #217).
@@ -172,12 +187,14 @@ module Mutineer
     # @param clean_timeouts [Hash{String => Numeric}] clean checks that timed out ({#clean_timeouts}).
     # @param clean_check_seconds [Float, nil] seconds the clean checks ran ({#clean_check_seconds}).
     # @param fallback [Boolean] the daemon could not build a map ({#fallback?}).
+    # @param narrowed_clean_failed [Array<String>, nil] see {#narrowed_clean_failed}.
     # @return [Mutineer::CoverageMap] a query-only map.
     def self.from_data(map:, failed_test_files:, project_root:, failed_clean_tests: [],
                        failed_clean_details: {}, load_lines: [],
                        load_methods: [], timings: {}, clean_timeouts: {}, clean_check_seconds: nil,
-                       fallback: false)
+                       fallback: false, narrowed_clean_failed: nil)
       instance = allocate
+      instance.instance_variable_set(:@narrowed_clean_failed, narrowed_clean_failed)
       instance.instance_variable_set(:@fallback, fallback)
       instance.instance_variable_set(:@map, map || {})
       instance.instance_variable_set(:@timings, timings || {})
@@ -230,8 +247,8 @@ module Mutineer
       @failed_clean_details = {}
       @clean_timeouts = {}
       @clean_check_seconds = nil
-      # True once a --since run's wide set passed together after its narrowed set failed (#722).
-      @wide_combined_passed = false
+      # Set once a --since run's wide set passed together after its narrowed set failed (#722).
+      @narrowed_clean_failed = nil
       @load_lines   = Set.new
       @load_methods = Set.new
       @timings      = {}
@@ -269,11 +286,15 @@ module Mutineer
     # the map build raised: its fallback then runs every --test file with each
     # mutant, and the build's own clean check may have skipped some of them
     # (--since) or not run at all, so a red test would read as a kill (#729).
+    # Its deadline is at least {FALLBACK_CLEAN_TIMEOUT_FACTOR} capture
+    # timeouts, so a slow green suite is not stopped when the build failed
+    # before it measured any test (#736).
     #
     # @param after_fork [Proc, nil] boot-mode fork hook.
     # @return [void]
     def verify_fallback_clean(after_fork: nil)
-      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork)
+      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork,
+                                                floor: @capture_timeout * FALLBACK_CLEAN_TIMEOUT_FACTOR)
       if timeout
         record_clean_timeout(FALLBACK_CLEAN_LABEL, timeout)
       elsif !ok

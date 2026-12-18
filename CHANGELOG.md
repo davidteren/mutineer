@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **The JSON report names a narrowed clean check that failed when the wider one passed (#728).**
+  Under `--since`, when the tests of the sources that hold a mutant fail together but the tests of every source pass together, the run goes on with a warning (#722). The JSON report now records that case in `summary.narrowed_clean_failed`: the sorted test files of the narrowed set. It is `null` in every other run. A CI step can now fail or flag such a run without reading stderr. Both the in-process path and `--daemon` fill it.
+  `schema_version` is now `1.14`.
+
 ### Changed
 
 - **The `--test` folder rule docs name `?`, bracket classes and the brace-with-slash exception (#710).** `docs/ci.md` and `docs/getting-started.md` say that a glob must spell the folder name.
@@ -28,6 +34,10 @@ All notable changes to this project are documented here. The format is based on
   When the boot file did not load a source, or loaded it with `load`, a test that loaded the source with `require` or `require_relative` loaded the original over each mutant. Every mutant of that source scored `survived` with no message, in-process and with `--daemon`. Under `--strategy redefine`, a source whose class the boot file did not define scored `error` for each mutant instead. Reload now records the source as loaded when the mutant loads. Under `--strategy redefine`, the parent loads such a source after the boot file, so a mutant of a method that only file-level code calls reads `ran_at_load`, as it does without `--boot`. A source that raises while it loads scores `error` with that exception, not with the old `NameError`. After the upgrade, the score of such a source goes up or stays the same when its mutants all survived. When they were `error` under redefine (outside the score), the score can go up or down. So a `--threshold` result and the new-survivor list of `--baseline` can change. Still open: a test that loads its source with `load` still gets the original (#752). A source that calls `exit` while it loads is a load error: its mutants score `error`, and the run goes on.
 - **With `--boot`, a one-line method under `module_function` no longer reads as `no_coverage` (#743).**
   Ruby records a `module_function` method once for each owner, on the same line. Mutineer counted that line as shared by two methods and gave the test no credit for it, so the mutants of a one-line method scored `no_coverage` although a test called it. After the upgrade such mutants move from `no_coverage` (outside the score) to killed or survived, so a score can go down, and a `--threshold` result and the new-survivor list of `--baseline` can change. Two different methods that start on one line still get no credit (#755).
+- **With `--daemon`, a failed boot or a crash during the map build no longer runs mutants against an unchecked suite (#733).**
+  When the first daemon fails to boot with an error, or dies while it builds the coverage map, every mutant runs every `--test` file the run kept. Before, no clean check ran in that case, so a test that was already red counted as a kill. Now the first worker daemon runs all of those files together, unmutated, before any mutant. A red test, a timeout or a check that cannot run stops the run with exit 1, as the other clean checks do.
+- **The daemon's fallback clean check no longer stops a slow green suite after one `--capture-timeout` (#736).**
+  When the map build fails before it measures any test, the check before the fallback (#729) had only one `--capture-timeout` for the whole suite. It now waits at least five times `--capture-timeout`, or longer when the build measured the tests. The check before an unchecked fallback (#733) uses the same floor.
 
 ## [1.12.0] - 2026-12-17
 

@@ -1207,7 +1207,8 @@ module Mutineer
                       unmutated_subjects: extras.fetch(:unmutated_subjects, []),
                       copies: extras.fetch(:copies, {}), timing: timing,
                       callback_growth: growth_rows, verbose: config.verbose,
-                      tests_narrowed: extras.fetch(:tests_narrowed, false))
+                      tests_narrowed: extras.fetch(:tests_narrowed, false),
+                      narrowed_clean_failed: extras[:narrowed_clean_failed])
       warn_empty_run(config, extras, unpaired) if aggregate.total.zero?
       # nil: the run could not create its log, and a stderr line said so.
       warn_callback_growth(growth_rows || [])

@@ -304,13 +304,15 @@ test of a changed source). When no test covers any of those sources, the set is 
 `--since` (#718). A run with `--only`, or without `--since`, keeps the wider set (#719, #722). When the
 narrowed set fails together (not by a timeout), the wider set runs together too, as before #594. If the wider set passes,
 the run goes on with a warning: a mutant that runs several of the narrowed files together can count as
-killed by mistake. Otherwise the failure stops the run. If the wider set times out, the stop message
+killed by mistake. In a JSON report, `summary.narrowed_clean_failed` lists those narrowed files. Otherwise the failure stops the run. If the wider set times out, the stop message
 names the failure and the timeout. With `--daemon`, when the map build fails (for example, the `.mutineer`
 folder is read-only), every mutant runs every `--test` file the run kept. The daemon first runs all of them
 together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
-run that check, the run stops with exit 1. A daemon that fails to boot with an error, or dies during the
-build, still falls back with no check, so a red test can count as a kill there (#733). A boot timeout stops
-the run. A test file that was
+run that check, the run stops with exit 1. When the daemon fails to boot with an error, or dies during the
+build, the first worker daemon runs that check before any mutant (#733). That check waits at least five
+times `--capture-timeout`, so a slow green suite can finish. The daemon's own check waits at least that
+long too, and longer when the deadline from the measured tests is larger (#736).
+A boot timeout stops the run. A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 
 - **Fresh capture.** Every test file runs alone. A failure stops the run. The test files that cover a
