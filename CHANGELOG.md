@@ -23,6 +23,10 @@ All notable changes to this project are documented here. The format is based on
   It exits 2 for a mutant id in two reports (naming the id and both files), a report without a `matrix` block, a merged report, a schema before `1.5`, old-format ids, and a malformed matrix.
   `--baseline` and `triage` refuse a merged report with exit 2.
   `schema_version` is now `1.13`.
+- **`--daemon` runs RSpec, so an RSpec suite on PostgreSQL runs in parallel.**
+  `--daemon` used to stop with `--daemon supports only --framework minitest`. Each mutant fork now runs its specs with the in-process RSpec runner, under `--rails` on its own worker database.
+  The daemon installs the RSpec seed hooks before the boot file, as the in-process run does, so a seed the suite sets is kept.
+  CI tests it on PostgreSQL only. RSpec with `--daemon` on a SQLite file, MySQL 8, or more than one database is not tested ([#744](https://github.com/davidteren/mutineer/issues/744)).
 
 ### Changed
 

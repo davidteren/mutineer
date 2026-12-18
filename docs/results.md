@@ -15,7 +15,7 @@ Read report rows, fix survivors, suppress equivalent mutants, and check which te
 | Skipped | The change produced invalid Ruby and did not run. | No |
 
 The first failed RSpec example follows that same connection and lock rule (#347).
-There is no `--daemon` for RSpec. Under `--matrix` the example is not a killer and the row stays incomplete.
+Under `--matrix` the example is not a killer and the row stays incomplete.
 
 A source with no paired test is not run.
 The report counts that source and its mutants.
