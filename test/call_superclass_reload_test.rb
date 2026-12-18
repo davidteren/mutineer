@@ -583,8 +583,8 @@ class CallSuperclassReloadTest < Minitest::Test
   def test_the_report_counts_a_definition_a_second_load_skips
     doc, count = reload_json_report("or_constant.rb", "or_constant_test.rb")
     assert_operator count, :>=, 5
-      assert_equal count, doc["summary"]["unplaceable"]
-      assert_equal count, doc["unplaceable"].size
+    assert_equal count, doc["summary"]["unplaceable"]
+    assert_equal count, doc["unplaceable"].size
     assert_equal %w[BlockedCell#three? GuardedCell#two? NegatedCell#five? OrCell#one? StatedCell#four?],
                  doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
   end
