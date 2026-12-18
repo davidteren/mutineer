@@ -45,6 +45,16 @@ class DaemonBackendContractTest < Minitest::Test
                                       .narrowed_clean_failed
   end
 
+  # #728: a failed cache save sends a fallback reply. It still names the wide
+  # retry, so a JSON-only run sees it.
+  def test_a_fallback_reply_keeps_the_narrowed_clean_failure
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => {}, "failed_test_files" => [], "error" => "Errno::EACCES: x",
+              "narrowed_clean_failed" => %w[a_test.rb] }
+    map = Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config)
+    assert_equal %w[a_test.rb], map.narrowed_clean_failed
+  end
+
   # A reply whose map is empty (no test covers the sources) still ran the
   # clean check, so its seconds reach the timing even though no map returns.
   def test_an_empty_coverage_reply_keeps_its_clean_check_seconds
@@ -546,7 +556,7 @@ class DaemonBackendContractTest < Minitest::Test
     with_jobs do |jobs, config, source_map|
       config.capture_timeout = 3
       { "survived" => nil, "killed" => /Failed: combined suite \(every --test file\)/,
-        "timeout" => /timed out after 15s.*above 3\. The check before the fallback waits 5 times --capture-timeout\./,
+        "timeout" => /timed out after 15s.*above 3\. The check before the fallback waits at least 5 times --capture-timeout\./,
         "error" => /could not run the unmutated --test files before its fallback \(gone\)/ }
         .each do |verdict, message|
           %i[run_serial run_parallel].each do |path|

@@ -1210,7 +1210,7 @@ class CoverageMapTest < Minitest::Test
       assert_equal [%w[shared_test.rb a_test.rb], %w[b_test.rb shared_test.rb a_test.rb]], runs
       assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
       # #728: the report names the narrowed files only when the run went on.
-      assert_equal(wide_ok ? %w[shared_test.rb a_test.rb] : nil, map.narrowed_clean_failed)
+      wide_ok ? assert_equal(%w[shared_test.rb a_test.rb], map.narrowed_clean_failed) : assert_nil(map.narrowed_clean_failed)
       if wide_ok
         assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
                              "but the 3 test files of every source passed together; the run goes on. A mutant " \
@@ -1392,6 +1392,21 @@ class CoverageMapTest < Minitest::Test
       def cmap.verify_fallback_clean(**) = raise(IOError, "pipe closed")
       assert_equal({ "fallback_unchecked" => true }, server.send(:fallback_clean_check, cmap, RuntimeError.new))
       assert_includes server.instance_variable_get(:@errio).string, "fallback clean check failed: IOError: pipe closed"
+    end
+  end
+
+  # #728: the fallback reply carries the narrowed list of a wide retry.
+  def test_the_fallback_reply_carries_the_narrowed_clean_failure
+    with_daemon_build do |server, _cache|
+      cmap = Object.new
+      def cmap.verify_fallback_clean(**) = nil
+      def cmap.failed_clean_tests = []
+      def cmap.failed_clean_details = {}
+      def cmap.clean_timeouts = {}
+      def cmap.clean_check_seconds = 0.1
+      def cmap.narrowed_clean_failed = %w[a_test.rb]
+      reply = Coverage.stub(:running?, false) { server.send(:fallback_clean_check, cmap, RuntimeError.new) }
+      assert_equal %w[a_test.rb], reply["narrowed_clean_failed"]
     end
   end
 

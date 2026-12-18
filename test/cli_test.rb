@@ -3608,9 +3608,10 @@ class CliTest < Minitest::Test
         assert system("git", "-C", proj, *args, out: File::NULL, err: File::NULL), args.join(" ")
       end
       File.write(File.join(proj, "lib/calc.rb"), files["lib/calc.rb"].sub("a + b", "a + b # touched"))
-      out, err, _status = mutineer("run", "lib", "--since", "HEAD", "--operators", "arithmetic", "--format", "json",
-                                   "--test", "test/calc_test.rb", "--test", "test/greeter_test.rb",
-                                   "--test", "test/calc_order_test.rb", chdir: proj)
+      out, err, status = mutineer("run", "lib", "--since", "HEAD", "--operators", "arithmetic", "--format", "json",
+                                  "--test", "test/calc_test.rb", "--test", "test/greeter_test.rb",
+                                  "--test", "test/calc_order_test.rb", chdir: proj)
+      assert_equal 0, status.exitstatus, err
       assert_includes err, "failed together, but the 3 test files of every source passed together", err
       assert_equal %w[test/calc_order_test.rb test/calc_test.rb], JSON.parse(out)["summary"]["narrowed_clean_failed"]
     end

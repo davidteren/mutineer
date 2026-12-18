@@ -380,10 +380,13 @@ module Mutineer
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
         load_methods = data.is_a?(Hash) ? Array(data["load_methods"]) : []
-        return nil if load_lines.empty? && load_methods.empty?
+        # A wide retry the daemon named (#728) is kept, though the save failed.
+        narrowed_failed = data.is_a?(Hash) ? data["narrowed_clean_failed"] : nil
+        return nil if load_lines.empty? && load_methods.empty? && narrowed_failed.nil?
 
         return CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
-                                     load_lines: load_lines, load_methods: load_methods, fallback: true)
+                                     load_lines: load_lines, load_methods: load_methods, fallback: true,
+                                     narrowed_clean_failed: narrowed_failed)
       end
 
       CoverageMap.from_data(map: data["map"], failed_test_files: data["failed_test_files"] || [],
@@ -427,7 +430,7 @@ module Mutineer
 
       if verdict == "error"
         raise SmokeCheckError, "the daemon could not run the unmutated --test files before its fallback " \
-                               "(#{client.last_cause}). Without a map every mutant runs every --test file, so a " \
+                               "(#{client.last_cause.to_s.empty? ? "a test ended the process before the suite finished" : client.last_cause}). Without a map every mutant runs every --test file, so a " \
                                "failing one would count as a kill. Fix the cause and run again."
       end
 

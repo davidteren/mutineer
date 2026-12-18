@@ -265,8 +265,8 @@ module Mutineer
       end
       # The fallback check waits FALLBACK_CLEAN_TIMEOUT_FACTOR capture timeouts (#736).
       factor = CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR
-      above = timeouts.map { |rel, seconds| rel == CoverageMap::FALLBACK_CLEAN_LABEL ? (seconds.to_f / factor).ceil : seconds }.max
-      waits = timeouts.key?(CoverageMap::FALLBACK_CLEAN_LABEL) ? " The check before the fallback waits #{factor} times --capture-timeout." : ""
+      above = timeouts.map { |rel, seconds| rel == CoverageMap::FALLBACK_CLEAN_LABEL ? format("%g", seconds.fdiv(factor)) : seconds }.max_by(&:to_f)
+      waits = timeouts.key?(CoverageMap::FALLBACK_CLEAN_LABEL) ? " The check before the fallback waits at least #{factor} times --capture-timeout." : ""
       "the unmutated suite did not finish: #{checks.join('; ')}. " \
         "Mutineer stopped it, so it reports no failing test. " \
         "Set --capture-timeout (capture_timeout in the config) above #{above}.#{waits}"

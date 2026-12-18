@@ -298,9 +298,9 @@ names the failure and the timeout. With `--daemon`, when the map build fails (fo
 folder is read-only), every mutant runs every `--test` file the run kept. The daemon first runs all of them
 together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
 run that check, the run stops with exit 1. When the daemon fails to boot with an error, or dies during the
-build, the first worker daemon runs that check before any mutant (#733). Both checks wait at least five
-times `--capture-timeout`, so a slow green suite can finish. The daemon's own check waits longer when the
-build measured the tests (#736).
+build, the first worker daemon runs that check before any mutant (#733). That check waits at least five
+times `--capture-timeout`, so a slow green suite can finish. The daemon's own check waits at least that
+long too, and longer when the deadline from the measured tests is larger (#736).
 A boot timeout stops the run. A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 

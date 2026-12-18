@@ -135,6 +135,35 @@ class ContinuationSurvivorTest < Minitest::Test
     saved&.each { |name, value| daemon.instance_variable_set(name, value) }
   end
 
+  # #733: a test that exits 0 early is not a green suite, and the check leaves
+  # a SQLite slot unready so it seeds again before the first mutant.
+  def test_the_no_payload_check_needs_the_suite_to_finish_and_leaves_the_slot_unready
+    daemon = Mutineer::DaemonServer
+    names = %i[@errio @worker_db @slot_ready @source_dirs @framework @shared_databases @schema_path]
+    saved = names.to_h { |name| [name, daemon.instance_variable_get(name)] }
+    Dir.mktmpdir("mutineer-clean-daemon") do |dir|
+      err = File.open(File.join(dir, "err"), "w")
+      err.sync = true
+      db = Object.new
+      def db.after_fork(*, **) = nil
+      { errio: err, worker_db: db, slot_ready: {}, source_dirs: [dir], framework: "minitest",
+        shared_databases: [], schema_path: nil }.each { |name, value| daemon.instance_variable_set(:"@#{name}", value) }
+      early = File.join(dir, "early_test.rb")
+      File.write(early, "require \"minitest/autorun\"\nclass CleanEarlyTest < Minitest::Test\n" \
+                        "def test_it; exit!(0); end\nend\n")
+      reply = daemon.send(:run_mutant, "id" => -1, "worker" => 0, "timeout" => 30, "payload" => nil, "tests" => [early])
+      assert_equal "error", reply["verdict"], "exit!(0) is not a finished green suite"
+      green = File.join(dir, "green_test.rb")
+      File.write(green, "require \"minitest/autorun\"\nclass CleanGreenTest < Minitest::Test\n" \
+                        "def test_it; assert true; end\nend\n")
+      reply = daemon.send(:run_mutant, "id" => -1, "worker" => 0, "timeout" => 30, "payload" => nil, "tests" => [green])
+      assert_equal "survived", reply["verdict"]
+      refute daemon.instance_variable_get(:@slot_ready)[0], "the check's writes must not reach the first mutant"
+    end
+  ensure
+    saved&.each { |name, value| daemon.instance_variable_set(name, value) }
+  end
+
   # The daemon child loads the probed source. Executing that source is what
   # writes the sentinel; job_result reads the same file the in-process child
   # writes.
