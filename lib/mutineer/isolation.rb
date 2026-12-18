@@ -451,10 +451,11 @@ module Mutineer
       nil
     end
 
-    # The error each source raised while {ensure_source_loaded} required it,
-    # by real path. Mutable on purpose: a forked child inherits what the booted
-    # parent recorded (#742). {Runner.preload_owners} clears it at the start
-    # of each run, so a second run in one process does not replay an old error.
+    # The error each source raised while {require_source} required it, by
+    # real path. Mutable on purpose: a forked child inherits what the booted
+    # parent recorded (#742). {Runner.preload_owners} loads each recorded
+    # source again at the start of a run, so a second run in one process
+    # records only the errors that still happen.
     FAILED_SOURCE_LOADS = {}
 
     # Makes sure the subject's file is loaded, and recorded as loaded, before one
@@ -478,19 +479,28 @@ module Mutineer
       return unless File.file?(subject.file)
 
       path = ConcernBlocks.real_path(subject.file)
+      # Ruby can record the path as given, not resolved.
+      return if $LOADED_FEATURES.include?(path) || $LOADED_FEATURES.include?(File.expand_path(subject.file))
       raise FAILED_SOURCE_LOADS[path] if FAILED_SOURCE_LOADS.key?(path)
-      return if $LOADED_FEATURES.include?(path)
 
       if file_defined?(subject.file)
         ConcernBlocks.mark_loaded(subject.file)
       else
-        begin
-          require(path)
-        rescue StandardError, ScriptError => e
-          FAILED_SOURCE_LOADS[path] = e
-          raise
-        end
+        require_source(path)
       end
+    end
+
+    # Requires a source by its real path. An error that the file raises is
+    # kept in {FAILED_SOURCE_LOADS} and raised.
+    #
+    # @api private
+    # @param path [String] the source's real path.
+    # @return [Boolean] what `require` returns.
+    def self.require_source(path)
+      require(path)
+    rescue StandardError, ScriptError => e
+      FAILED_SOURCE_LOADS[path] = e
+      raise
     end
 
     # Whether any method of `file` is already defined from that file, so the

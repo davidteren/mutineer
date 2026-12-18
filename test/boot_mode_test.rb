@@ -192,8 +192,9 @@ class BootModeTest < Minitest::Test
     end
   end
 
-  # A second run in one process does not replay the load error of the first.
-  def test_preload_owners_clears_the_load_errors_of_an_earlier_run
+  # A second run in one process does not replay the load error of the first
+  # for a file that loads now.
+  def test_preload_owners_forgets_the_load_error_of_a_file_that_loads_now
     Dir.mktmpdir("mutineer-742") do |dir|
       src = File.join(dir, "fine_742.rb")
       File.write(src, "module Fine742\n  def self.value = 1\nend\n")
@@ -214,6 +215,37 @@ class BootModeTest < Minitest::Test
       out = reader.read
       Process.wait(pid)
       assert_equal "ok 1", out
+    end
+  end
+
+  # A file that defined its method and still raises keeps its error in a
+  # second run: the defined method must not make it look loaded.
+  def test_preload_owners_keeps_the_load_error_of_a_file_that_still_raises
+    Dir.mktmpdir("mutineer-742") do |dir|
+      src = File.join(dir, "still_raises_742.rb")
+      File.write(src, "module StillRaises742\n  def self.value = 1\nend\nraise 'still failing'\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        config = Mutineer::Config.new(sources: [src], tests: [], project_root: dir)
+        2.times { Mutineer::Runner.send(:preload_owners, config) }
+        child_error = begin
+          Mutineer::Isolation.ensure_source_loaded(Mutineer::Project.discover([src]).first)
+          "no error"
+        rescue RuntimeError => e
+          e.message
+        end
+        writer.write("ok #{child_error}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok still failing", out
     end
   end
 

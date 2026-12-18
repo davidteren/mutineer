@@ -491,14 +491,14 @@ module Mutineer
     # are load lines too, and a test's own `require` of it does nothing (#742).
     # A file that raises while it loads stays unloaded here, and the mutant's
     # child raises the same error, also when the file defined the method
-    # before it raised. The errors of an earlier run in the same process are
-    # cleared first. The name stays from #596: it now loads whole source
+    # before it raised. The sources that raised in an earlier run in the same
+    # process are loaded again first ({retry_failed_loads}). The name stays from #596: it now loads whole source
     # files too, not only the owners.
     #
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
     def self.preload_owners(config)
-      Isolation::FAILED_SOURCE_LOADS.clear
+      retry_failed_loads(config)
       Project.discover(config.sources).each do |subject|
         next if subject.owner_unknown
 
@@ -510,6 +510,25 @@ module Mutineer
         end
       end
     end
+
+    # Loads again each source of this run whose load raised in an earlier run
+    # in this process, so an old error is not replayed for a file that loads
+    # now, and a file that still raises keeps its error. That file's methods
+    # can be defined from the first try, so the error cannot just be dropped.
+    # A recorded file that is not a source of this run is forgotten.
+    #
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.retry_failed_loads(config)
+      sources = config.sources.map { |f| ConcernBlocks.real_path(f) }
+      Isolation::FAILED_SOURCE_LOADS.keys.each do |path|
+        Isolation::FAILED_SOURCE_LOADS.delete(path)
+        Isolation.require_source(path) if sources.include?(path)
+      rescue StandardError, ScriptError
+        nil
+      end
+    end
+    private_class_method :retry_failed_loads
 
     # Loads the class or module of one subject, as the child resolves it. An
     # owner that fails to load stays lazy.

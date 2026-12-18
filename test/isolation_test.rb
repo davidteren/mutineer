@@ -666,6 +666,19 @@ class IsolationTest < Minitest::Test
     end
   end
 
+  # A file that loads now is not held to an error recorded before.
+  def test_ensure_source_loaded_ignores_an_old_error_of_a_loaded_file
+    with_ensure_source do |path, subject|
+      result = Mutineer::Isolation.run do
+        Mutineer::Isolation::FAILED_SOURCE_LOADS[File.realpath(path)] = RuntimeError.new("old run")
+        require path
+        Mutineer::Isolation.ensure_source_loaded(subject)
+        0
+      end
+      assert_predicate result, :survived?, "the old error is not raised"
+    end
+  end
+
   def test_ensure_source_loaded_leaves_a_file_that_is_not_on_disk
     with_ensure_source do |path, subject|
       File.delete(path)
