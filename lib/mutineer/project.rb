@@ -671,8 +671,8 @@ module Mutineer
     # `lambda` or `proc` block, and a lambda in a variable keep the `||=`
     # {Subject#not_reloaded}. A call from another file, or from boot code
     # before the mutant load, is not seen here, so {JobPlan.reload_code}
-    # checks at the mutant load that the constant is not set yet, and the
-    # mutant scores `error` when it is ({ReloadGuards.raise_built}, #655).
+    # checks at the mutant load that the constant is not set to a truthy
+    # value yet, and the mutant scores `error` when it is ({ReloadGuards.raise_built}, #655).
     # So a write must have the scope of its store: one inside a `class`,
     # `module` or `class << x` statement in the lambda, or on a path whose
     # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is

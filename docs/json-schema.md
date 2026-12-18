@@ -323,8 +323,9 @@ that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= St
 reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
 outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
 `private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. When another file or
-boot code called the lambda before the mutant loads, the constant is already set and the mutated class
-is never built. The mutant text checks this where it stores the lambda, so such a mutant scores `error`
+boot code called the lambda before the mutant loads, the constant is already set to a truthy value and the
+mutated class is never built. The mutant text checks this where it stores the lambda, for each `||=` that
+holds the mutant, the inner ones too (#714, #715), so such a mutant scores `error`
 with a message that names the constant and the lambda and says to run the file with `--strategy redefine`
 or `--test-command` (#655). Like the #585 `error`, it is listed in `no_verdict` and left out of the score.
 With a positive `--threshold`, the run exits 1 when more than one mutant has no verdict and they are more
