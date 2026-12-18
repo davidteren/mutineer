@@ -2243,6 +2243,12 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\nstore { |n| const_set(n, 1) }\nend\nmodule M\nRow = Module.new\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nAlias = (X)\nAlias::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\nconst_set(name, 1)\nend\nmodule M\nk = X\nk::Row = Module.new do\nend\nend\n" => %i[Row],
+    # `Struct.new("Foo")` also names the class `Struct::Foo`, and a block
+    # that hands out `self` names it by another constant: neither gets `X`.
+    "X = Struct.new(\"Foo\", :a) do\nconst_set(name, 1)\nend\nStruct::Foo::Row = Module.new do\nend\n" => %i[Row],
+    "X = Struct.new(name, :a) do\nconst_set(name, 1)\nend\nStruct::Foo::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nHolder = self\nconst_set(name, 1)\nend\nHolder::Row = Module.new do\nend\n" => %i[Row],
+    "X = Class.new do\nkeep(self)\nconst_set(name, 1)\nend\nmodule M\nRow = Module.new\nend\n" => %i[Row],
     # Its reads: a top-level or module-body bare read cannot find `X::Base`;
     # a path read or a bare read in a class body can (#734).
     "X = Class.new do\nconst_set(name, 1)\nend\nRow = Class.new(Base)\nE = Class.new(StandardError)\n" => [],

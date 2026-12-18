@@ -278,7 +278,8 @@ module Mutineer
     def self.named_child_scopes(node, child, lexical, receiver, named)
       if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value) &&
          node.value.receiver.name != :Module && node.value.block.is_a?(Prism::BlockNode) &&
-         !named.fetch(ALIASED).include?(defined_constant_name(node)) && !stores_code?(node.value.block)
+         !named.fetch(ALIASED).include?(defined_constant_name(node)) && !stores_code?(node.value.block) &&
+         !hands_out_self?(node.value.block) && !struct_name_argument?(node.value)
         named[node.value.block] = defined_constant_name(node)
       end
       lexical, self_scope = child_scopes(node, child, lexical, receiver)
@@ -310,6 +311,38 @@ module Mutineer
       false
     end
     private_class_method :stores_code?
+
+    # Whether `block` reads `self` other than as the receiver of a call or
+    # the parent of a path (`Holder = self`, `keep(self)`): another constant
+    # may then name the builder's class, so {named_child_scopes} does not
+    # name the block.
+    #
+    # @param block [Prism::BlockNode]
+    # @return [Boolean]
+    def self.hands_out_self?(block)
+      nodes = [[block, nil]]
+      while ((node, parent) = nodes.pop)
+        return true if node.is_a?(Prism::SelfNode) && !(parent.respond_to?(:receiver) && parent.receiver.equal?(node)) &&
+                       !(parent.is_a?(Prism::ConstantPathNode) && parent.parent.equal?(node))
+
+        nodes.concat(node.compact_child_nodes.map { |child| [child, node] })
+      end
+      false
+    end
+    private_class_method :hands_out_self?
+
+    # Whether `call` is a `Struct.new` whose first argument may be a string:
+    # `Struct.new("Foo")` also names its class `Struct::Foo`, so
+    # {named_child_scopes} does not name its block. Only a symbol, or no
+    # argument, is safe.
+    #
+    # @param call [Prism::CallNode] a {builder_call?} call.
+    # @return [Boolean]
+    def self.struct_name_argument?(call)
+      first = call.arguments&.arguments&.first
+      call.receiver.name == :Struct && !first.nil? && !first.is_a?(Prism::SymbolNode)
+    end
+    private_class_method :struct_name_argument?
 
     # The key of the `named` hash of {named_child_scopes} that holds the
     # {aliased_constant_names} of the file.
