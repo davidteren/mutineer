@@ -98,6 +98,7 @@ module Mutineer
         mutant_sources = jobs.map { |subject,| subject.file }.uniq if config.since && !config.only
         coverage_map, worker_count, prepare_client = prepare_run(config, abs_tests, worker_count, timing,
                                                                  narrowed: narrowed, mutant_sources: mutant_sources)
+        extras[:narrowed_clean_failed] = coverage_map&.narrowed_clean_failed # #728
 
         results =
           if worker_count > 1
@@ -377,7 +378,8 @@ module Mutineer
       CoverageMap.from_data(map: data["map"], failed_test_files: data["failed_test_files"] || [],
                             project_root: config.project_root, load_lines: data["load_lines"] || [],
                             load_methods: data["load_methods"] || [],
-                            clean_check_seconds: data["clean_check_seconds"])
+                            clean_check_seconds: data["clean_check_seconds"],
+                            narrowed_clean_failed: data["narrowed_clean_failed"])
     rescue DaemonBootTimeout
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e

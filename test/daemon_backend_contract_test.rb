@@ -32,6 +32,19 @@ class DaemonBackendContractTest < Minitest::Test
                                       .clean_check_seconds
   end
 
+  # #728: the narrowed files of a wide retry that passed reach the map, so
+  # the report can name them. An older reply without the key reads as nil.
+  def test_coverage_reply_carries_the_narrowed_clean_failure
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => { "a.rb:1" => ["t.rb"] }, "failed_test_files" => [],
+              "narrowed_clean_failed" => %w[a_test.rb b_test.rb] }
+    map = Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config)
+    assert_equal %w[a_test.rb b_test.rb], map.narrowed_clean_failed
+    old = reply.except("narrowed_clean_failed")
+    assert_nil Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(old), config)
+                                      .narrowed_clean_failed
+  end
+
   # A reply whose map is empty (no test covers the sources) still ran the
   # clean check, so its seconds reach the timing even though no map returns.
   def test_an_empty_coverage_reply_keeps_its_clean_check_seconds
@@ -905,6 +918,7 @@ class DaemonBackendContractTest < Minitest::Test
     def cmap.failed_clean_details = {}
     def cmap.clean_timeouts = { "combined suite" => 241 }
     def cmap.clean_check_seconds = 0.5
+    def cmap.narrowed_clean_failed = %w[a_test.rb b_test.rb]
     def cmap.load_lines = []
     def cmap.load_methods = []
     reply = Coverage.stub(:running?, false) do
@@ -913,6 +927,8 @@ class DaemonBackendContractTest < Minitest::Test
     assert_equal({ "combined suite" => 241 }, reply["clean_timeouts"])
     # #495: and the clean check seconds, which the tool reports as timing.
     assert_in_delta 0.5, reply["clean_check_seconds"]
+    # #728: and the narrowed set that failed while the wide set passed.
+    assert_equal %w[a_test.rb b_test.rb], reply["narrowed_clean_failed"]
   ensure
     server&.instance_variable_set(:@cfg, nil)
   end

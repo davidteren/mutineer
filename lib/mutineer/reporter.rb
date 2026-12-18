@@ -39,7 +39,7 @@ module Mutineer
     UNRUN_SHARE_LIMIT = 0.10
 
     # The JSON report's `schema_version` (see docs/json-schema.md).
-    SCHEMA_VERSION = "1.13"
+    SCHEMA_VERSION = "1.14"
 
     # The `summary.id_format` of every JSON document: how mutant ids are made
     # (see docs/json-schema.md). A report without the key has old-format ids.
@@ -111,13 +111,19 @@ module Mutineer
     # fewer test files than pairing found, from {Runner.execute} or
     # {DaemonBackend.execute}. Only the JSON report records it
     # (`summary.tests_narrowed`). Left out, it is false.
+    # `narrowed_clean_failed` (#728) lists the test files of a `--since` clean
+    # check that failed together while the tests of every source passed
+    # together, so the run went on and a kill can be false (#722). Only the
+    # JSON report records it (`summary.narrowed_clean_failed`). Left out, or
+    # nil, JSON has `narrowed_clean_failed: null`.
     def report(out: $stdout, err: $stderr, threshold: 0.0, format: "human", output: nil,
                baseline: nil, scoped: false, legacy_id_matches: { ignore: 0, baseline: 0 },
                unmatched_ignores: [], declined: {},
                subjects: nil, unmutated_subjects: nil, copies: {}, timing: nil,
-               callback_growth: nil, verbose: false, tests_narrowed: false)
+               callback_growth: nil, verbose: false, tests_narrowed: false, narrowed_clean_failed: nil)
       @copies = copies || {}
       @tests_narrowed = tests_narrowed
+      @narrowed_clean_failed = narrowed_clean_failed
       @timing = timing
       @callback_growth = callback_growth
       subjects = unmutated_subjects = nil if subjects.nil? || unmutated_subjects.nil?
@@ -330,6 +336,9 @@ module Mutineer
           scoped: scoped,
           # Additive (1.12, #552): true when since_paired_tests cut the test list.
           tests_narrowed: @tests_narrowed == true,
+          # Additive (1.14, #728): the --since clean check's test files that failed
+          # together while every source's tests passed; null when that did not happen.
+          narrowed_clean_failed: @narrowed_clean_failed&.sort,
           # Additive (1.4, #126): ids hash the project-relative file path. A
           # baseline without this key stores old-format ids; Baseline#diff then
           # also matches on old ids.

@@ -365,6 +365,8 @@ module Mutineer
           "clean_timeouts" => cmap.clean_timeouts,
           # #495: the tool reports this as timing.clean_check_seconds.
           "clean_check_seconds" => cmap.clean_check_seconds,
+          # #728: the report names a narrowed set that failed when the wide one passed.
+          "narrowed_clean_failed" => cmap.narrowed_clean_failed,
           "load_lines" => cmap.load_lines.to_a,
           "load_methods" => cmap.load_methods.to_a }
       rescue Exception => e # rubocop:disable Lint/RescueException

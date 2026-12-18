@@ -331,6 +331,7 @@ module Mutineer
         end
 
       extras[:callback_growth] = callback_growth(growth_log, checks_growth, config.project_root)
+      extras[:narrowed_clean_failed] = coverage_map.narrowed_clean_failed # #728
       extras[:timing] = timing
       [AggregateResult.new(results + ignored_results), source_map, extras]
     ensure

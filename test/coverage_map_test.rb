@@ -1209,6 +1209,8 @@ class CoverageMapTest < Minitest::Test
       _, err = capture_io { map.send(:verify_combined_clean) }
       assert_equal [%w[shared_test.rb a_test.rb], %w[b_test.rb shared_test.rb a_test.rb]], runs
       assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
+      # #728: the report names the narrowed files only when the run went on.
+      assert_equal(wide_ok ? %w[shared_test.rb a_test.rb] : nil, map.narrowed_clean_failed)
       if wide_ok
         assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
                              "but the 3 test files of every source passed together; the run goes on. A mutant " \

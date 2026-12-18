@@ -155,7 +155,7 @@ module Mutineer
         if wide.size > runnable.size
           wide_ok, _wide_detail, wide_timeout = combined_clean_pass(wide, after_fork)
           if wide_ok
-            @wide_combined_passed = true
+            @narrowed_clean_failed = runnable.map { |t| relativize(t) }
             warn "[mutineer] clean check: the #{runnable.size} test files of the sources that hold a mutant " \
                  "failed together, but the #{wide.size} test files of every source passed together; the run goes on. " \
                  "A mutant that runs several of those #{runnable.size} files together can count as killed by mistake."

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **The JSON report names a narrowed clean check that failed when the wider one passed (#728).**
+  Under `--since`, when the tests of the sources that hold a mutant fail together but the tests of every source pass together, the run goes on with a warning (#722). The JSON report now records that case in `summary.narrowed_clean_failed`: the sorted test files of the narrowed set. It is `null` in every other run. A CI step can now fail or flag such a run without reading stderr. Both the in-process path and `--daemon` fill it.
+  `schema_version` is now `1.14`.
+
 ## [1.12.0] - 2026-12-17
 
 ### Added
