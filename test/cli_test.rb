@@ -396,11 +396,16 @@ class CliTest < Minitest::Test
       refute_match(/coverage map saved/, err)
       config.capture_only = true
       assert_raises(Mutineer::ConfigError) { Dir.chdir(proj) { Mutineer::Runner.execute(config) } }
+      # The sibling: a --coverage-from that an in-process boot run would reuse.
+      config.test_command = nil
+      config.boot = "calculator.rb"
+      config.coverage_from = "x/coverage.json"
+      assert_raises(Mutineer::ConfigError) { Dir.chdir(proj) { Mutineer::Runner.execute(config) } }
     end
   end
 
-  # #739 review: a test file that fails to load leaves a map that a later run
-  # refuses, so the capture exits 1, names the file, and prints no saved line.
+  # #739 review: a test file that fails to load leaves a map that lacks its
+  # lines, so the capture exits 1, names the file, and prints no saved line.
   def test_capture_only_with_a_test_file_that_fails_to_load_exits_one
     with_project do |proj|
       File.write(File.join(proj, "broken_test.rb"), "raise 'boom at load'\n")
@@ -409,6 +414,8 @@ class CliTest < Minitest::Test
       assert_equal 1, status.exitstatus, err
       assert_match(/--capture-only: the capture failed for broken_test\.rb/, err)
       refute_match(/coverage map saved/, err)
+      # The map is still written (docs/ci.md says so), without the failed file.
+      assert_path_exists File.join(proj, ".mutineer/coverage.json")
     end
   end
 

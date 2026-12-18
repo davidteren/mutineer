@@ -107,8 +107,8 @@ module Mutineer
       # It does no in-process boot/require or coverage build, so branch before any
       # of that. The in-process path below is untouched.
       # The CLI exits 2 first; a library caller gets the same refusal (#739).
-      if config.capture_only && config.test_command
-        raise ConfigError, "capture_only cannot be combined with test_command"
+      if config.capture_only && (config.test_command || JobPlan.coverage_from_reused?(config))
+        raise ConfigError, "capture_only cannot be combined with test_command or a reused coverage_from"
       end
       return execute_external(config, operator_classes) if config.test_command
 
