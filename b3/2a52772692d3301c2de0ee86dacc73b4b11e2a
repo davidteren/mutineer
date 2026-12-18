@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_a122464c4109b3::t_aacfa68c06bd96 17
+lib/mutineer/coverage_map/recording.rb
+  s_a122464c4109b3::t_034e7d81804062 272-276,282
+lib/mutineer/isolation.rb
+  s_a122464c4109b3::t_d3578e21708a6e 507-513
+lib/mutineer/runner.rb
+  s_a122464c4109b3::t_f397e7f7595086 508
+test/boot_mode_test.rb
+  s_a122464c4109b3::t_b1e3d5b84b6915 204,209-210,223,393-399,402-403
+test/coverage_map_test.rb
+  s_a122464c4109b3::t_0b7752774c00c9 2471,2478-2484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b32a52772692d3301c2de0ee86dacc73b4b11e2a",
+  "prompts": {},
+  "sessions": {
+    "s_a122464c4109b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09c4b942-b0f0-4fe4-a0e2-c962e64679fe",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
