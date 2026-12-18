@@ -365,8 +365,8 @@ module Mutineer
     private_class_method :hands_out_self?
 
     # Whether `node` stores a value that is not a {data_literal?} where it
-    # outlives the block ({hands_out_self?}). A multiple assignment counts
-    # when one of its targets does.
+    # outlives the block ({hands_out_self?}). A multiple assignment, a
+    # `for` loop and a `rescue => target` count when one of their targets does.
     #
     # A `const_set` with no receiver or `self` writes into the builder's own
     # class, which {rebuilt_names} counts already (#734).
@@ -384,6 +384,8 @@ module Mutineer
       end
       return !data_literal?(node.value) && escaping_targets?(node, on_instance) if node.is_a?(Prism::MultiWriteNode)
       return !data_literal?(node.collection) && escaping_targets?(node.index, on_instance) if node.is_a?(Prism::ForNode)
+      # An exception can carry `self` (`NameError#receiver`).
+      return !node.reference.nil? && escaping_targets?(node.reference, on_instance) if node.is_a?(Prism::RescueNode)
 
       type = node.type.to_s
       return false unless type.end_with?("_write_node")
@@ -397,7 +399,8 @@ module Mutineer
     # outlives the block ({escaping_target?}). A nested group (`a, (b, c) =`)
     # counts, which fails closed.
     #
-    # @param node [Prism::Node] a `MultiWriteNode`, or the index of a `ForNode`.
+    # @param node [Prism::Node] a `MultiWriteNode`, the index of a `ForNode`,
+    #   or the reference of a `RescueNode`.
     # @param on_instance [Boolean] as in {stores_non_literal?}.
     # @return [Boolean]
     def self.escaping_targets?(node, on_instance)
