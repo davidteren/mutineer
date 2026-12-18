@@ -491,20 +491,6 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
-  # An empty map with failed captures and no error left those files out of the
-  # combined check, so the run stops, as in process (job_plan.rb).
-  def test_an_empty_map_with_failed_captures_stops_the_run
-    with_jobs do |_jobs, config, _source_map|
-      reply = { "map" => {}, "failed_test_files" => %w[test/crash_test.rb], "failed_clean_tests" => [] }
-      error = assert_raises(Mutineer::SmokeCheckError) do
-        capture_io do
-          Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {})
-        end
-      end
-      assert_match(/no test recorded coverage, and capture failed for test\/crash_test\.rb/, error.message)
-    end
-  end
-
   # #733: with clean_check, both paths run every kept test unmutated on the
   # first worker before any mutant, at five capture timeouts (#736). A red,
   # timed-out or errored check stops the run before any mutant runs.

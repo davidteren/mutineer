@@ -15,7 +15,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - **With `--daemon`, a failed boot or a crash during the map build no longer runs mutants against an unchecked suite (#733).**
-  When the first daemon fails to boot with an error, or dies while it builds the coverage map, every mutant runs every `--test` file the run kept. Before, no clean check ran in that case, so a test that was already red counted as a kill. Now the first worker daemon runs all of those files together, unmutated, before any mutant. A red test, a timeout or a check that cannot run stops the run with exit 1, as the other clean checks do. A build that records no coverage while some captures fail now stops the run too, as it does in process, because the check left those files out.
+  When the first daemon fails to boot with an error, or dies while it builds the coverage map, every mutant runs every `--test` file the run kept. Before, no clean check ran in that case, so a test that was already red counted as a kill. Now the first worker daemon runs all of those files together, unmutated, before any mutant. A red test, a timeout or a check that cannot run stops the run with exit 1, as the other clean checks do.
 - **The daemon's fallback clean check no longer stops a slow green suite after one `--capture-timeout` (#736).**
   When the map build fails before it measures any test, the check before the fallback (#729) had only one `--capture-timeout` for the whole suite. It now waits at least five times `--capture-timeout`, or longer when the build measured the tests. The check before an unchecked fallback (#733) uses the same floor.
 
