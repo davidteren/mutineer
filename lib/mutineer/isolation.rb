@@ -491,7 +491,10 @@ module Mutineer
     end
 
     # Requires a source by its real path. An error that the file raises is
-    # kept in {FAILED_SOURCE_LOADS} and raised.
+    # kept in {FAILED_SOURCE_LOADS} and raised. It is kept under `path` and
+    # under each file that was still loading when it raised, so a nested
+    # source that defined its methods and then raised is not marked loaded
+    # later ({loading_files}).
     #
     # @api private
     # @param path [String] the source's real path.
@@ -499,8 +502,21 @@ module Mutineer
     def self.require_source(path)
       require(path)
     rescue StandardError, ScriptError => e
-      FAILED_SOURCE_LOADS[path] = e
+      ([path] + loading_files(e)).each { |file| FAILED_SOURCE_LOADS[file] = e }
       raise
+    end
+
+    # The real paths of the files that were loading when `error` was raised:
+    # the backtrace frames that run a file's top level.
+    #
+    # @api private
+    # @param error [Exception] the load error.
+    # @return [Array<String>]
+    def self.loading_files(error)
+      Array(error.backtrace_locations).filter_map do |location|
+        file = location.absolute_path
+        ConcernBlocks.real_path(file) if file && location.label == "<top (required)>" && File.file?(file)
+      end
     end
 
     # Whether any method of `file` is already defined from that file, so the

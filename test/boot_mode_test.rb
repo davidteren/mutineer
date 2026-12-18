@@ -249,6 +249,75 @@ class BootModeTest < Minitest::Test
     end
   end
 
+  # A source that another source requires, and that defines its method and
+  # then raises, keeps the error under its own path. Without it the source is
+  # marked loaded and its mutants run against a half-loaded file.
+  def test_preload_owners_keeps_the_load_error_of_a_nested_source
+    Dir.mktmpdir("mutineer-742") do |dir|
+      outer = File.join(dir, "a0_outer_742.rb")
+      inner = File.join(dir, "a_inner_742.rb")
+      File.write(outer, "require_relative 'a_inner_742'\nmodule Outer742\n  def self.value = 1\nend\n")
+      File.write(inner, "module Inner742\n  def self.sum(x) = x + 1\nend\nraise 'inner failing'\n")
+      assert_equal "ok inner failing", in_fork(dir, [outer, inner], inner)
+    end
+  end
+
+  # A third run in the same process that has the file as a source must still
+  # see its error, so a run without it keeps the entry and does not load it.
+  def test_preload_owners_keeps_the_load_error_of_a_file_that_is_not_a_source
+    Dir.mktmpdir("mutineer-742") do |dir|
+      other = File.join(dir, "other_742.rb")
+      src = File.join(dir, "plain_742.rb")
+      File.write(other, "$other_742_loaded = true\n")
+      File.write(src, "module Plain742\n  def self.value = 1\nend\n")
+      reader, writer = IO.pipe
+      pid = fork do
+        reader.close
+        path = Mutineer::ConcernBlocks.real_path(other)
+        error = RuntimeError.new("old failure")
+        Mutineer::Isolation::FAILED_SOURCE_LOADS[path] = error
+        Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: [src], tests: [], project_root: dir))
+        kept = Mutineer::Isolation::FAILED_SOURCE_LOADS[path].equal?(error)
+        writer.write("ok kept=#{kept} loaded=#{$other_742_loaded.inspect}")
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        writer.write("#{e.class}: #{e.message}")
+      ensure
+        writer.close
+        exit!(0)
+      end
+      writer.close
+      out = reader.read
+      Process.wait(pid)
+      assert_equal "ok kept=true loaded=nil", out
+    end
+  end
+
+  # Runs `preload_owners` for `sources` in a fork, then `ensure_source_loaded`
+  # for `subject_file`, and returns "ok <error message>" or "ok no error".
+  def in_fork(dir, sources, subject_file)
+    reader, writer = IO.pipe
+    pid = fork do
+      reader.close
+      Mutineer::Runner.send(:preload_owners, Mutineer::Config.new(sources: sources, tests: [], project_root: dir))
+      child_error = begin
+        Mutineer::Isolation.ensure_source_loaded(Mutineer::Project.discover([subject_file]).first)
+        "no error"
+      rescue RuntimeError => e
+        e.message
+      end
+      writer.write("ok #{child_error}")
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      writer.write("#{e.class}: #{e.message}")
+    ensure
+      writer.close
+      exit!(0)
+    end
+    writer.close
+    out = reader.read
+    Process.wait(pid)
+    out
+  end
+
   # #743: a one-line `module_function` method was read as no_coverage under
   # --boot, because Ruby records it twice and the def line counted as shared.
   %w[reload redefine].each do |strategy|

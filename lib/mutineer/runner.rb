@@ -515,15 +515,17 @@ module Mutineer
     # in this process, so an old error is not replayed for a file that loads
     # now, and a file that still raises keeps its error. That file's methods
     # can be defined from the first try, so the error cannot just be dropped.
-    # A recorded file that is not a source of this run is forgotten.
+    # A recorded file that is not a source of this run keeps its error.
     #
     # @param config [Mutineer::Config] run configuration.
     # @return [void]
     def self.retry_failed_loads(config)
       sources = config.sources.map { |f| ConcernBlocks.real_path(f) }
       Isolation::FAILED_SOURCE_LOADS.keys.each do |path|
+        next unless sources.include?(path)
+
         Isolation::FAILED_SOURCE_LOADS.delete(path)
-        Isolation.require_source(path) if sources.include?(path)
+        Isolation.require_source(path)
       rescue StandardError, ScriptError
         nil
       end
