@@ -595,7 +595,10 @@ class CallSuperclassReloadTest < Minitest::Test
   def test_reload_marks_the_other_guard_forms_unplaceable
     [["guard_forms.rb", "guard_forms_test.rb", %w[GuardFive#five? GuardOne#one? GuardThree#three? GuardTwo#two?]],
      ["guard_return.rb", "guard_return_test.rb", %w[GuardFour#four?]],
-     ["guard_return_else.rb", "guard_return_else_test.rb", %w[GuardEight#eight?]]].each do |source, test, skipped|
+     ["guard_return_else.rb", "guard_return_else_test.rb", %w[GuardEight#eight?]],
+     # #712: the guard's own `else` defines the constant, or the `return` is in a group.
+     ["guard_return_own_else.rb", "guard_return_own_else_test.rb", %w[GuardTen#ten?]],
+     ["guard_return_begin.rb", "guard_return_begin_test.rb", %w[GuardTwelve#twelve?]]].each do |source, test, skipped|
       doc, count = reload_json_report(source, test)
       assert_operator count, :>=, skipped.size
       assert_equal count, doc["summary"]["unplaceable"]

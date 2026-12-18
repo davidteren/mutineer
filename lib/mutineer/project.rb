@@ -1333,13 +1333,14 @@ module Mutineer
     private_class_method :guard_defines?
 
     # The start offset of the first top-level statement that returns from
-    # the file once the constant `X` is defined, when a later top-level
-    # statement defines `X` at any depth ({guard_defines?}), or nil (#573).
-    # The statement is an `if` or `unless` (`return if defined?(X)`), or
-    # `defined?(X) and return` / `!defined?(X) or return`. The first load
-    # defined `X`, so a second load returns there and skips every def after
-    # it. The offset is the statement's start, so a def in the other branch
-    # of `if defined?(X) then return else ... end` is marked too.
+    # the file once the constant `X` is defined, when that statement (its
+    # other branch, #712) or a later top-level statement defines `X` at any
+    # depth ({guard_defines?}), or nil (#573). The statement is an `if` or
+    # `unless` (`return if defined?(X)`), or `defined?(X) and return` /
+    # `!defined?(X) or return`. The first load defined `X`, so a second load
+    # returns there and skips every def after it. The offset is the
+    # statement's start, so a def in the other branch of
+    # `if defined?(X) then return else ... end` is marked too.
     #
     # @param program [Prism::ProgramNode]
     # @return [Integer, nil]
@@ -1348,7 +1349,9 @@ module Mutineer
       statements.each_with_index do |statement, index|
         name = guard_return_name(statement)
         next unless name
-        next unless statements[(index + 1)..].any? { |later| guard_defines_in?(later, name) }
+        own = guard_other_branch(statement)
+        next unless (own && guard_defines_in?(own, name)) ||
+                    statements[(index + 1)..].any? { |later| guard_defines_in?(later, name) }
 
         return statement.location.start_offset
       end
@@ -1371,13 +1374,42 @@ module Mutineer
 
         branch = taken_branch(statement, statement.is_a?(Prism::IfNode) ? defined : !defined)
         branch = branch.statements if branch.is_a?(Prism::ElseNode)
-        return name if branch.is_a?(Prism::StatementsNode) && branch.body.any?(Prism::ReturnNode)
+        return name if returns?(branch)
       end
       nil
     end
     private_class_method :guard_return_name
 
+    # The branch of the `if` or `unless` guard `statement` that runs while
+    # `X` is not defined ({guard_return_name}), or nil. The first load runs
+    # it, so an `X` it defines makes a second load return (#712).
+    #
+    # @param statement [Prism::Node]
+    # @return [Prism::Node, nil]
+    def self.guard_other_branch(statement)
+      return nil unless statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
 
+      _, defined = guard_test(statement.predicate)
+      taken_branch(statement, statement.is_a?(Prism::IfNode) ? !defined : defined)
+    end
+    private_class_method :guard_other_branch
+
+    # Whether the statements `node` run a `return` at their own level: a
+    # direct `return`, or one in a `begin ... end` or `( ... )` group, which
+    # runs its statements in order too (#712). A `return` in a nested `if`
+    # or block may not run, so it does not count.
+    #
+    # @param node [Prism::Node, nil]
+    # @return [Boolean]
+    def self.returns?(node)
+      return false unless node.is_a?(Prism::StatementsNode)
+
+      node.body.any? do |statement|
+        statement.is_a?(Prism::ReturnNode) ||
+          ((statement.is_a?(Prism::BeginNode) || statement.is_a?(Prism::ParenthesesNode)) && returns?(statement.is_a?(Prism::BeginNode) ? statement.statements : statement.body))
+      end
+    end
+    private_class_method :returns?
 
     # The last name of the constant `node` defines: a class or module
     # statement, a multiple-assignment target, or a {CONSTANT_WRITES} node.

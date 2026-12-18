@@ -1697,6 +1697,10 @@ class ProjectTest < Minitest::Test
     m60: "class C\n  def self.row\n    @@row ||= begin\n      def m60; end\n    end\n  end\nend\n",
     m61: "$row ||= (def m61; end)\n",
     m62: "unless Object.const_defined?(\"A::F8\")\n  F8 = Class.new do def m62; end end\nend\n",
+    # #712: the guard's own `else` defines `X`, or the `return` is in a group.
+    m63: "if defined?(X)\n  return\nelse\n  X = true\nend\nclass C\n  def m63; end\nend\n",
+    m64: "if defined?(X)\n  begin\n    return\n  end\nend\nX = true\ndef m64; end\n",
+    m65: "defined?(X) and (return)\nX = 1\ndef m65; end\n",
     # #655: the reload text checks `defined?` at the lambda store, and this
     # constant has another scope there, so it stays marked.
     m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",
@@ -1772,7 +1776,10 @@ class ProjectTest < Minitest::Test
     n17: "def n17; end\nreturn if defined?(X)\nX = 1\n",
     n18: "return if defined?(X)\ndef n18; end\n",
     n19: "x ||= Struct.new(:v) do def n19; end end\n",
-    n20: "defined?(X) or return\nclass Y\n  def n20; end\nend\nX = 1\n"
+    n20: "defined?(X) or return\nclass Y\n  def n20; end\nend\nX = 1\n",
+    # #712: a `return` that may not run, or an `X` only the `return` branch writes.
+    n21: "if defined?(X)\n  begin\n    return if ready?\n  end\nend\nX = 1\ndef n21; end\n",
+    n22: "if defined?(X)\n  X = 2\n  return\nend\ndef n22; end\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only
