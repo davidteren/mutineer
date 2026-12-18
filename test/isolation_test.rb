@@ -622,6 +622,50 @@ class IsolationTest < Minitest::Test
     end
   end
 
+  # A prepended module shadows the method: the owner's own method under it
+  # still shows that the file ran.
+  def test_ensure_source_loaded_only_records_a_loaded_file_whose_method_is_prepended
+    with_ensure_source do |path, subject|
+      result = Mutineer::Isolation.run do
+        load path
+        Ensure742.singleton_class.prepend(Module.new { def value = super })
+        Mutineer::Isolation.ensure_source_loaded(subject)
+        $ensure_742_runs == 1 && require(path) == false ? 0 : 1
+      end
+      assert_predicate result, :survived?, "file-level code does not run again"
+    end
+  end
+
+  # The decision is per file: another method of the file shows that it ran.
+  def test_ensure_source_loaded_only_records_a_loaded_file_when_another_method_is_defined
+    with_ensure_source("module Ensure742\n  def self.other = 2\nend\n") do |path, subject|
+      result = Mutineer::Isolation.run do
+        load path
+        Ensure742.singleton_class.remove_method(:value)
+        Mutineer::Isolation.ensure_source_loaded(subject)
+        $ensure_742_runs == 1 && require(path) == false ? 0 : 1
+      end
+      assert_predicate result, :survived?, "file-level code does not run again"
+    end
+  end
+
+  # apply_surgical loads the source first, so the test's own require does
+  # not load the original over the mutant (#742).
+  def test_apply_surgical_loads_the_source_before_the_mutant
+    source = "module Surgical742\n  def self.sum(a)\n    a + 1\n  end\nend\n"
+    Dir.mktmpdir("mutineer-742") do |dir|
+      path = File.join(dir, "surgical_742.rb")
+      File.write(path, source)
+      subject = Mutineer::Project.discover([path]).first
+      mutation = Mutineer::Mutators::Arithmetic.new.mutations_for(subject, source).first
+      result = Mutineer::Isolation.run do
+        Mutineer::Isolation.apply_surgical(mutation, subject, source)
+        require(path) == false && Surgical742.sum(1) == 0 ? 0 : 1
+      end
+      assert_predicate result, :survived?, "the mutant stays after the test requires the source"
+    end
+  end
+
   def test_ensure_source_loaded_leaves_a_file_that_is_not_on_disk
     with_ensure_source do |path, subject|
       File.delete(path)

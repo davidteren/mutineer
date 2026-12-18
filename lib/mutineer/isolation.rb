@@ -432,9 +432,9 @@ module Mutineer
     end
 
     # The file the live method was defined in, when that method is `subject`'s
-    # own. An inherited method, or a method that is not defined yet, returns nil
-    # so {anchor_file} uses the subject path, and {ensure_source_loaded}
-    # requires the subject's file.
+    # own. A method of a prepended module is skipped for the owner's own method
+    # under it. An inherited method, or a method that is not defined yet,
+    # returns nil so {anchor_file} uses the subject path.
     #
     # @api private
     # @param subject [Mutineer::Subject] the method being redefined.
@@ -443,23 +443,33 @@ module Mutineer
       target = subject.namespace.empty? ? Object : Object.const_get(subject.namespace.join("::"))
       target = target.singleton_class if subject.singleton
       method = target.instance_method(subject.name)
-      return unless method.owner == target
+      method = method.super_method while method && method.owner != target
+      return unless method&.owner == target
 
       method.source_location&.first
     rescue NameError
       nil
     end
 
+    # The error each source raised while {ensure_source_loaded} required it,
+    # by real path. Mutable on purpose: a forked child inherits what the booted
+    # parent recorded (#742). {Runner.preload_owners} clears it at the start
+    # of each run, so a second run in one process does not replay an old error.
+    FAILED_SOURCE_LOADS = {}
+
     # Makes sure the subject's file is loaded, and recorded as loaded, before one
     # of its methods is redefined. With a boot file the parent does not require
     # the sources. A test that requires the source itself would then load the
-    # original method over the mutant (#742). A file whose method is already
-    # defined from it is only recorded as loaded: its file-level code does not
-    # run again. A file that is not on disk is left alone. An error that the
-    # file raises while it loads is not rescued here. It is kept in
+    # original over the mutant (#742). A file that defines any of its methods
+    # already ({file_defined?}) is only recorded as loaded: its file-level code
+    # does not run again. A file that is not on disk is left alone. An error
+    # that the file raises while it loads is not rescued here. It is kept in
     # {FAILED_SOURCE_LOADS} and raised again on the next call, also in a
     # forked child, so a file that defines the method and then raises does not
-    # leave the mutant to run against a half-loaded file.
+    # leave the mutant to run against a half-loaded file. Known limit (#754):
+    # a file that the boot file ran with `load`, but whose methods were all
+    # removed or replaced later, or sit in a concern hook block, is required
+    # again, so its file-level code runs twice in the parent.
     #
     # @api private
     # @param subject [Mutineer::Subject] the method to redefine.
@@ -469,9 +479,9 @@ module Mutineer
 
       path = ConcernBlocks.real_path(subject.file)
       raise FAILED_SOURCE_LOADS[path] if FAILED_SOURCE_LOADS.key?(path)
+      return if $LOADED_FEATURES.include?(path)
 
-      defined_in = defined_path(subject)
-      if defined_in && same_file?(defined_in, subject.file)
+      if file_defined?(subject.file)
         ConcernBlocks.mark_loaded(subject.file)
       else
         begin
@@ -483,10 +493,20 @@ module Mutineer
       end
     end
 
-    # The error each source raised while {ensure_source_loaded} required it,
-    # by real path. Kept for the life of the process, so a forked child
-    # inherits what the booted parent recorded (#742).
-    FAILED_SOURCE_LOADS = {}
+    # Whether any method of `file` is already defined from that file, so the
+    # file ran before (with `load`, or by a boot file that read it). One
+    # method is enough: the first method can be shadowed or not defined while
+    # another one is.
+    #
+    # @api private
+    # @param file [String] a source path.
+    # @return [Boolean]
+    def self.file_defined?(file)
+      Project.discover([file]).any? do |subject|
+        defined_in = defined_path(subject)
+        defined_in && same_file?(defined_in, file)
+      end
+    end
 
     # Whether `left` and `right` are the same file after resolving symlinks.
     #
