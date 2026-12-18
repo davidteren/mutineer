@@ -225,11 +225,12 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--threshold", "80", "--baseline", "missing.json", "--since", "HEAD~1",
                                 "--only", "x", "--fail-fast", "--matrix", "--output", "no_such_dir/r.json",
-                                "--since-paired-tests", "--baseline-epsilon", "0.5",
+                                "--since-paired-tests", "--baseline-epsilon", "0.5", "--timeout", "5",
+                                "--operators", "arithmetic", "--allow-empty",
                                 chdir: proj)
       assert_equal 0, status.exitstatus, err
       %w[--threshold --baseline --since --only --fail-fast --matrix --output --since-paired-tests
-         --baseline-epsilon].each do |flag|
+         --baseline-epsilon --timeout --operators --allow-empty].each do |flag|
         line = "[mutineer] #{flag} has no effect with --capture-only (no mutant runs); ignoring it."
         assert_equal 1, err.lines.count { |l| l.chomp == line }, "#{flag}: #{err}"
       end
@@ -416,8 +417,9 @@ class CliTest < Minitest::Test
       assert_equal 1, status.exitstatus, err
       assert_match(/--capture-only: the capture failed for broken_test\.rb/, err)
       refute_match(/coverage map saved/, err)
-      # The map is still written (docs/ci.md says so), without the failed file.
-      assert_path_exists File.join(proj, ".mutineer/coverage.json")
+      # #766 review: the run deletes the incomplete map it saved, so a later
+      # --coverage-from cannot reuse it as complete.
+      refute_path_exists File.join(proj, ".mutineer/coverage.json")
     end
   end
 

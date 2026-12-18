@@ -1158,8 +1158,9 @@ module Mutineer
     end
 
     # The settings a capture-only run ignores, because it runs no mutant (#739).
+    # --format is left out: the GitHub Action always passes it.
     CAPTURE_ONLY_IGNORED = %i[since since_paired_tests baseline baseline_epsilon threshold only fail_fast matrix
-                              output].freeze
+                              output timeout operators allow_empty].freeze
 
     # Checks --capture-only (#739): exits 2 for a setting that cannot go with
     # it, warns once for each typed flag it ignores, and clears the ignored
@@ -1197,7 +1198,7 @@ module Mutineer
     # Runs a capture-only run: builds and saves the coverage map, runs no
     # mutant, writes no report, and exits 0. A failed capture raises, and so
     # does a test file whose capture failed (a load error, a timeout or a
-    # crash): the saved map lacks its lines.
+    # crash): the saved map lacks its lines, so the run deletes a map it saved.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
@@ -1205,21 +1206,42 @@ module Mutineer
     # @raise [Mutineer::SmokeCheckError] when no complete map was built or
     #   the map could not be saved.
     def self.capture_only(config)
+      map = File.join(File.expand_path(config.cache_dir, config.project_root), "coverage.json")
+      before = map_signature(map)
       begin
         _, _, extras = Runner.execute(config)
+        raise SmokeCheckError, "--capture-only built no coverage map" unless extras[:capture_only]
+
+        failed = extras.fetch(:failed_test_files, [])
+        if failed.any?
+          raise SmokeCheckError, "--capture-only: the capture failed for #{failed.join(', ')}, so the saved map " \
+                                 "lacks the lines they cover. Fix the cause (a load error, a timeout or a crash) and run again."
+        end
       rescue SystemCallError => e
         # validate! has checked the paths, so this is the cache save (#766).
+        File.delete(map) if map_signature(map) != before && File.file?(map)
         raise SmokeCheckError, "--capture-only could not save the coverage map: #{Redaction.text(e.message)}"
-      end
-      raise SmokeCheckError, "--capture-only built no coverage map" unless extras[:capture_only]
-
-      failed = extras.fetch(:failed_test_files, [])
-      if failed.any?
-        raise SmokeCheckError, "--capture-only: the capture failed for #{failed.join(', ')}, so the saved map " \
-                               "lacks the lines they cover. Fix the cause (a load error, a timeout or a crash) and run again."
+      rescue SmokeCheckError
+        # A map this run saved is incomplete; a later --coverage-from must not reuse it (#766).
+        File.delete(map) if map_signature(map) != before && File.file?(map)
+        raise
       end
       warn "[mutineer] coverage map saved to #{config.cache_dir}/coverage.json. No mutant ran."
       exit 0
+    end
+
+    # The identity of a saved coverage map: its inode, size and mtime, or nil
+    # when there is none. The cache writes through a rename, so a new save
+    # always changes it.
+    #
+    # @api private
+    # @param path [String] absolute path of coverage.json.
+    # @return [Array, nil]
+    def self.map_signature(path)
+      st = File.stat(path)
+      [st.ino, st.size, st.mtime]
+    rescue SystemCallError
+      nil
     end
 
     # Executes the run command.

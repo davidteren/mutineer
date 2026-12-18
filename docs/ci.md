@@ -248,7 +248,7 @@ Four rules make this work:
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
 4. Keep `since_paired_tests` off. It can change the test list on the pull request, and then the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
 
-On a push to `main`, this workflow runs `mutineer run --capture-only` ([#739](https://github.com/davidteren/mutineer/issues/739)). It captures the map for every source, runs the clean check, saves the map and runs no mutant. It ignores `--since`, also a `since:` key in `.mutineer.yml`. It exits 0 when the map is saved, and 1 when the clean check fails or the capture of a test file fails, so `main` saves no map from a red suite. The flag needs mutineer 1.13.0 or later; an older gem exits 2 with `invalid option`.
+On a push to `main`, this workflow runs `mutineer run --capture-only` ([#739](https://github.com/davidteren/mutineer/issues/739)). It captures the map for every source, runs the clean check, saves the map and runs no mutant. It ignores `--since`, also a `since:` key in `.mutineer.yml`. It exits 0 when the map is saved, and 1 when the clean check fails or the capture of a test file fails, so `main` keeps no map from a red suite or a failed capture. The flag needs mutineer 1.13.0 or later; an older gem exits 2 with `invalid option`.
 
 The pull request restores the map that `main` saved at the base commit that GitHub merged the pull request into (`github.event.pull_request.base.sha`). The merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
 

@@ -70,6 +70,9 @@ module Mutineer
     # nil when a reload or `--daemon` run could not create its log, so it checked
     # nothing (#505). A `--test-command` run leaves that key out: it does not
     # reload, so read it with `fetch(:callback_growth, [])`.
+    # A `capture_only` run (#739) runs no mutant and returns other extras:
+    # `:capture_only` (true) and `:failed_test_files` (the test files whose
+    # capture failed). An in-process one leaves `:callback_growth` out too.
     # The CLI then reports + applies the exit code; the integration test asserts
     # directly on the AggregateResult.
     #
