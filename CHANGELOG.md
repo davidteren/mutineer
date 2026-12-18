@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format is based on
   Under `--since`, when the tests of the sources that hold a mutant fail together but the tests of every source pass together, the run goes on with a warning (#722). The JSON report now records that case in `summary.narrowed_clean_failed`: the sorted test files of the narrowed set. It is `null` in every other run. A CI step can now fail or flag such a run without reading stderr. Both the in-process path and `--daemon` fill it.
   `schema_version` is now `1.14`.
 
+### Fixed
+
+- **With `--daemon`, a failed boot or a crash during the map build no longer runs mutants against an unchecked suite (#733).**
+  When the first daemon fails to boot with an error, or dies while it builds the coverage map, every mutant runs every `--test` file the run kept. Before, no clean check ran in that case, so a test that was already red counted as a kill. Now the first worker daemon runs all of those files together, unmutated, before any mutant. A red test, a timeout or a check that cannot run stops the run with exit 1, as the other clean checks do.
+- **The daemon's fallback clean check no longer stops a slow green suite after one `--capture-timeout` (#736).**
+  When the map build fails before it measures any test, the check before the fallback (#729) had only one `--capture-timeout` for the whole suite. It now waits at least five times `--capture-timeout`, or longer when the build measured the tests. The check before an unchecked fallback (#733) uses the same floor.
+
 ## [1.12.0] - 2026-12-17
 
 ### Added

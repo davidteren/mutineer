@@ -64,6 +64,12 @@ module Mutineer
     # {#failed_clean_tests}: it ran every --test file together (#729).
     FALLBACK_CLEAN_LABEL = "combined suite (every --test file)"
 
+    # The shortest deadline of a clean check before a fallback that runs every
+    # --test file with each mutant, as a multiple of the capture timeout
+    # (#736). A build that failed early measured no test, so the usual
+    # deadline would be one capture timeout for the whole suite.
+    FALLBACK_CLEAN_TIMEOUT_FACTOR = 5
+
     # File descriptor in a capture subprocess that carries the JSON result to
     # the parent. Stdout stays free for test output, which goes to File::NULL.
     RESULT_FD = 3
@@ -276,11 +282,15 @@ module Mutineer
     # the map build raised: its fallback then runs every --test file with each
     # mutant, and the build's own clean check may have skipped some of them
     # (--since) or not run at all, so a red test would read as a kill (#729).
+    # Its deadline is at least {FALLBACK_CLEAN_TIMEOUT_FACTOR} capture
+    # timeouts, so a slow green suite is not stopped when the build failed
+    # before it measured any test (#736).
     #
     # @param after_fork [Proc, nil] boot-mode fork hook.
     # @return [void]
     def verify_fallback_clean(after_fork: nil)
-      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork)
+      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork,
+                                                floor: @capture_timeout * FALLBACK_CLEAN_TIMEOUT_FACTOR)
       if timeout
         record_clean_timeout(FALLBACK_CLEAN_LABEL, timeout)
       elsif !ok

@@ -356,8 +356,9 @@ class DaemonBackendContractTest < Minitest::Test
       end
     end
 
-    assert_equal [nil, 1, nil], results[true]
-    assert_equal [nil, 4, nil], results[false]
+    # The last element: no clean check ran before the fallback (#733).
+    assert_equal [nil, 1, nil, true], results[true]
+    assert_equal [nil, 4, nil, true], results[false]
     assert_includes err, "daemon coverage map unavailable"
     assert_equal 1, err.scan("could not list this app's databases (the first daemon did not boot); " \
                              "Mutineer runs one worker.").size
@@ -467,6 +468,66 @@ class DaemonBackendContractTest < Minitest::Test
         Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {})
       end
       assert_includes error.message, Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
+    end
+  end
+
+  # #733: a daemon that dies during the build, or fails to boot, sends no
+  # reply, so no clean check ran. Every reply ran one, so it is not unchecked.
+  def test_a_build_with_no_reply_is_unchecked
+    with_jobs do |_jobs, config, _source_map|
+      dead = Object.new
+      def dead.coverage = nil
+      gone = Object.new
+      def gone.coverage = raise(Mutineer::DaemonBootError, "daemon is not running")
+      reply = { "map" => {}, "failed_test_files" => [], "error" => "boom", "failed_clean_tests" => [] }
+      { dead => true, gone => true, Struct.new(:coverage).new(reply) => false }.each do |client, unchecked|
+        flagged = false
+        capture_io do
+          assert_nil Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {},
+                                                  on_unchecked: -> { flagged = true })
+        end
+        assert_equal unchecked, flagged, client.inspect
+      end
+    end
+  end
+
+  # #733: with clean_check, both paths run every kept test unmutated on the
+  # first worker before any mutant, at five capture timeouts (#736). A red,
+  # timed-out or errored check stops the run before any mutant runs.
+  def test_an_unchecked_fallback_runs_the_clean_check_before_any_mutant
+    with_jobs do |jobs, config, source_map|
+      config.capture_timeout = 3
+      { "survived" => nil, "killed" => /Failed: combined suite \(every --test file\)/,
+        "timeout" => /timed out after 15s/, "error" => /could not run the unmutated --test files before its fallback \(gone\)/ }
+        .each do |verdict, message|
+          %i[run_serial run_parallel].each do |path|
+            sent = []
+            client = Object.new
+            client.define_singleton_method(:start) { self }
+            client.define_singleton_method(:quit) { nil }
+            client.define_singleton_method(:last_cause) { "gone" }
+            client.define_singleton_method(:request) do |id:, payload:, tests:, timeout:, worker: 0|
+              sent << [id, payload, tests, timeout, worker]
+              id.negative? ? verdict : "killed"
+            end
+            args = path == :run_serial ? [jobs, config, %w[/t/a_test.rb], nil, source_map] :
+                                         [jobs, 2, config, %w[/t/a_test.rb], nil, source_map]
+            run = lambda do
+              Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+                Mutineer::DaemonBackend.send(path, *args, nil, {}, clean_check: true)
+              end
+            end
+            if message
+              error = assert_raises(Mutineer::SmokeCheckError, "#{path} #{verdict}") { run.call }
+              assert_match message, error.message
+              assert_equal 1, sent.size, "#{path} #{verdict}: no mutant runs after a failed check"
+            else
+              assert_equal 2, run.call.size
+              assert_equal 3, sent.size
+            end
+            assert_equal [-1, nil, %w[/t/a_test.rb], 15, 0], sent.first, "#{path} #{verdict}"
+          end
+        end
     end
   end
 

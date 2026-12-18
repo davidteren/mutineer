@@ -96,15 +96,17 @@ module Mutineer
         # Under --since the clean check runs only the tests of the sources
         # that hold a mutant, as in-process (#594). --only keeps the wide check.
         mutant_sources = jobs.map { |subject,| subject.file }.uniq if config.since && !config.only
-        coverage_map, worker_count, prepare_client = prepare_run(config, abs_tests, worker_count, timing,
-                                                                 narrowed: narrowed, mutant_sources: mutant_sources)
+        coverage_map, worker_count, prepare_client, unchecked =
+          prepare_run(config, abs_tests, worker_count, timing, narrowed: narrowed, mutant_sources: mutant_sources)
         extras[:narrowed_clean_failed] = coverage_map&.narrowed_clean_failed # #728
 
         results =
           if worker_count > 1
-            run_parallel(jobs, worker_count, config, abs_tests, coverage_map, source_map, prepare_client, timing)
+            run_parallel(jobs, worker_count, config, abs_tests, coverage_map, source_map, prepare_client, timing,
+                         clean_check: unchecked)
           else
-            run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client, timing)
+            run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client, timing,
+                       clean_check: unchecked)
           end
       ensure
         # run_serial quits this client when a Rails run ends, or once its worker
@@ -180,11 +182,12 @@ module Mutineer
     # @param config [Mutineer::Config]
     # @param abs_tests [Array<String>]
     # @param worker_count [Integer] slots requested before the database count is known.
-    # @return [Array] the coverage map (or nil), the worker count to start, and
-    #   the prepare daemon. The caller quits that daemon when a serial Rails
-    #   run ends, once the worker has booted in a serial run without rails, or
-    #   after the worker daemons of a parallel run hold their locks. It is nil
-    #   when this process could not boot one.
+    # @return [Array] the coverage map (or nil), the worker count to start,
+    #   the prepare daemon, and true when no clean check ran before the
+    #   fallback to every kept test (#733). The caller quits that daemon when a
+    #   serial Rails run ends, once the worker has booted in a serial run
+    #   without rails, or after the worker daemons of a parallel run hold
+    #   their locks. It is nil when this process could not boot one.
     # @param timing [Hash] phase seconds; this fills boot, coverage and clean check.
     # @param narrowed [Boolean] passed to {coverage_map_from_client} (#496).
     # @param mutant_sources [Array<String>, nil] passed to {boot_config} (#594).
@@ -203,7 +206,7 @@ module Mutineer
         # and it keeps its worker count with no shared-store warning (#696).
         unknown = { "error" => "the first daemon did not boot" }
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
-        return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil]
+        return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil, true]
       end
 
       begin
@@ -214,10 +217,12 @@ module Mutineer
         client.provision(worker_count)
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed)
+        unchecked = false
+        coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed,
+                                                on_unchecked: -> { unchecked = true })
         # The daemon runs the clean checks inside its map build; report them apart.
         timing[:coverage_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - coverage_started - timing[:clean_check_seconds].to_f
-        [coverage_map, worker_count, client]
+        [coverage_map, worker_count, client, unchecked]
       rescue Exception # rubocop:disable Lint/RescueException
         # An interrupt must also quit it, or the daemon keeps its database lock.
         client.quit
@@ -317,8 +322,10 @@ module Mutineer
     # @param narrowed [Boolean] true when `since_paired_tests` narrowed the
     #   test list. An empty map from a capture that worked is then a real map
     #   (its mutants are no_coverage, as in the full run), not a fallback (#496).
+    # @param on_unchecked [Proc, nil] called when the map falls back with no
+    #   clean check: the daemon died or failed during the build (#733).
     # @return [Mutineer::CoverageMap, nil]
-    def self.coverage_map_from_client(client, config, timing = {}, narrowed: false)
+    def self.coverage_map_from_client(client, config, timing = {}, narrowed: false, on_unchecked: nil)
       data = client.coverage
       # #495: read it here, so a reply with an empty map keeps it too.
       timing[:clean_check_seconds] = data["clean_check_seconds"] if data.is_a?(Hash)
@@ -365,6 +372,8 @@ module Mutineer
       unless data && !(data["map"] || {}).empty?
         reason = data.is_a?(Hash) && data["error"] ? data["error"] : "empty map"
         warn_coverage_fallback(reason, narrowed: narrowed)
+        # Every reply ran a clean check. No reply means the daemon died mid-build.
+        on_unchecked&.call unless data.is_a?(Hash)
         # No narrowing ({job_result} runs every test), but the lines and
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
@@ -384,8 +393,46 @@ module Mutineer
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e
       warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed)
+      on_unchecked&.call
       nil
     end
+
+    # The id of the clean check request; mutant ids are job indices (0 and up).
+    CLEAN_CHECK_REQUEST_ID = -1
+
+    # Runs every kept test unmutated on a worker daemon before any mutant, when
+    # the map build ran no clean check (#733). The fallback runs all of them
+    # with each mutant, so a red one would count as a kill. Its deadline is
+    # that of the daemon's own fallback check (#736).
+    #
+    # @api private
+    # @param client [Mutineer::DaemonClient] a booted worker daemon.
+    # @param worker [Integer] that daemon's worker slot.
+    # @param config [Mutineer::Config]
+    # @param abs_tests [Array<String>] every kept test.
+    # @return [void]
+    # @raise [Mutineer::SmokeCheckError] when a test fails, the run times out, or
+    #   the check cannot run.
+    def self.check_fallback_clean!(client, worker, config, abs_tests)
+      label = CoverageMap::FALLBACK_CLEAN_LABEL
+      seconds = (config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT) *
+                CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR
+      verdict = client.request(id: CLEAN_CHECK_REQUEST_ID, payload: nil, tests: abs_tests, timeout: seconds,
+                               worker: worker)
+      return if verdict == "survived"
+
+      if verdict == "error"
+        raise SmokeCheckError, "the daemon could not run the unmutated --test files before its fallback " \
+                               "(#{client.last_cause}). Without a map every mutant runs every --test file, so a " \
+                               "failing one would count as a kill. Fix the cause and run again."
+      end
+
+      failed = { failed_clean_tests: [label] }
+      failed[:clean_timeouts] = { label => seconds } if verdict == "timeout"
+      JobPlan.abort_if_unclean!(CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
+                                                      **failed), framework: config.framework)
+    end
+    private_class_method :check_fallback_clean!
 
     # Stderr note when daemon coverage is unavailable (every kept test per mutant).
     #
@@ -415,8 +462,10 @@ module Mutineer
     #   the first daemon did not boot: a Rails worker then boots as "solo", so
     #   it takes the run lock and copies its own database itself (#416).
     # @param timing [Hash] phase seconds; this adds the worker boot and sets the mutant runs.
+    # @param clean_check [Boolean] run every kept test unmutated first (#733).
     # @return [Array<Mutineer::Result>] results in input order.
-    def self.run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client = nil, timing = {})
+    def self.run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client = nil, timing = {},
+                        clean_check: false)
       client = nil
       begin
         boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -430,6 +479,7 @@ module Mutineer
           prepare_client&.quit
           prepare_client = nil
         end
+        check_fallback_clean!(client, 0, config, abs_tests) if clean_check
         results = []
         progress = Progress.new(jobs.size)
         mutants_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -462,9 +512,11 @@ module Mutineer
     # @param prepare_client [Mutineer::DaemonClient, nil] the daemon that copied
     #   the databases. Quit once every worker has booted and taken its lock.
     # @param timing [Hash] phase seconds; this adds the worker boots and sets the mutant runs.
+    # @param clean_check [Boolean] run every kept test unmutated first, on the
+    #   first worker (#733).
     # @return [Array<Mutineer::Result>] one result per input job, in input order.
     def self.run_parallel(jobs, worker_count, config, abs_tests, coverage_map, source_map, prepare_client = nil,
-                          timing = {})
+                          timing = {}, clean_check: false)
       results  = Array.new(jobs.size)
       progress = Progress.new(jobs.size)
       queue    = Queue.new
@@ -490,6 +542,7 @@ module Mutineer
         prepare_client&.quit
       end
       timing[:boot_seconds] = timing[:boot_seconds].to_f + (Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started)
+      check_fallback_clean!(clients.first, 0, config, abs_tests) if clean_check
 
       mutants_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       finished = Queue.new

@@ -110,6 +110,31 @@ class ContinuationSurvivorTest < Minitest::Test
     Object.send(:remove_const, :ContinuationLoad) if defined?(ContinuationLoad)
   end
 
+  # #733: a request with no payload runs the tests unmutated, so the
+  # backend's clean check before an unchecked fallback gets a real verdict.
+  def test_the_daemon_runs_a_request_with_no_payload_unmutated
+    daemon = Mutineer::DaemonServer
+    saved = %i[@errio @worker_db @slot_ready @source_dirs @framework @shared_databases].to_h do |name|
+      [name, daemon.instance_variable_get(name)]
+    end
+    Dir.mktmpdir("mutineer-clean-daemon") do |dir|
+      err = File.open(File.join(dir, "err"), "w")
+      err.sync = true
+      { errio: err, worker_db: nil, slot_ready: {}, source_dirs: [dir], framework: "minitest",
+        shared_databases: [] }.each { |name, value| daemon.instance_variable_set(:"@#{name}", value) }
+      { "green" => "assert true", "red" => "assert false" }.each do |name, body|
+        test = File.join(dir, "#{name}_test.rb")
+        File.write(test, "require \"minitest/autorun\"\nclass Clean#{name.capitalize}Test < Minitest::Test\n" \
+                         "def test_it; #{body}; end\nend\n")
+        reply = daemon.send(:run_mutant, "id" => -1, "worker" => 0, "timeout" => 30, "payload" => nil,
+                                         "tests" => [test])
+        assert_equal(name == "green" ? "survived" : "killed", reply["verdict"], File.read(err.path))
+      end
+    end
+  ensure
+    saved&.each { |name, value| daemon.instance_variable_set(name, value) }
+  end
+
   # The daemon child loads the probed source. Executing that source is what
   # writes the sentinel; job_result reads the same file the in-process child
   # writes.

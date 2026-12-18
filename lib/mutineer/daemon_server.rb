@@ -460,10 +460,11 @@ module Mutineer
               # Route THIS fork at its own worker database before any test loads.
               # A routing failure raises here and is scored `error`, never a false verdict.
               @worker_db&.after_fork(worker, first_use ? @schema_path : nil, seed: first_use)
-              apply_payload(req["payload"])
+              # No payload: the clean check before an unchecked fallback (#733).
+              apply_payload(req["payload"]) if req["payload"]
               # A reload can run the probed expression while the file loads.
               # Drop that write before tests, matching the in-process child (#345).
-              # A request with no payload (a test stub) has nothing to clear.
+              # A request with no payload has nothing to clear.
               loaded = req["payload"] || {}
               forget_load_reach(loaded["reach_path"], loaded["reach_key"])
               # A parallel worker records each pool that runs SQL, so a test

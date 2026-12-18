@@ -1400,13 +1400,33 @@ class CoverageMapTest < Minitest::Test
   def test_a_fallback_check_that_times_out_names_the_check
     cmap = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: Dir.pwd)
     cmap.instance_variable_set(:@test_paths, %w[a_test.rb b_test.rb])
-    def cmap.combined_clean_pass(paths, _after_fork) = [false, "", paths.size * 10]
+    cmap.instance_variable_set(:@capture_timeout, 120)
+    def cmap.combined_clean_pass(paths, _after_fork, floor:) = [false, "", paths.size * 10]
     cmap.verify_fallback_clean
     label = Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
     assert_equal({ label => 20 }, cmap.clean_timeouts)
     error = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(cmap) }
     assert_includes error.message, "the clean check before the daemon's fallback"
     assert_includes error.message, "--capture-timeout"
+  end
+
+  # #736: a build that failed before it measured a test gives the fallback
+  # check five capture timeouts, not one, so a slow green suite finishes.
+  # Measured seconds still raise the deadline above that floor.
+  def test_the_fallback_check_waits_five_capture_timeouts_for_an_unmeasured_suite
+    { {} => 10, { "a_test.rb" => 20.0 } => 30 }.each do |timings, deadline|
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: %w[a_test.rb b_test.rb], project_root: Dir.pwd,
+                                      capture_timeout: 2)
+      map.instance_variable_set(:@timings, timings)
+      seen = nil
+      map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
+        seen = timeout
+        [true, "", false]
+      end
+      map.verify_fallback_clean
+      assert_equal deadline, seen, "timings: #{timings}"
+      assert_empty map.failed_clean_tests
+    end
   end
 
   # A DaemonServer set up to build the shared fixture's map by fork into a
