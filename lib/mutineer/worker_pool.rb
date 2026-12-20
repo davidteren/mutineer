@@ -172,7 +172,8 @@ module Mutineer
       end
     end
 
-    # Kills workers that ignored SIGTERM, and the test process of each one.
+    # Kills workers that did not end on SIGTERM, and their children when those can
+    # be listed.
     #
     # @param workers [Hash{Integer => Array}] reaped workers are removed.
     # @return [void]
@@ -220,7 +221,11 @@ module Mutineer
                  nil # it ended meanwhile
                end
              else
-               IO.popen(%w[ps -A -o pid= -o ppid=], &:readlines).map { |row| row.split.map(&:to_i) }
+               # Its own group, so a terminal Ctrl-C does not end it.
+               lines = IO.popen(%w[ps -A -o pid= -o ppid=], pgroup: true, &:readlines)
+               return unless $?.success?
+
+               lines.map { |line| line.split.map(&:to_i) }
              end
       rows.filter_map { |pid, ppid| pid if parents.include?(ppid) }
     rescue SystemCallError
