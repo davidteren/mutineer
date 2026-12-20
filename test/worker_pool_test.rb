@@ -207,9 +207,9 @@ class WorkerPoolTest < Minitest::Test
   # #774: a failed `ps` is not "no children": the user must hear that a test
   # process may be left.
   def test_children_are_unknown_when_ps_fails
+    path = ENV.fetch("PATH")
     skip "children come from /proc here" if File.exist?("/proc/self/stat")
 
-    path = ENV.fetch("PATH")
     pool = Mutineer::WorkerPool.new(1)
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "ps"), "#!/bin/sh\nexit 1\n", perm: 0o755)
