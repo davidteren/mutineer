@@ -1093,9 +1093,8 @@ class PairingTest < Minitest::Test
     end
   end
 
-  # A folder typed through a symlinked parent is filtered. A folder outside
-  # the root is not.
-  def test_expand_sources_filters_a_symlinked_parent_but_not_a_folder_outside_the_root
+  # The folder rules also apply through a symlinked parent and outside the project.
+  def test_expand_sources_filters_a_symlinked_parent_and_an_external_folder
     with_tree("real/proj/gems/c/lib/c.rb", "real/proj/gems/c/test/c_test.rb",
               "other/lib/o.rb", "other/test/o_test.rb") do |dir|
       File.symlink(File.join(dir, "real"), File.join(dir, "link"))
@@ -1107,8 +1106,22 @@ class PairingTest < Minitest::Test
 
       out = []
       got = Mutineer::Pairing.expand_sources([File.join(dir, "other")], project_root: root, left_out: out)
-      assert_equal 2, got.size, got.inspect
-      assert_empty out
+      assert_equal [File.join(dir, "other/lib/o.rb")], got
+      assert_equal [File.join(dir, "other/test/o_test.rb")], out
+    end
+  end
+
+  # Resolve the test list from the project, but match folders within each source.
+  def test_external_test_list_folders_are_scoped_to_the_typed_folder
+    with_tree("project/app.rb", "one/tests/a.rb", "one/tests/helper.rb", "two/tests/b.rb") do |dir|
+      root = File.join(dir, "project")
+      ["../one/tests", "../one/tests/a.rb", "../one/[t]ests/*.rb"].each do |test|
+        out = []
+        got = Mutineer::Pairing.expand_sources(["../one", "../two", "../one/tests/a.rb"],
+                                               project_root: root, left_out: out, tests: [test])
+        assert_equal [File.join(dir, "two/tests/b.rb"), "../one/tests/a.rb"], got, test
+        assert_equal [File.join(dir, "one/tests/helper.rb")], out, test
+      end
     end
   end
 

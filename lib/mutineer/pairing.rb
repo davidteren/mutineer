@@ -75,29 +75,43 @@ module Mutineer
                    else
                      fs_glob(File.join(glob_literal(abs), "**", "*.rb"))
                    end
-          found = listed.sort_by(&:b).map do |f|
+          # A folder outside the project sets its own boundary for both rules.
+          # The test arguments themselves are still relative to the project.
+          if left_out
+            real = File.realpath(abs)
+            below = rel || existing_relative(abs, roots) || root_relative(real, roots)
+            below ||= "" if roots.include?(abs) || roots.include?(real)
+            unless below
+              external_roots = [abs, real].uniq
+              test_paths = Array(tests).map { |test| File.expand_path(FsPath.read(test), root) }
+              external_folders = test_list_folders(test_paths, abs, external_roots)
+            end
+          end
+          listed.sort_by(&:b).filter_map do |f|
             full = File.absolute_path?(f) ? f : File.expand_path(f, root)
-            existing_relative(full, roots) || full
-          end
-          # A test folder below the typed folder holds tests, not sources (#554).
-          next found unless left_out
+            path = existing_relative(full, roots) || full
+            next path unless left_out
 
-          # The typed folder as the files are named: also through a symlink.
-          real = File.realpath(abs)
-          below = rel || existing_relative(abs, roots) || root_relative(real, roots)
-          below ||= "" if roots.include?(abs) || roots.include?(real)
-          in_test_folder, found = found.partition do |path|
-            below && test_folder_path?(path, root, below: below, test_folders: folders)
+            skip = if below
+                     test_folder_path?(path, root, below: below, test_folders: folders)
+                   else
+                     test_folder_path?(root_relative(full, external_roots), abs, test_folders: external_folders)
+                   end
+            next path unless skip
+
+            dropped << path
+            nil
           end
-          dropped.concat(in_test_folder)
-          found
         else
           # `..` resolves as text, as FileSwap and the daemon already read it.
           [(existing_relative(abs, roots) if File.exist?(abs)) || arg]
         end
       end.map { |path| FsPath.read(path) }.uniq
       # A second argument can keep a file that the first one left out.
-      left_out&.concat(dropped.map { |path| FsPath.read(path) }.uniq - sources)
+      unless dropped.empty?
+        kept = sources.to_set { |path| File.expand_path(path, root) }
+        left_out.concat(dropped.uniq.reject { |path| kept.include?(File.expand_path(path, root)) })
+      end
       sources
     end
 

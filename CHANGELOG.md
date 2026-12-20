@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Folder sources outside the project root now follow the test folder rules (#707).**
+  `mutineer run` counts the files it leaves out there on the same stderr line as those inside the project.
 - **Reload no longer scores `error` for a class a stored lambda builds into a `nil` or `false` constant (#714).**
   The guard from #655 raised when the constant of `X ||= Struct.new ...` in a stored lambda was defined. Ruby's `||=` still builds the class when the value is `nil` or `false`, so such a mutant lost its verdict and the error blamed boot code that did not run. The guard now raises only for a truthy value, as `||=` does. A constant with an autoload that has not run still raises: the guard does not read it, so the autoload does not run before the tests.
 - **Reload scores `error`, not a false survivor, when boot code set only the inner constant of a nested `||=` (#715).**
