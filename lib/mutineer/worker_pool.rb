@@ -214,8 +214,8 @@ module Mutineer
     def children_of(parents)
       rows = if File.exist?("/proc/self/stat")
                Dir.glob("/proc/[0-9]*/stat").filter_map do |path|
-                 # "pid (command) state ppid ..."; the command can hold any character.
-                 [path[/\d+/].to_i, File.read(path)[/.*\) \S (\d+)/m, 1].to_i]
+                 # "pid (command) state ppid ..."; the command can hold any byte.
+                 [path[/\d+/].to_i, File.binread(path)[/.*\) \S (\d+)/m, 1].to_i]
                rescue SystemCallError
                  nil # it ended meanwhile
                end
