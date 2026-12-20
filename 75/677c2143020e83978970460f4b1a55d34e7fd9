@@ -1,0 +1,19 @@
+lib/mutineer/worker_pool.rb
+  s_8184a82d86ea37::t_21412f33aedb38 217-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "75677c2143020e83978970460f4b1a55d34e7fd9",
+  "prompts": {},
+  "sessions": {
+    "s_8184a82d86ea37": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79726b8f-929f-440a-bab3-afb802ab8a87",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
