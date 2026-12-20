@@ -3992,7 +3992,8 @@ class CliTest < Minitest::Test
   def test_since_paired_tests_has_no_effect_with_test_command
     with_since_autopair_project do |proj|
       File.write(File.join(proj, "run.rb"), <<~RUBY)
-        File.write("files.txt", ARGV.join(" ") + "\n", mode: "a")
+        require "json"
+        File.write("files.txt", JSON.generate(ARGV) + "\n", mode: "a")
         ARGV.each { |f| require File.expand_path(f) }
       RUBY
       _out, err, status = mutineer("run", "lib", "--since", "HEAD", "--since-paired-tests", "--operators", "arithmetic",
@@ -4002,7 +4003,7 @@ class CliTest < Minitest::Test
       refute_includes err, "--since: running"
       runs = File.readlines(File.join(proj, "files.txt"), chomp: true)
       refute_empty runs
-      runs.each { |line| assert_equal %w[calc_test.rb greeter_test.rb], line.split.map { |f| File.basename(f) } }
+      runs.each { |line| assert_equal %w[calc_test.rb greeter_test.rb], JSON.parse(line).map { |f| File.basename(f) } }
     end
   end
 
