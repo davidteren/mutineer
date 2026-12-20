@@ -210,21 +210,27 @@ class WorkerPoolTest < Minitest::Test
       capture_subprocess_io do
         assert_raises(Interrupt) do
           interrupter = Thread.new(Thread.current) do |main|
-            sleep 0.02 until logged(pids).size == 2
-            main.raise(Interrupt)
-            sleep 0.5 # the stop now waits for workers that ignore SIGTERM
-            main.raise(Interrupt)
+            sleep 0.02 until logged(pids).size == 4
+            # The stop waits for workers that ignore SIGTERM. Interrupts that
+            # come faster than its grace must not put off the SIGKILL.
+            until alive(pids).empty?
+              main.raise(Interrupt)
+              sleep 0.3
+            end
           end
           Mutineer::WorkerPool.new(2).run([[1], [2]]) do |_|
             trap(:TERM, "IGNORE")
             log_pid(pids, Process.pid)
-            sleep 60
+            Mutineer::Isolation.run(timeout: 60) do
+              log_pid(pids, Process.pid)
+              sleep 60
+            end
           end
         ensure
-          interrupter&.join
+          interrupter&.kill
         end
       end
-      assert_empty alive(pids)
+      assert_gone pids
     end
   end
 

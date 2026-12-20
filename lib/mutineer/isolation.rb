@@ -112,8 +112,9 @@ module Mutineer
         end
 
         if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-          status = kill_child(pid)
-          pid = nil
+          # Cleared first: kill_child reaps it even when it raises a late signal.
+          child, pid = pid, nil
+          status = kill_child(child)
           # Child may have finished cleanly between WNOHANG and kill; honor it.
           return finish(decode(status, ChildCause.read(cause_rd)), rd, buffer, finished: true) if status&.exited?
 

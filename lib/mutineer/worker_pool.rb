@@ -157,28 +157,20 @@ module Mutineer
 
     # Stops and reaps workers, and closes their pipes. SIGTERM first: it raises in
     # the worker, so {Isolation.run} can kill the test process, which leads its
-    # own group. A worker that does not end gets SIGKILL, and its children are
-    # killed for it. Only pids this pool forked and has not reaped are signalled,
-    # and the children they have at that moment. A second interrupt does not cut
-    # the stop short: it is raised at the end.
+    # own group. A worker that does not end in time is killed with its children.
+    # Only pids this pool forked and has not reaped are signalled, and the
+    # children they have at that moment. A second interrupt does not cut the stop
+    # short or make it longer: it is raised at the end.
     #
     # @param workers [Hash{Integer => Array}] entries of `running`; emptied.
     # @return [void]
     def stop_workers(workers)
       interrupt = nil
+      limit = now + STOP_GRACE
       begin
         workers.each_value { |_, rd| rd.close unless rd.closed? }
-        signal_workers(workers, :TERM)
-        unless workers.empty?
-          names = workers.keys.join(", ")
-          children = children_of(workers.keys)
-          signal_workers(workers, :KILL)
-          # Not our children, so kill_child only signals them: init reaps them.
-          children&.each { |pid| Isolation.kill_child(pid) }
-          warn "[mutineer] worker #{names} ignored SIGTERM and was killed." \
-               "#{' A test process it started may still be running.' unless children}"
-          warn "[mutineer] worker #{workers.keys.join(', ')} is still running after SIGKILL." if workers.any?
-        end
+        signal_workers(workers, :TERM, limit)
+        kill_with_children(workers) if workers.any?
       rescue SignalException => e
         interrupt = e
         retry
@@ -186,14 +178,32 @@ module Mutineer
       raise interrupt if interrupt
     end
 
-    # Signals the workers, then reaps them for up to {STOP_GRACE} seconds.
+    # Kills workers that ignored SIGTERM, and the test process of each one.
+    #
+    # @param workers [Hash{Integer => Array}] reaped workers are removed.
+    # @return [void]
+    def kill_with_children(workers)
+      names = workers.keys.join(", ")
+      # A stopped worker starts no child and reaps none, so no listed pid can
+      # pass to another process before it is signalled.
+      workers.each_key { |pid| Process.kill(:STOP, pid) }
+      children = children_of(workers.keys)
+      # Only signals them: they are not ours to reap.
+      children&.each { |pid| Isolation.kill_child(pid) }
+      signal_workers(workers, :KILL, now + STOP_GRACE)
+      warn "[mutineer] worker #{names} ignored SIGTERM and was killed." \
+           "#{' A test process it started may still be running.' unless children}"
+      warn "[mutineer] worker #{workers.keys.join(', ')} is still running after SIGKILL." if workers.any?
+    end
+
+    # Signals the workers, then reaps them until `limit`.
     #
     # @param workers [Hash{Integer => Array}] reaped workers are removed.
     # @param signal [Symbol]
+    # @param limit [Float] a CLOCK_MONOTONIC time.
     # @return [void]
-    def signal_workers(workers, signal)
+    def signal_workers(workers, signal, limit)
       workers.each_key { |pid| Process.kill(signal, pid) unless reap_if_exited(pid) }
-      limit = now + STOP_GRACE
       loop do
         workers.delete_if { |pid, _| reap_if_exited(pid) }
         break if workers.empty? || now >= limit
