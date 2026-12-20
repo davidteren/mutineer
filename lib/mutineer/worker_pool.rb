@@ -46,10 +46,12 @@ module Mutineer
     # @param deadline [Numeric, nil] seconds one worker may run. A worker past it
     #   is stopped and its item becomes a timeout Result. Nil sets no limit. It
     #   must be longer than any timeout the block enforces itself.
+    # @param label [Proc, nil] names an item, given as the block gets it, in the
+    #   line that says its worker was stopped.
     # @yieldparam item [Array] one work item.
     # @return [Array<Mutineer::Result>] results in input order (nil for any item
     #   left unscheduled by an early stop).
-    def run(items, stop_when: nil, on_result: nil, deadline: nil)
+    def run(items, stop_when: nil, on_result: nil, deadline: nil, label: nil)
       results  = Array.new(items.size)
       queue    = (0...items.size).to_a
       running  = {} # pid => [index, read_io, buffer, start time]
@@ -57,7 +59,7 @@ module Mutineer
 
       until queue.empty? && running.empty?
         fill(items, queue, running) { |*args| yield(*args) } unless stopping
-        result = reap(results, running, deadline)
+        result = reap(results, running, deadline) { |idx| label&.call(*items[idx]) }
         on_result&.call(result) if result
         if !stopping && stop_when && result && stop_when.call(result)
           stopping = true
@@ -141,7 +143,9 @@ module Mutineer
             # Return the collected Result so the caller's stop_when can see it.
             return results[idx] = decode(buf)
           elsif deadline && now - started >= deadline
-            warn "[mutineer] a worker did not finish in #{deadline}s and was stopped; its mutant scores timeout."
+            name = yield(idx)
+            warn "[mutineer] a worker hung outside the test run and was stopped after #{deadline}s; " \
+                 "its mutant#{" of #{name}" if name} scores timeout."
             # Removed only after the stop: an interrupt here must still find it.
             stop_workers({ pid => [idx, rd] })
             running.delete(pid)
@@ -153,27 +157,60 @@ module Mutineer
 
     # Stops and reaps workers, and closes their pipes. SIGTERM first: it raises in
     # the worker, so {Isolation.run} can kill the test process, which leads its
-    # own group. SIGKILL follows for a worker that does not end. Only pids this
-    # pool forked and has not reaped are signalled.
+    # own group. A worker that does not end gets SIGKILL, and its children are
+    # killed for it. Only pids this pool forked and has not reaped are signalled,
+    # and the children they have at that moment. A second interrupt does not cut
+    # the stop short: it is raised at the end.
     #
     # @param workers [Hash{Integer => Array}] entries of `running`; emptied.
     # @return [void]
     def stop_workers(workers)
-      workers.each_value { |_, rd| rd.close unless rd.closed? }
-      %i[TERM KILL].each do |signal|
-        workers.each_key { |pid| Process.kill(signal, pid) unless reaped?(pid) }
-        limit = now + STOP_GRACE
-        loop do
-          workers.delete_if { |pid, _| reaped?(pid) }
-          break if workers.empty? || now >= limit
-
-          sleep Isolation::POLL_INTERVAL
+      interrupt = nil
+      begin
+        workers.each_value { |_, rd| rd.close unless rd.closed? }
+        signal_workers(workers, :TERM)
+        unless workers.empty?
+          names = workers.keys.join(", ")
+          children = children_of(workers.keys)
+          signal_workers(workers, :KILL)
+          # Not our children, so kill_child only signals them: init reaps them.
+          children&.each { |pid| Isolation.kill_child(pid) }
+          warn "[mutineer] worker #{names} ignored SIGTERM and was killed." \
+               "#{' A test process it started may still be running.' unless children}"
+          warn "[mutineer] worker #{workers.keys.join(', ')} is still running after SIGKILL." if workers.any?
         end
-        return if workers.empty?
-
-        warn "[mutineer] worker #{workers.keys.join(', ')} did not end on SIG#{signal}; " \
-             "a process it started may still be running."
+      rescue SignalException => e
+        interrupt = e
+        retry
       end
+      raise interrupt if interrupt
+    end
+
+    # Signals the workers, then reaps them for up to {STOP_GRACE} seconds.
+    #
+    # @param workers [Hash{Integer => Array}] reaped workers are removed.
+    # @param signal [Symbol]
+    # @return [void]
+    def signal_workers(workers, signal)
+      workers.each_key { |pid| Process.kill(signal, pid) unless reap_if_exited(pid) }
+      limit = now + STOP_GRACE
+      loop do
+        workers.delete_if { |pid, _| reap_if_exited(pid) }
+        break if workers.empty? || now >= limit
+
+        sleep Isolation::POLL_INTERVAL
+      end
+    end
+
+    # The running children of `parents`, read from `ps`.
+    #
+    # @param parents [Array<Integer>]
+    # @return [Array<Integer>, nil] nil when `ps` cannot run (a slim container).
+    def children_of(parents)
+      rows = IO.popen(%w[ps -A -o pid= -o ppid=], err: File::NULL, &:readlines).map { |row| row.split.map(&:to_i) }
+      rows.filter_map { |pid, ppid| pid if parents.include?(ppid) } if $?.success?
+    rescue SystemCallError
+      nil
     end
 
     # Reaps the worker if it has exited. An interrupt can land between a reap and
@@ -181,7 +218,7 @@ module Mutineer
     #
     # @param pid [Integer] a worker's pid.
     # @return [Boolean]
-    def reaped?(pid)
+    def reap_if_exited(pid)
       !Process.waitpid(pid, Process::WNOHANG).nil?
     rescue Errno::ECHILD
       true

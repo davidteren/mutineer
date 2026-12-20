@@ -168,20 +168,21 @@ class WorkerPoolTest < Minitest::Test
     with_pid_file do |pids|
       results = nil
       _, err = capture_subprocess_io do
-        results = Mutineer::WorkerPool.new(2).run([[0], [60], [0], [0.5]], deadline: 3) do |seconds|
+        results = Mutineer::WorkerPool.new(2).run([[0], [60], [0], [0.5]], deadline: 3, label: ->(s) { "Nap##{s}" }) do |seconds|
           log_pid(pids, Process.pid)
           sleep seconds
           Mutineer::Result.killed
         end
       end
       assert_equal %i[killed timeout killed killed], results.map(&:status)
-      assert_includes err, "did not finish in 3s"
+      assert_includes err, "stopped after 3s; its mutant of Nap#60 scores timeout"
       assert_equal 4, logged(pids).size
       assert_empty alive(pids)
     end
   end
 
-  # #774: a worker that ignores SIGTERM still ends, and the user is told.
+  # #774: a worker that ignores SIGTERM still ends, and so does the test process
+  # it runs, which the worker can no longer stop.
   def test_a_worker_that_ignores_sigterm_is_killed
     with_pid_file do |pids|
       results = nil
@@ -189,11 +190,40 @@ class WorkerPoolTest < Minitest::Test
         results = Mutineer::WorkerPool.new(1).run([[1]], deadline: 1) do |_|
           trap(:TERM, "IGNORE")
           log_pid(pids, Process.pid)
-          sleep 60
+          Mutineer::Isolation.run(timeout: 60) do
+            log_pid(pids, Process.pid)
+            sleep 60
+          end
         end
       end
       assert_predicate results[0], :timeout?
-      assert_includes err, "did not end on SIGTERM"
+      assert_includes err, "ignored SIGTERM and was killed."
+      refute_includes err, "may still be running"
+      assert_equal 2, logged(pids).size
+      assert_gone pids
+    end
+  end
+
+  # #774: an impatient second Ctrl-C must not leave the workers it finds.
+  def test_a_second_interrupt_does_not_cut_the_stop_short
+    with_pid_file do |pids|
+      capture_subprocess_io do
+        assert_raises(Interrupt) do
+          interrupter = Thread.new(Thread.current) do |main|
+            sleep 0.02 until logged(pids).size == 2
+            main.raise(Interrupt)
+            sleep 0.5 # the stop now waits for workers that ignore SIGTERM
+            main.raise(Interrupt)
+          end
+          Mutineer::WorkerPool.new(2).run([[1], [2]]) do |_|
+            trap(:TERM, "IGNORE")
+            log_pid(pids, Process.pid)
+            sleep 60
+          end
+        ensure
+          interrupter&.join
+        end
+      end
       assert_empty alive(pids)
     end
   end
@@ -265,6 +295,14 @@ class WorkerPoolTest < Minitest::Test
     rescue Errno::ESRCH
       false
     end
+  end
+
+  # Init reaps a process whose worker was killed, so it can be a zombie for a
+  # moment.
+  def assert_gone(path)
+    limit = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+    sleep 0.02 while alive(path).any? && Process.clock_gettime(Process::CLOCK_MONOTONIC) < limit
+    assert_empty alive(path)
   end
 
   def elapsed

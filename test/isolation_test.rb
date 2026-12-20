@@ -5,6 +5,26 @@ require "stringio"
 require "tmpdir"
 
 class IsolationTest < Minitest::Test
+  # #774: Ctrl-C reaches a pool worker from the terminal and again as the pool's
+  # SIGTERM. The second signal must not stop the kill, and must not be lost.
+  def test_kill_child_finishes_when_a_signal_lands_in_it
+    pid = fork do
+      Process.setpgid(0, 0)
+      sleep 60
+    end
+    kill = Process.method(:kill)
+    calls = 0
+    interrupted = lambda do |*args|
+      raise Interrupt if (calls += 1) == 1
+
+      kill.call(*args)
+    end
+    Process.stub(:kill, interrupted) do
+      assert_raises(Interrupt) { Mutineer::Isolation.kill_child(pid) }
+    end
+    assert_raises(Errno::ESRCH) { Process.kill(0, pid) }
+  end
+
   def test_exit_zero_is_survived
     assert_predicate Mutineer::Isolation.run { 0 }, :survived?
   end

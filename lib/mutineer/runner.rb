@@ -331,7 +331,8 @@ module Mutineer
           mutants_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           timeout = config.timeout || Isolation::DEFAULT_TIMEOUT
           bare = WorkerPool.new(jobs_n).run(jobs, stop_when: stop_when, on_result: ->(_r) { progress.tick },
-                                                  deadline: timeout + WORKER_MARGIN) do |subject, mutation|
+                                                  deadline: timeout + WORKER_MARGIN,
+                                                  label: ->(subject, *) { subject.qualified_name }) do |subject, mutation|
             run(mutation, source_file: subject.file, coverage_map: coverage_map,
                 subject: subject, strategy: strategy, rails: config.rails, framework: framework,
                 timeout: timeout, matrix: config.matrix)

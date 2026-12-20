@@ -137,20 +137,31 @@ module Mutineer
       cause_wr.close if cause_wr && !cause_wr.closed?
     end
 
-    # SIGKILLs an unreaped child and its process group, then reaps the child.
+    # SIGKILLs an unreaped child and its process group, then reaps the child. A
+    # signal that arrives meanwhile is raised only after that: a Ctrl-C reaches
+    # a pool worker twice, from the terminal and as the pool's SIGTERM.
     #
     # @api private
     # @param pid [Integer] the child's pid, also its group id.
     # @return [Process::Status, nil] nil when something else reaped it.
     def self.kill_child(pid)
+      pending = nil
       begin
-        Process.kill(:KILL, -pid)
-      rescue Errno::ESRCH, Errno::EPERM
-        Process.kill(:KILL, pid) rescue nil # rubocop:disable Style/RescueModifier
+        begin
+          Process.kill(:KILL, -pid)
+        rescue Errno::ESRCH, Errno::EPERM
+          Process.kill(:KILL, pid) rescue nil # rubocop:disable Style/RescueModifier
+        end
+        _reaped, status = Process.waitpid2(pid)
+      rescue Errno::ECHILD
+        status = nil
+      rescue SignalException => e
+        pending = e
+        retry
       end
-      Process.waitpid2(pid).last
-    rescue Errno::ECHILD
-      nil
+      raise pending if pending
+
+      status
     end
 
     # Reads what the channel holds now, without blocking.

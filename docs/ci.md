@@ -358,7 +358,7 @@ The score is `killed / (killed + survived)`.
 | Rule | Behaviour |
 |------|-----------|
 | In-process tests exceed `--timeout` | The mutant receives `timeout`, neither killed nor survived. `--timeout` does not apply to `--daemon` or `--test-command` |
-| An in-process worker hangs outside the test run | Mutineer stops it 60 seconds after `--timeout`, prints a line on stderr, and scores the mutant `timeout` |
+| An in-process worker hangs outside the test run | Mutineer stops it 60 seconds after `--timeout`, names the method on stderr, and scores the mutant `timeout` |
 | Score exclusions | `timeout`, `no_coverage`, `uncapturable`, `unplaceable`, `ran_at_load`, `errored`, skipped and ignored mutants |
 | Timeout counts | Human report: `Timeout:`; JSON: `summary.timeout` |
 | `--threshold` failure | Exit 1 when multiple mutants lack verdicts and exceed 10% of attempted mutants |
