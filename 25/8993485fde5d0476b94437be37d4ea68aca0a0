@@ -1,0 +1,40 @@
+lib/mutineer/worker_pool.rb
+  s_8184a82d86ea37::t_4efd95639dc738 164,167,177-187
+  s_8184a82d86ea37::t_0490fb9c3ec9e2 5,18-19,21-27,46-48,52,55,60,69-72,91,96-100,113,117-125,128,132-138,143-144,146,148,154-163,165-166,168-175,188-202
+  s_8184a82d86ea37::t_2c0e87d5f7808c 145,147
+  s_8184a82d86ea37::t_624d27997117a8 176,203
+test/runner_test.rb
+  s_8184a82d86ea37::t_c9a95a6fef3bcd 798,803,809,811,860
+  s_8184a82d86ea37::t_4efd95639dc738 1532
+test/worker_pool_test.rb
+  s_8184a82d86ea37::t_4efd95639dc738 141-230,245-274
+docs/ci.md
+  s_8184a82d86ea37::t_c9a95a6fef3bcd 361
+lib/mutineer/isolation.rb
+  s_8184a82d86ea37::t_0490fb9c3ec9e2 109-112,115-119,130-132,140-153
+  s_8184a82d86ea37::t_fb56f39780efbd 154-155
+docs/json-schema.md
+  s_8184a82d86ea37::t_c9a95a6fef3bcd 79,111
+CHANGELOG.md
+  s_8184a82d86ea37::t_c9a95a6fef3bcd 27-28
+lib/mutineer/runner.rb
+  s_8184a82d86ea37::t_0490fb9c3ec9e2 332-334,337,375
+  s_8184a82d86ea37::t_2c0e87d5f7808c 367-370
+  s_8184a82d86ea37::t_4efd95639dc738 63-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "258993485fde5d0476b94437be37d4ea68aca0a0",
+  "prompts": {},
+  "sessions": {
+    "s_8184a82d86ea37": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79726b8f-929f-440a-bab3-afb802ab8a87",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
