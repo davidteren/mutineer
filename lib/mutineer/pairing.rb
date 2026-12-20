@@ -63,6 +63,7 @@ module Mutineer
       # resolved once for every file below.
       roots = [root, ProjectPath.root_real(root)].uniq
       dropped = []
+      typed_files = {}
       folders = test_list_folders(tests, root, roots)
       sources = Array(args).flat_map do |arg|
         arg = FsPath.read(arg)
@@ -83,8 +84,7 @@ module Mutineer
             below ||= "" if roots.include?(abs) || roots.include?(real)
             unless below
               external_roots = [abs, real].uniq
-              test_paths = Array(tests).map { |test| File.expand_path(FsPath.read(test), root) }
-              external_folders = test_list_folders(test_paths, abs, external_roots)
+              external_folders = test_list_folders(tests, root, external_roots)
             end
           end
           listed.sort_by(&:b).filter_map do |f|
@@ -104,13 +104,20 @@ module Mutineer
           end
         else
           # `..` resolves as text, as FileSwap and the daemon already read it.
-          [(existing_relative(abs, roots) if File.exist?(abs)) || arg]
+          path = (existing_relative(abs, roots) if File.exist?(abs)) || arg
+          typed_files[path] = abs
+          [path]
         end
       end.map { |path| FsPath.read(path) }.uniq
       # A second argument can keep a file that the first one left out.
-      unless dropped.empty?
-        kept = sources.to_set { |path| File.expand_path(path, root) }
-        left_out.concat(dropped.uniq.reject { |path| kept.include?(File.expand_path(path, root)) })
+      if dropped.any? { |path| File.absolute_path?(path) }
+        # The same outside file can be listed by an absolute folder and
+        # kept by a relative argument or through a symlink.
+        identity = ->(path) { ProjectPath.absolute(typed_files.fetch(path) { File.absolute_path(path, root) }, root) }
+        kept = sources.to_set(&identity)
+        left_out.concat(dropped.uniq(&identity).reject { |path| kept.include?(identity.call(path)) })
+      else
+        left_out&.concat(dropped.uniq - sources)
       end
       sources
     end
@@ -123,23 +130,25 @@ module Mutineer
     # The folders named `test`, `spec` or `tests` that a path of the test
     # list goes through, or that are such a path (#599). The list is the
     # user's own word that such a folder holds tests, so {test_folder_path?}
-    # takes it wherever the folder is. A list path outside the project root
-    # names no folder.
+    # takes it wherever the folder is within the source boundary.
     #
     # @param tests [Array<String>] the test list as the user gave it: files, folders or globs.
     # @param root [String] expanded project root.
-    # @param roots [Array<String>] the root as typed and as its real path.
-    # @return [Set<String>] project-relative folder paths.
+    # @param roots [Array<String>] project or external source boundary, as typed and resolved.
+    # @return [Set<String>] folder paths relative to that boundary.
     def test_list_folders(tests, root, roots)
       Array(tests).each_with_object(Set.new) do |test, folders|
-        abs = File.expand_path(FsPath.read(test), root)
-        rel = root_relative(abs, roots)
-        # A value that exists as typed is never a glob, as in {classify_test_value},
-        # so the folders named here are the folders {expand_test} reads.
-        if File.exist?(abs) || rel.nil? || !rel.match?(TEST_GLOB_MARK)
+        test = FsPath.read(test)
+        abs = File.expand_path(test, root)
+        # A wildcard may match the external folder itself. Expand from the
+        # original base, then keep the matches under the source boundary.
+        pattern = root == roots.first ? root_relative(abs, roots) : test
+        if File.exist?(abs) || !pattern&.match?(TEST_GLOB_MARK)
           add_path_test_folders(abs, roots, folders)
+        elsif File.absolute_path?(pattern)
+          add_glob_test_folders(pattern.delete_prefix("/"), "/", roots, folders)
         else
-          add_glob_test_folders(rel, root, roots, folders)
+          add_glob_test_folders(pattern, root, roots, folders)
         end
       end
     end
@@ -183,7 +192,7 @@ module Mutineer
     def add_glob_test_folders(pattern, root, roots, folders)
       parts = pattern.split("/")
       head = parts.take_while { |part| !part.match?(TEST_GLOB_MARK) }
-      add_path_test_folders(File.join(root, *head), roots, folders) unless head.empty?
+      add_path_test_folders(File.absolute_path(File.join(root, *head)), roots, folders) unless head.empty?
 
       flags = File::FNM_PATHNAME | File::FNM_EXTGLOB
       spelled = parts.each_index.select do |j|
@@ -203,8 +212,10 @@ module Mutineer
           folder = dirs[0..i].join("/")
           next unless prefixes.any? { |prefix| File.fnmatch?(prefix, folder, flags) }
 
-          folders << folder
-          real = root_relative(File.realpath(File.join(root, folder)), roots)
+          full = File.join(root, folder)
+          relative = root_relative(File.absolute_path(full), roots)
+          folders << relative if relative
+          real = root_relative(File.realpath(full), roots)
           folders << real if real
         end
       end

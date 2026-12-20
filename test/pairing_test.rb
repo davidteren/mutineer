@@ -1115,12 +1115,31 @@ class PairingTest < Minitest::Test
   def test_external_test_list_folders_are_scoped_to_the_typed_folder
     with_tree("project/app.rb", "one/tests/a.rb", "one/tests/helper.rb", "two/tests/b.rb") do |dir|
       root = File.join(dir, "project")
-      ["../one/tests", "../one/tests/a.rb", "../one/[t]ests/*.rb"].each do |test|
+      File.symlink("one", File.join(dir, "link"))
+      ["../one/tests", "../one/tests/a.rb", "../one/[t]ests/*.rb", "../o*/tests/a.rb",
+       File.join(dir, "o*/tests/a.rb")].each do |test|
         out = []
-        got = Mutineer::Pairing.expand_sources(["../one", "../two", "../one/tests/a.rb"],
+        got = Mutineer::Pairing.expand_sources(["../one", "../link", "../two", "../link/tests/a.rb"],
                                                project_root: root, left_out: out, tests: [test])
-        assert_equal [File.join(dir, "two/tests/b.rb"), "../one/tests/a.rb"], got, test
+        assert_equal [File.join(dir, "two/tests/b.rb"), "../link/tests/a.rb"], got, test
         assert_equal [File.join(dir, "one/tests/helper.rb")], out, test
+      end
+    end
+  end
+
+  # A typed file keeps its spelling even when the folder lists it by absolute path.
+  def test_external_file_under_home_is_not_counted_as_left_out
+    with_tree("project/app.rb", "other/lib/o.rb", "other/test/o_test.rb") do |dir|
+      home = ENV["HOME"]
+      begin
+        ENV["HOME"] = dir
+        out = []
+        got = Mutineer::Pairing.expand_sources(["../other", "~/other/test/o_test.rb"],
+                                               project_root: File.join(dir, "project"), left_out: out)
+        assert_equal [File.join(dir, "other/lib/o.rb"), "~/other/test/o_test.rb"], got
+        assert_empty out
+      ensure
+        ENV["HOME"] = home
       end
     end
   end
