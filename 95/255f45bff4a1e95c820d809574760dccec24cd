@@ -1,0 +1,23 @@
+lib/mutineer/isolation.rb
+  s_8184a82d86ea37::t_1bb5dd5ef13932 115-117
+lib/mutineer/worker_pool.rb
+  s_8184a82d86ea37::t_3400c058b96d16 160-163,169,172-173,181-199,203,205
+test/worker_pool_test.rb
+  s_8184a82d86ea37::t_0523b0e707590f 213-219,224-227,230,233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95255f45bff4a1e95c820d809574760dccec24cd",
+  "prompts": {},
+  "sessions": {
+    "s_8184a82d86ea37": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79726b8f-929f-440a-bab3-afb802ab8a87",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
