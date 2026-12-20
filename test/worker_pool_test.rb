@@ -197,7 +197,7 @@ class WorkerPoolTest < Minitest::Test
         end
       end
       assert_predicate results[0], :timeout?
-      assert_includes err, "ignored SIGTERM and was killed."
+      assert_includes err, "did not end on SIGTERM and got SIGKILL."
       refute_includes err, "may still be running"
       assert_equal 2, logged(pids).size
       assert_gone pids

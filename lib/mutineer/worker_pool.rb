@@ -165,17 +165,11 @@ module Mutineer
     # @param workers [Hash{Integer => Array}] entries of `running`; emptied.
     # @return [void]
     def stop_workers(workers)
-      interrupt = nil
-      limit = now + STOP_GRACE
-      begin
+      Isolation.uninterrupted do
         workers.each_value { |_, rd| rd.close unless rd.closed? }
-        signal_workers(workers, :TERM, limit)
+        signal_workers(workers, :TERM)
         kill_with_children(workers) if workers.any?
-      rescue SignalException => e
-        interrupt = e
-        retry
       end
-      raise interrupt if interrupt
     end
 
     # Kills workers that ignored SIGTERM, and the test process of each one.
@@ -190,19 +184,19 @@ module Mutineer
       children = children_of(workers.keys)
       # Only signals them: they are not ours to reap.
       children&.each { |pid| Isolation.kill_child(pid) }
-      signal_workers(workers, :KILL, now + STOP_GRACE)
-      warn "[mutineer] worker #{names} ignored SIGTERM and was killed." \
+      signal_workers(workers, :KILL)
+      warn "[mutineer] worker #{names} did not end on SIGTERM and got SIGKILL." \
            "#{' A test process it started may still be running.' unless children}"
       warn "[mutineer] worker #{workers.keys.join(', ')} is still running after SIGKILL." if workers.any?
     end
 
-    # Signals the workers, then reaps them until `limit`.
+    # Signals the workers, then reaps them for up to {STOP_GRACE} seconds.
     #
     # @param workers [Hash{Integer => Array}] reaped workers are removed.
     # @param signal [Symbol]
-    # @param limit [Float] a CLOCK_MONOTONIC time.
     # @return [void]
-    def signal_workers(workers, signal, limit)
+    def signal_workers(workers, signal)
+      limit = now + STOP_GRACE
       workers.each_key { |pid| Process.kill(signal, pid) unless reap_if_exited(pid) }
       loop do
         workers.delete_if { |pid, _| reap_if_exited(pid) }
@@ -212,13 +206,23 @@ module Mutineer
       end
     end
 
-    # The running children of `parents`, read from `ps`.
+    # The running children of `parents`, read from /proc, or from `ps` where there
+    # is no /proc (macOS). Slim Linux images have no `ps`.
     #
     # @param parents [Array<Integer>]
-    # @return [Array<Integer>, nil] nil when `ps` cannot run (a slim container).
+    # @return [Array<Integer>, nil] nil when neither can be read.
     def children_of(parents)
-      rows = IO.popen(%w[ps -A -o pid= -o ppid=], err: File::NULL, &:readlines).map { |row| row.split.map(&:to_i) }
-      rows.filter_map { |pid, ppid| pid if parents.include?(ppid) } if $?.success?
+      rows = if File.exist?("/proc/self/stat")
+               Dir.glob("/proc/[0-9]*/stat").filter_map do |path|
+                 # "pid (command) state ppid ..."; the command can hold any character.
+                 [path[/\d+/].to_i, File.read(path)[/.*\) \S (\d+)/m, 1].to_i]
+               rescue SystemCallError
+                 nil # it ended meanwhile
+               end
+             else
+               IO.popen(%w[ps -A -o pid= -o ppid=], &:readlines).map { |row| row.split.map(&:to_i) }
+             end
+      rows.filter_map { |pid, ppid| pid if parents.include?(ppid) }
     rescue SystemCallError
       nil
     end

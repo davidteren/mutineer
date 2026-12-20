@@ -13,14 +13,16 @@ class IsolationTest < Minitest::Test
       sleep 60
     end
     kill = Process.method(:kill)
-    calls = 0
+    main = Thread.current
     interrupted = lambda do |*args|
-      raise Interrupt if (calls += 1) == 1
-
+      main.raise(Interrupt)
+      sleep 0.1 # let it land before the kill
       kill.call(*args)
     end
     Process.stub(:kill, interrupted) do
-      assert_raises(Interrupt) { Mutineer::Isolation.kill_child(pid) }
+      assert_raises(Interrupt) do
+        Mutineer::Isolation.uninterrupted { Mutineer::Isolation.kill_child(pid) }
+      end
     end
     assert_raises(Errno::ESRCH) { Process.kill(0, pid) }
   end

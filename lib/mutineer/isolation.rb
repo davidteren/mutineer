@@ -112,9 +112,8 @@ module Mutineer
         end
 
         if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-          # Cleared first: kill_child reaps it even when it raises a late signal.
-          child, pid = pid, nil
-          status = kill_child(child)
+          # Cleared in the same step, so the ensure below never signals a reaped pid.
+          status = uninterrupted { kill_child(pid).tap { pid = nil } }
           # Child may have finished cleanly between WNOHANG and kill; honor it.
           return finish(decode(status, ChildCause.read(cause_rd)), rd, buffer, finished: true) if status&.exited?
 
@@ -130,7 +129,7 @@ module Mutineer
     ensure
       # Still set only when an interrupt or a stop signal ends the wait. The
       # child leads its own group, so that signal did not reach it (#774).
-      kill_child(pid) if pid
+      uninterrupted { kill_child(pid) } if pid
       rd&.close
       cause_rd&.close
       # Closed after the fork in the normal path; still open if fork raised.
@@ -138,31 +137,42 @@ module Mutineer
       cause_wr.close if cause_wr && !cause_wr.closed?
     end
 
-    # SIGKILLs an unreaped child and its process group, then reaps the child. A
-    # signal that arrives meanwhile is raised only after that: a Ctrl-C reaches
-    # a pool worker twice, from the terminal and as the pool's SIGTERM.
+    # SIGKILLs an unreaped child and its process group, then reaps the child.
     #
     # @api private
     # @param pid [Integer] the child's pid, also its group id.
     # @return [Process::Status, nil] nil when something else reaped it.
     def self.kill_child(pid)
-      pending = nil
       begin
-        begin
-          Process.kill(:KILL, -pid)
-        rescue Errno::ESRCH, Errno::EPERM
-          Process.kill(:KILL, pid) rescue nil # rubocop:disable Style/RescueModifier
-        end
-        _reaped, status = Process.waitpid2(pid)
-      rescue Errno::ECHILD
-        status = nil
+        Process.kill(:KILL, -pid)
+      rescue Errno::ESRCH, Errno::EPERM
+        Process.kill(:KILL, pid) rescue nil # rubocop:disable Style/RescueModifier
+      end
+      Process.waitpid2(pid).last
+    rescue Errno::ECHILD
+      nil
+    end
+
+    # Runs a cleanup to its end, then raises a signal that arrived meanwhile.
+    # Ruby raises signals in the main thread only, so the block runs in another
+    # one. A Ctrl-C reaches a pool worker twice, from the terminal and as the
+    # pool's SIGTERM, and a user can press it again.
+    #
+    # @api private
+    # @yieldreturn [Object]
+    # @return [Object] the block's value.
+    def self.uninterrupted(&cleanup)
+      thread = interrupt = nil
+      begin
+        thread ||= Thread.new(&cleanup)
+        thread.join
       rescue SignalException => e
-        pending = e
+        interrupt = e
         retry
       end
-      raise pending if pending
+      raise interrupt if interrupt
 
-      status
+      thread.value
     end
 
     # Reads what the channel holds now, without blocking.
