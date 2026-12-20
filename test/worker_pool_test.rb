@@ -138,6 +138,96 @@ class WorkerPoolTest < Minitest::Test
     assert_same results[0].details, results[1].details
   end
 
+  # #774: a test that forks and does not wait leaves a process that holds the
+  # pool's pipe open, so EOF comes late. The finished worker's Result must not
+  # wait for it, whatever its size.
+  def test_a_process_left_running_does_not_hold_the_pool
+    with_pid_file do |pids|
+      results = nil
+      _, err = capture_subprocess_io do
+        seconds = elapsed do
+          results = Mutineer::WorkerPool.new(2).run([[10], [500_000]]) do |size|
+            verdict = Mutineer::Isolation.run(timeout: 10) do
+              log_pid(pids, fork { sleep 30 })
+              0
+            end
+            verdict.with(details: "x" * size)
+          end
+        end
+        assert_operator seconds, :<, 15
+      end
+      assert results.all?(&:survived?)
+      assert_equal [10, 500_000], results.map { |r| r.details.bytesize }
+      assert_equal 1, err.scan("left a process running").size
+    end
+  end
+
+  # #774: a worker that hangs outside Isolation ends at the pool deadline. The
+  # other results stay, and the items after it still run.
+  def test_deadline_stops_a_stalled_worker_and_keeps_the_rest
+    with_pid_file do |pids|
+      results = nil
+      _, err = capture_subprocess_io do
+        results = Mutineer::WorkerPool.new(2).run([[0], [60], [0], [0.5]], deadline: 3) do |seconds|
+          log_pid(pids, Process.pid)
+          sleep seconds
+          Mutineer::Result.killed
+        end
+      end
+      assert_equal %i[killed timeout killed killed], results.map(&:status)
+      assert_includes err, "did not finish in 3s"
+      assert_equal 4, logged(pids).size
+      assert_empty alive(pids)
+    end
+  end
+
+  # #774: a worker that ignores SIGTERM still ends, and the user is told.
+  def test_a_worker_that_ignores_sigterm_is_killed
+    with_pid_file do |pids|
+      results = nil
+      _, err = capture_subprocess_io do
+        results = Mutineer::WorkerPool.new(1).run([[1]], deadline: 1) do |_|
+          trap(:TERM, "IGNORE")
+          log_pid(pids, Process.pid)
+          sleep 60
+        end
+      end
+      assert_predicate results[0], :timeout?
+      assert_includes err, "did not end on SIGTERM"
+      assert_empty alive(pids)
+    end
+  end
+
+  # #774: an interrupt in the parent ends the workers and the test process each
+  # one runs. That process leads its own group, so only its worker can stop it.
+  # A child the pool did not fork stays.
+  def test_interrupt_leaves_no_worker_or_test_process
+    other = Process.spawn("sleep 60")
+    with_pid_file do |pids|
+      assert_raises(Interrupt) do
+        interrupter = Thread.new(Thread.current) do |main|
+          sleep 0.02 until logged(pids).size == 4
+          main.raise(Interrupt)
+        end
+        Mutineer::WorkerPool.new(2).run([[1], [2], [3]]) do |_|
+          log_pid(pids, Process.pid)
+          Mutineer::Isolation.run(timeout: 60) do
+            log_pid(pids, Process.pid)
+            sleep 60
+          end
+        end
+      ensure
+        interrupter&.kill
+      end
+      assert_equal 4, logged(pids).size, "the third item must not start"
+      assert_empty alive(pids)
+      assert_nil Process.waitpid(other, Process::WNOHANG), "an unrelated child must survive"
+    end
+  ensure
+    Process.kill(:KILL, other)
+    Process.waitpid(other)
+  end
+
   # #288: the crash text reaches the JSON report, so it must not quote the
   # DATABASE_URL password.
   def test_worker_crash_details_hide_the_password
@@ -151,5 +241,35 @@ class WorkerPoolTest < Minitest::Test
     refute_includes results[0].details, "s3cret"
   ensure
     ENV["DATABASE_URL"] = saved
+  end
+
+  private
+
+  # Yields a file that forked processes log their pids to, and kills what is
+  # left of them after the block.
+  def with_pid_file
+    Tempfile.create("pids") do |file|
+      yield file.path
+    ensure
+      alive(file.path).each { |pid| Process.kill(:KILL, pid) }
+    end
+  end
+
+  def log_pid(path, pid) = File.write(path, "#{pid}\n", mode: "a")
+
+  def logged(path) = File.readlines(path).map(&:to_i)
+
+  def alive(path)
+    logged(path).select do |pid|
+      Process.kill(0, pid)
+    rescue Errno::ESRCH
+      false
+    end
+  end
+
+  def elapsed
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    yield
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
   end
 end

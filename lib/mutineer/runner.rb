@@ -60,6 +60,11 @@ module Mutineer
   # a mutation whose line no test exercises is :no_coverage (no fork); otherwise
   # exactly the covering test files run in the child.
   class Runner
+    # Seconds a pool worker gets on top of the per-mutant timeout, for the parse
+    # and the selection around the test run. Wide, so that a slow worker on a
+    # busy machine is never stopped: it only ends a worker that hangs (#774).
+    WORKER_MARGIN = 60
+
     # Full orchestration: resolve operators, discover subjects, build the
     # coverage map, run every mutation, and aggregate. Returns
     # [AggregateResult, source_map, extras], where extras is the hash
@@ -324,11 +329,12 @@ module Mutineer
           stop_when = config.fail_fast ? ->(r) { r.survived? } : nil
           progress  = Progress.new(jobs.size)
           mutants_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          bare = WorkerPool.new(jobs_n).run(jobs, stop_when: stop_when,
-                                                  on_result: ->(_r) { progress.tick }) do |subject, mutation|
+          timeout = config.timeout || Isolation::DEFAULT_TIMEOUT
+          bare = WorkerPool.new(jobs_n).run(jobs, stop_when: stop_when, on_result: ->(_r) { progress.tick },
+                                                  deadline: timeout + WORKER_MARGIN) do |subject, mutation|
             run(mutation, source_file: subject.file, coverage_map: coverage_map,
                 subject: subject, strategy: strategy, rails: config.rails, framework: framework,
-                timeout: config.timeout || Isolation::DEFAULT_TIMEOUT, matrix: config.matrix)
+                timeout: timeout, matrix: config.matrix)
           end
           timing[:mutants_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - mutants_started unless jobs.empty?
           # The bare Results carry only status (Subjects hold live AST nodes that
@@ -358,14 +364,15 @@ module Mutineer
       restore_minitest_autorun!(autorun_original)
     end
 
-    # A `--matrix` error that carries no {Kills} row (the worker crashed, or its
-    # result was lost) gets an empty, incomplete row: its tests never reported,
-    # so a blind test may have killed it, and the report must say so.
+    # A `--matrix` error or timeout that carries no {Kills} row (the worker
+    # crashed or was stopped, or its result was lost) gets an empty, incomplete
+    # row: its tests never reported, so a blind test may have killed it, and the
+    # report must say so.
     #
     # @param result [Mutineer::Result] a worker's result.
     # @return [Mutineer::Result]
     def self.unreported_row(result)
-      return result unless result.error? && result.kills.nil?
+      return result unless (result.error? || result.timeout?) && result.kills.nil?
 
       result.with(kills: Kills.new(killed_by: [], ran: [], complete: false))
     end

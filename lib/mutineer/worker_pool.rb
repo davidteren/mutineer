@@ -2,6 +2,7 @@
 
 require_relative "result"
 require_relative "redaction"
+require_relative "isolation"
 
 module Mutineer
   # Fixed-size fork pool. `run` forks up to `size` children at once; each child
@@ -14,8 +15,16 @@ module Mutineer
   #
   # The block is run inside the child via `yield(*items[i])`; whatever it
   # returns (a Result) is the marshaled payload. Per-mutant timeout is handled
-  # one level down by Isolation. The pool adds no separate wall clock.
+  # one level down by Isolation. The pool's own `deadline` only bounds a worker
+  # that hangs outside that timeout.
   class WorkerPool
+    # Longest wait in seconds for pipe data before the parent looks at worker
+    # exits and deadlines again. A finished worker's EOF ends the wait at once.
+    POLL_INTERVAL = 0.05
+
+    # Seconds a worker gets to end after SIGTERM, and again after SIGKILL.
+    STOP_GRACE = 2
+
     # Builds a pool.
     #
     # @param size [Integer] desired pool size.
@@ -34,18 +43,21 @@ module Mutineer
     #   return value is ignored. Must be fast and non-blocking: it runs on the
     #   pool's single reap thread, so a slow callback stalls draining the other
     #   in-flight children's pipes (the #4 deadlock discipline).
+    # @param deadline [Numeric, nil] seconds one worker may run. A worker past it
+    #   is stopped and its item becomes a timeout Result. Nil sets no limit. It
+    #   must be longer than any timeout the block enforces itself.
     # @yieldparam item [Array] one work item.
     # @return [Array<Mutineer::Result>] results in input order (nil for any item
     #   left unscheduled by an early stop).
-    def run(items, stop_when: nil, on_result: nil)
+    def run(items, stop_when: nil, on_result: nil, deadline: nil)
       results  = Array.new(items.size)
       queue    = (0...items.size).to_a
-      running  = {} # pid => [index, read_io, buffer]
+      running  = {} # pid => [index, read_io, buffer, start time]
       stopping = false
 
       until queue.empty? && running.empty?
         fill(items, queue, running) { |*args| yield(*args) } unless stopping
-        result = reap(results, running)
+        result = reap(results, running, deadline)
         on_result&.call(result) if result
         if !stopping && stop_when && result && stop_when.call(result)
           stopping = true
@@ -54,6 +66,10 @@ module Mutineer
       end
 
       results
+    ensure
+      # Empty after a normal run. After an interrupt, or an error in the parent
+      # or a callback, no worker may outlive the pool.
+      stop_workers(running) if running&.any?
     end
 
     private
@@ -70,21 +86,18 @@ module Mutineer
         wr.binmode
         begin
           pid = fork do
-            rd.close
             payload =
               begin
+                rd.close
                 yield(*items[idx])
               rescue Exception => e # rubocop:disable Lint/RescueException
                 Result.error("worker crashed: #{Redaction.describe(e)}")
               end
-            begin
-              wr.write(Marshal.dump(payload))
-            rescue StandardError # rubocop:disable Lint/SuppressedException
-              # pipe gone; parent will record "no result"
-            ensure
-              wr.close
-              exit!(0)
-            end
+            wr.write(Marshal.dump(payload))
+          rescue Exception # rubocop:disable Lint/RescueException, Lint/SuppressedException
+            # Pipe gone, or a second stop signal; parent will record "no result"
+          ensure
+            exit!(0)
           end
         rescue Errno::EAGAIN
           # Process table is full. Put the item back and reap before retrying;
@@ -97,39 +110,96 @@ module Mutineer
           return
         end
         wr.close
-        running[pid] = [idx, rd, +""] # idx, read end, accumulated bytes
+        running[pid] = [idx, rd, +"", now]
       end
     end
 
-    # Drain pipes with IO.select and reap a child only on EOF. The old code
-    # reaped first and read after, but a child whose payload exceeds the OS pipe
-    # buffer (~64KB) blocks on `write` before it can exit, so it was never reaped
-    # and the pool deadlocked. Reading concurrently keeps the pipe drained so the
-    # child can finish and exit; EOF means it closed its write end (done writing).
+    # Drains pipes with IO.select until one worker is done, then returns its
+    # Result. Draining while a worker still runs matters: a payload larger than
+    # the OS pipe buffer (~64KB) blocks the worker's `write` until it is read.
+    #
+    # A worker is done at EOF, or when it has exited. EOF alone is not enough: a
+    # process that a test forked and left running inherits the write end and
+    # holds it open, so EOF comes only when that process ends (#774). An exited
+    # worker has written all it had, so its payload is complete without EOF.
+    #
     # We waitpid only OUR known pids (never wait2(-1), which would steal the host
     # suite's children).
-    def reap(results, running)
+    def reap(results, running, deadline)
       return if running.empty?
 
       loop do
-        rds = running.values.map { |v| v[1] }
-        ready, = IO.select(rds, nil, nil)
-        ready.each do |rd|
-          pid, (idx, _io, buf) = running.find { |_, v| v[1].equal?(rd) }
-          chunk = rd.read_nonblock(65_536, exception: false)
-          next if chunk == :wait_readable
-
-          if chunk.nil? # EOF: child closed wr; it is done writing and exiting
+        ready, = IO.select(running.values.map { |v| v[1] }, nil, nil, POLL_INTERVAL)
+        running.each do |pid, (idx, rd, buf, started)|
+          open = ready&.include?(rd) ? Isolation.drain(rd, buf) : true
+          # At EOF the worker is in `exit!`, so this wait is short.
+          exited = Process.waitpid(pid, open ? Process::WNOHANG : 0)
+          if exited
+            warn_left_running if open && Isolation.drain(rd, buf)
             rd.close
-            Process.waitpid(pid) # reap the now-finished child (no zombie)
             running.delete(pid)
             # Return the collected Result so the caller's stop_when can see it.
             return results[idx] = decode(buf)
+          elsif deadline && now - started >= deadline
+            warn "[mutineer] a worker did not finish in #{deadline}s and was stopped; its mutant scores timeout."
+            # Removed only after the stop: an interrupt here must still find it.
+            stop_workers({ pid => [idx, rd] })
+            running.delete(pid)
+            return results[idx] = Result.timeout
           end
-          buf << chunk
         end
       end
     end
+
+    # Stops and reaps workers, and closes their pipes. SIGTERM first: it raises in
+    # the worker, so {Isolation.run} can kill the test process, which leads its
+    # own group. SIGKILL follows for a worker that does not end. Only pids this
+    # pool forked and has not reaped are signalled.
+    #
+    # @param workers [Hash{Integer => Array}] entries of `running`; emptied.
+    # @return [void]
+    def stop_workers(workers)
+      workers.each_value { |_, rd| rd.close unless rd.closed? }
+      %i[TERM KILL].each do |signal|
+        workers.each_key { |pid| Process.kill(signal, pid) unless reaped?(pid) }
+        limit = now + STOP_GRACE
+        loop do
+          workers.delete_if { |pid, _| reaped?(pid) }
+          break if workers.empty? || now >= limit
+
+          sleep Isolation::POLL_INTERVAL
+        end
+        return if workers.empty?
+
+        warn "[mutineer] worker #{workers.keys.join(', ')} did not end on SIG#{signal}; " \
+             "a process it started may still be running."
+      end
+    end
+
+    # Reaps the worker if it has exited. An interrupt can land between a reap and
+    # the removal from `running`, so a pid that is no longer ours counts as done.
+    #
+    # @param pid [Integer] a worker's pid.
+    # @return [Boolean]
+    def reaped?(pid)
+      !Process.waitpid(pid, Process::WNOHANG).nil?
+    rescue Errno::ECHILD
+      true
+    end
+
+    # Says once per pool that a test left a process behind. Its mutant keeps
+    # its verdict, and the process is not ours to kill.
+    #
+    # @return [void]
+    def warn_left_running
+      return if @warned_left_running
+
+      @warned_left_running = true
+      warn "[mutineer] a test left a process running after its mutant finished; Mutineer does not stop it."
+    end
+
+    # @return [Float] monotonic seconds.
+    def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
     # A partial/garbage Marshal stream (dead worker) must not crash the pool.
     # Degrade to an error Result. The payload loads frozen, which also shares

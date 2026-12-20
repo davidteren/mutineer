@@ -795,18 +795,20 @@ class RunnerTest < Minitest::Test
       source = File.join(dir, "calculator.rb")
       File.write(source, "class SinceReuseCalculator\n  def add(a, b)\n    a + b\n  end\nend\n")
       config = Mutineer::Config.new(sources: [source], project_root: dir, since: "HEAD",
-                                    operators: ["arithmetic"], jobs: 1)
+                                    operators: ["arithmetic"], jobs: 1, timeout: 90)
       collect_calls = 0
       scope_calls = 0
       scoped_jobs = nil
       pool_jobs = nil
+      pool_deadline = nil
       collect_jobs = Mutineer::JobPlan.method(:collect_jobs)
       coverage_map = FakeCoverageMap.new({}, dir, [], false, [])
       coverage_builder = Object.new
       coverage_builder.define_singleton_method(:build_or_load) { coverage_map }
       pool = Object.new
-      pool.define_singleton_method(:run) do |jobs, stop_when:, on_result:, &run_one|
+      pool.define_singleton_method(:run) do |jobs, stop_when:, on_result:, deadline:, &run_one|
         pool_jobs = jobs
+        pool_deadline = deadline
         results = []
         jobs.each do |job|
           result = run_one.call(job.fetch(0), job.fetch(1))
@@ -855,6 +857,7 @@ class RunnerTest < Minitest::Test
       assert_equal 1, scope_calls
       assert_same scoped_jobs, pool_jobs
       assert_equal 1, pool_jobs.size
+      assert_operator pool_deadline, :>, 90, "the pool deadline must leave --timeout to Isolation (#774)"
     end
   end
 
@@ -1526,6 +1529,7 @@ class RunnerTest < Minitest::Test
   def test_unreported_row_marks_an_error_without_a_row_incomplete
     row = Mutineer::Runner.unreported_row(Mutineer::Result.error("worker crashed: boom")).kills
     assert_equal [[], [], false], [row.killed_by, row.ran, row.complete]
+    refute_nil Mutineer::Runner.unreported_row(Mutineer::Result.timeout).kills, "a stopped worker sent no row (#774)"
     assert_nil Mutineer::Runner.unreported_row(Mutineer::Result.no_coverage).kills
     kept = Mutineer::Kills.new(killed_by: [], ran: [], complete: true)
     assert_same kept, Mutineer::Runner.unreported_row(Mutineer::Result.survived.with(kills: kept)).kills
