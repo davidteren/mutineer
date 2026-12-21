@@ -1,0 +1,19 @@
+test/placement_probe_test.rb
+  s_f6a3fb870e7b93::t_e28580bc55d9bc 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "59f754d8bca791c02ae3ad2a612a944b14059a1d",
+  "prompts": {},
+  "sessions": {
+    "s_f6a3fb870e7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "365c2828-40bd-49bb-9c64-97af4cd74914",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
