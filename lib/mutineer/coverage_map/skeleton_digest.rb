@@ -14,14 +14,6 @@ module Mutineer
     module SkeletonDigest
       private
 
-      # False in a daemon whose app bundle has no prism gem (#777). A changed
-      # source then has no skeleton, so the run captures every test. Asks for
-      # the method: an app can have a Prism constant of its own.
-      #
-      # @api private
-      # @return [Boolean]
-      def prism? = defined?(::Prism.parse) ? true : false
-
       # Skeleton digest of each source, by project-relative path. Nil when the
       # file does not parse, or without prism: a partial recapture then does
       # not run.
@@ -41,7 +33,7 @@ module Mutineer
       # @param abs [String] absolute source path.
       # @return [String, nil] hex digest, or nil when the file cannot be parsed.
       def source_skeleton_digest(abs)
-        return nil unless prism?
+        return nil unless PRISM_LOADED
 
         source = File.binread(abs)
         result = Prism.parse(source)
@@ -179,7 +171,7 @@ module Mutineer
         return @method_bodies[rel] if @method_bodies.key?(rel)
 
         abs = absolute(rel)
-        return @method_bodies[rel] = nil unless prism? && File.file?(abs)
+        return @method_bodies[rel] = nil unless PRISM_LOADED && File.file?(abs)
 
         source = File.binread(abs)
         result = Prism.parse(source)

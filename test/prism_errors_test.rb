@@ -9,7 +9,7 @@ require "tmpdir"
 
 # #392: Prism 2 reports `LIMIT += 1` inside a method as a dynamic constant
 # assignment (as Ruby's parse.y does), but Ruby 3.4 and 4.0 load it with their
-# Prism 1. A mutant elsewhere in that file, and one in the same method (the
+# Prism 1 (Ruby 4.1 rejects it, #777). A mutant elsewhere in that file, and one in the same method (the
 # redefine snippet holds that line too), must still run and get a verdict, on
 # both strategies. The test runs where the loaded Prism reports the error
 # (CI's Prism 2 job pins it and fails on a skip, #400) and skips on Prism 1.
@@ -49,6 +49,7 @@ class PrismErrorsTest < Minitest::Test
 
   def test_an_error_ruby_still_loads_does_not_skip_the_files_other_mutants
     skip_unless_prism_reports_the_error
+    return assert_ruby_rejects_the_source unless RUBY_LOADS_CONSTANT_OP_WRITE
 
     # Devin: each mutant must be killed by the test of its own method, so a
     # load failure that fails every test cannot pass for a kill.
@@ -62,13 +63,13 @@ class PrismErrorsTest < Minitest::Test
     end
   end
 
-  # Prism 2 marks the whole `LIMIT += 1` write as the error, and Ruby still
-  # loads an edit inside it, so that mutant is valid.
-  def test_an_edit_inside_the_line_prism_rejects_is_still_valid
+  # Prism 2 marks the whole `LIMIT += 1` write as the error. An edit inside it
+  # is valid where the running Ruby loads such a write.
+  def test_an_edit_inside_the_line_prism_rejects_follows_the_running_ruby
     skip_unless_prism_reports_the_error
 
     ["LIMIT -= 1", "LIMIT += 2"].each do |edit|
-      refute Mutineer::Parser.invalid?(SOURCE.sub("LIMIT += 1", edit)), edit
+      assert_equal !RUBY_LOADS_CONSTANT_OP_WRITE, Mutineer::Parser.invalid?(SOURCE.sub("LIMIT += 1", edit)), edit
     end
   end
 
@@ -84,10 +85,28 @@ class PrismErrorsTest < Minitest::Test
     skip message
   end
 
-  # Runs Mutineer in a child Ruby (it loads the fixture's classes) with
-  # `matrix`, and returns each result as [subject, operator, status, the tests
-  # that killed it].
+  # A Ruby that cannot load the source stops the run with an error that names
+  # the file. No mutant gets a verdict.
+  def assert_ruby_rejects_the_source
+    %w[reload redefine].each do |strategy|
+      _out, err, status = run_mutineer(strategy)
+      refute status.success?, strategy
+      assert_match(%r{cannot load lib/const_bump_calculator\.rb: SyntaxError.*\(Mutineer::ProjectLoadError\)}, err, strategy)
+    end
+  end
+
+  # Runs Mutineer with `matrix` and returns each result as [subject, operator,
+  # status, the tests that killed it].
   def run_strategy(strategy)
+    out, err, status = run_mutineer(strategy)
+    assert status.success?, "#{strategy} run failed: #{err}"
+    JSON.parse(out.lines.last)
+  end
+
+  # Runs Mutineer in a child Ruby (it loads the fixture's classes).
+  #
+  # @return [Array(String, String, Process::Status)] stdout, stderr and status.
+  def run_mutineer(strategy)
     Dir.mktmpdir("mutineer-prism-errors") do |root|
       FileUtils.mkdir_p(File.join(root, "lib"))
       FileUtils.mkdir_p(File.join(root, "test"))
@@ -105,9 +124,7 @@ class PrismErrorsTest < Minitest::Test
           [r.subject.qualified_name, r.mutation.operator, r.status, Array(r.kills&.killed_by).map { |row| row[1] }]
         })
       RUBY
-      out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", script, chdir: root)
-      assert status.success?, "#{strategy} run failed: #{err}"
-      JSON.parse(out.lines.last)
+      Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", script, chdir: root)
     end
   end
 end

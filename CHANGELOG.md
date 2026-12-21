@@ -25,7 +25,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - **Mutineer declares the `prism` gem, so it starts under Bundler on Ruby 4.1 (#777).**
-  Ruby 4.1 gives a bundle Prism only when the bundle asks for it. Mutineer did not, so `bundle exec mutineer` would stop with a load error. The gemspec now has one runtime dependency, `prism >= 1.2.0, < 3`. Ruby 3.4.0 ships Prism 1.2.0, so `gem install mutineer` on Ruby 3.4 and 4.0 needs no other gem. With Bundler, a new or updated `Gemfile.lock` can pick a newer Prism from RubyGems; to keep an older one, add your own `gem "prism"` line. CI now also runs on Ruby 4.1.
+  Ruby 4.1 gives a bundle Prism only when the bundle asks for it. Mutineer did not, so `bundle exec mutineer` would stop with a load error. The gemspec now has one runtime dependency, `prism >= 1.2.0, < 3`. Ruby 3.4.0 ships Prism 1.2.0, so `gem install mutineer` on Ruby 3.4 and 4.0 needs no other gem. With Bundler, a new or updated `Gemfile.lock` can pick a newer Prism from RubyGems; to stay on Prism 1, add `gem "prism", "~> 1.2"` to your Gemfile. CI now also runs on Ruby 4.1.
 - **`--daemon` runs when the app's bundle has no `prism` gem (#777).**
   The daemon runs in the app's bundle, which can lack both `mutineer` and `prism`. Building the coverage map loaded Prism there, so on Ruby 4.1 each such run would stop with exit 1. The daemon now builds the map without Prism. It then cannot compare a changed source with the saved map, so it captures every test and prints one line that says why. Add `gem "prism"` to the app's Gemfile to recapture only the affected tests.
 - **Reload no longer scores `error` for a class a stored lambda builds into a `nil` or `false` constant (#714).**

@@ -27,7 +27,7 @@ Compare frameworks, Rails support, CI, and costs. Checked against project README
 | Aspect | Mutineer | Mutant |
 |---|---|---|
 | License | MIT for all uses | Open source: free (`--usage opensource`); commercial: paid subscription |
-| Runtime dependencies | `prism` only (Ruby 3.4 and 4.0 ship it) | `parser`, `unparser`, `regexp_parser`, `sorbet-runtime`, others |
+| Runtime dependencies | `prism` only (installed with Mutineer) | `parser`, `unparser`, `regexp_parser`, `sorbet-runtime`, others |
 | Ruby | 3.4+; older apps use `--test-command`: [Apps on Ruby < 3.4](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#apps-on-ruby--34) | 3.3+ |
 | Test frameworks | Minitest, RSpec; one gem | RSpec, Minitest, Test::Unit; separate integration gems |
 | What you mutate | Files: `mutineer run lib/foo.rb --test test/foo_test.rb`; methods: `--only 'Foo#bar'` | Subject expressions: `mutant run 'Foo#bar'`, `'Foo*'` |

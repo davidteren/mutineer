@@ -80,7 +80,7 @@ gh api -X POST 'repos/{owner}/{repo}/rulesets' --input .github/rulesets/main-mer
 ```
 
 Then check it: open a pull request, and confirm that its merge box lists the
-14 required checks.
+15 required checks.
 
 After a change to a job name in `ci.yml` (for example the threshold in
 `self-dogfood (threshold 85)`), `test/merge_gate_ruleset_test.rb` fails until

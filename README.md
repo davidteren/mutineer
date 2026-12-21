@@ -204,7 +204,7 @@ This gap is common in rushed tests and tests written by AI agents.
 
 | At a glance | |
 |---|---|
-| Parser | Prism 1 or 2. The `prism` gem is the one runtime dependency; Ruby 3.4 and 4.0 ship a version that fits |
+| Parser | Prism (1.2.0 or later, below 3). The `prism` gem is the one runtime dependency, installed with Mutineer |
 | Ruby | 3.4 or later; older apps use `--test-command` |
 | Operators | 22 (5 by default, 17 opt-in) |
 | Isolation | One fork per mutant on Linux and macOS |

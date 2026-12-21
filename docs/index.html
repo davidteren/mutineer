@@ -210,7 +210,7 @@
         <p>Prism and the standard library provide the runtime. Test-framework changes stay in disposable child processes; Rails apps can use the optional <code>--rails</code> or <code>--boot</code> entry point.</p>
       </div>
       <div class="grid">
-        <div class="card"><h3>One runtime gem</h3><p>Mutineer uses the <code>prism</code> parser gem and the standard library. Ruby 3.4 and 4.0 ship a version of <code>prism</code> that fits.</p></div>
+        <div class="card"><h3>One runtime gem</h3><p>Mutineer uses the <code>prism</code> parser gem and the standard library. An install of <code>mutineer</code> brings <code>prism</code>, so you do not need to add it yourself.</p></div>
         <div class="card"><h3>Valid mutants only</h3><p>Every mutation is re-parsed before it runs. Syntactically broken mutants are skipped, not counted against your score.</p></div>
         <div class="card"><h3>Fork isolation</h3><p>Each mutant runs in a separate process on Linux or macOS. Plain Ruby runs use multiple workers. Rails runs need <code>--daemon</code> for multiple workers. <code>--test-command</code> forces one Mutineer worker. It also sets <code>PARALLEL_WORKERS=1</code> for Rails tests. A script that sets this variable again can start Rails test workers.</p></div>
         <div class="card"><h3>Coverage-mapped</h3><p>A per-mutant coverage map runs only the test files that reach the mutated line. Digest-keyed cache skips unchanged work.</p></div>
@@ -280,7 +280,7 @@
           </thead>
           <tbody>
             <tr><th scope="row">License</th><td>MIT, for every use</td><td>Free for open source; commercial use needs a paid subscription</td></tr>
-            <tr><th scope="row">Runtime dependencies</th><td><code>prism</code> only (Ruby 3.4 and 4.0 ship it)</td><td><code>parser</code>, <code>unparser</code>, <code>sorbet-runtime</code> and others</td></tr>
+            <tr><th scope="row">Runtime dependencies</th><td><code>prism</code> only (installed with Mutineer)</td><td><code>parser</code>, <code>unparser</code>, <code>sorbet-runtime</code> and others</td></tr>
             <tr><th scope="row">Ruby</th><td>3.4 and later (older app Rubies via <code>--test-command</code>)</td><td>3.3 and later</td></tr>
             <tr><th scope="row">Test frameworks</th><td>Minitest and RSpec</td><td>RSpec, Minitest and Test::Unit</td></tr>
             <tr><th scope="row">What you mutate</th><td>Files, or one method with <code>--only</code></td><td>Subjects named by expression</td></tr>

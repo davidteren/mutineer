@@ -180,7 +180,7 @@ module Mutineer
         current_sources.each do |rel, fingerprint|
           next if sources[rel] == fingerprint
 
-          return NO_PRISM unless prism?
+          return NO_PRISM unless PRISM_LOADED
 
           skeleton = current_skeletons[rel]
           return "#{printable_path(rel)} cannot be parsed" if skeleton.nil?

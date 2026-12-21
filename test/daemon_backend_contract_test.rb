@@ -1843,7 +1843,7 @@ class DaemonBackendContractTest < Minitest::Test
   end
 
   # Runs the real daemon in a Ruby where `require "prism"` fails: one coverage
-  # request, then one mutant of price.rb. The app has a Prism constant of its own.
+  # request, then one mutant of price.rb. The app has a Prism.parse of its own, which must not run.
   #
   # @param root [String] the app folder.
   # @param blocked [String] the library that fails to load.
@@ -1855,9 +1855,10 @@ class DaemonBackendContractTest < Minitest::Test
       end
       Object.prepend(NoPrism)
       module Prism; end
+      def Prism.parse(*) = abort("the parser of the app was called") if "#{blocked}" == "prism"
       require "mutineer/daemon_server"
       Mutineer::DaemonServer.run
-      abort "prism was loaded" if "#{blocked}" == "prism" && defined?(Prism.parse)
+      abort "prism was loaded" if "#{blocked}" == "prism" && defined?(Prism::ParseResult)
     RUBY
     boot = { cmd: "boot", project_root: root, boot: "boot.rb", framework: "minitest", coverage: true,
              sources: %w[price.rb shelf.rb], tests: %w[price_test.rb shelf_test.rb] }

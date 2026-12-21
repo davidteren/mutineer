@@ -213,7 +213,7 @@ Minitest seed, or for RSpec the pinned seed, `SPEC_OPTS`, and the project's `.rs
 A run does not reuse the saved map, in full or in part, and captures every test, when one of these changed
 since the run that saved it:
 
-- a source, other than the method-body edit above (an added or edited test recaptures only that test). In a `--daemon` run where the app's bundle has no `prism` gem, any changed source captures every test (1.13.0, [#777](https://github.com/davidteren/mutineer/issues/777));
+- a source, other than the method-body edit above (an added or edited test recaptures only that test). In a `--daemon` run where the app's bundle has no `prism` gem, any changed source captures every test until you add `gem "prism"` to the app's Gemfile (1.13.0, [#777](https://github.com/davidteren/mutineer/issues/777));
 - the boot file, a `--require` file, or a Ruby file that the tests loaded;
 - a file under a `load_path` directory, Ruby or not, except the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files, and the files in a folder reached through a symlink, which the cache does not enter, or the order of those
   directories (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548));

@@ -127,7 +127,7 @@ Mutineer's own code is licensed under MIT.
 | Aspect | Mutineer | Mutant 0.17 |
 |---|---|---|
 | License | MIT, for every use | Free for open source; commercial use needs a paid subscription |
-| Runtime dependencies | `prism` only (Ruby 3.4 and 4.0 ship it) | `parser`, `unparser`, `sorbet-runtime` and others |
+| Runtime dependencies | `prism` only (installed with Mutineer) | `parser`, `unparser`, `sorbet-runtime` and others |
 | Ruby | 3.4 and later (older app Rubies via `--test-command`) | 3.3 and later |
 | Test frameworks | Minitest and RSpec | RSpec, Minitest and Test::Unit |
 | What you mutate | Files, or one method with `--only` | Subjects named by expression |
