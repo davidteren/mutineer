@@ -417,22 +417,29 @@ module Mutineer
     #
     # @param subject [Mutineer::Subject, nil] the subject being mutated.
     # @param cache_dir [String, nil] the coverage cache folder of the run.
-    # @return [String, nil] its path. Nil with no subject, or for a def in a
-    #   hook block, which {hook_mutant} places by another route.
+    # @return [String, nil] its path. Nil when the mutant needs no check
+    #   ({checks_placement?}), or when neither the cache folder nor the temp
+    #   folder takes a file. The mutant still runs then, and
+    #   {placement_verdict} says that nothing checked it.
     def self.placement_record(subject, cache_dir)
-      return if subject.nil? || subject.reload_hook_call
+      return unless checks_placement?(subject)
 
-      dir = File.expand_path(cache_dir || Dir.tmpdir)
-      begin
+      [cache_dir, nil].each do |dir|
+        dir = File.expand_path(dir || Dir.tmpdir)
         FileUtils.mkdir_p(dir)
-        Tempfile.create(["mutineer-placement", ".log"], dir).tap(&:close).path
-      rescue SystemCallError
-        raise if dir == Dir.tmpdir
-
-        dir = Dir.tmpdir # a cache folder that takes no file
-        retry
+        return Tempfile.create(["mutineer-placement", ".log"], dir).tap(&:close).path
+      rescue SystemCallError, ArgumentError # Dir.tmpdir raises the second when no folder takes a file
+        next
       end
+      nil
     end
+
+    # True for a reload mutant whose placement the record must show (#712). A
+    # def in a hook block has none: {hook_mutant} places it by another route.
+    #
+    # @param subject [Mutineer::Subject, nil] the subject being mutated.
+    # @return [Boolean]
+    def self.checks_placement?(subject) = !subject.nil? && subject.reload_hook_call.nil?
 
     # `code` with the placement probe of one mutant (#712), or `code` as it is
     # when the probe cannot go in.
@@ -496,20 +503,24 @@ module Mutineer
     # `no_coverage` for a `:maybe` selection, as for a mutant that cannot be
     # placed before the run ({Runner.run}). It has no `--matrix` row.
     #
-    # Everything else comes back unchanged. A record with no "l" (no probe in
-    # the text, or a record that is gone) is no evidence, and an error,
-    # a timeout or a `ran_at_load` stays what it is.
+    # With no "l" there is no evidence: no record could be made or written, or
+    # the text has no probe. The verdict stays, and the result says that the
+    # placement is unknown, so the reporter warns ({Reporter#report}).
+    # Everything else comes back unchanged: an error, a timeout or a
+    # `ran_at_load` stays what it is.
     #
     # @param kind [Symbol, nil, false] the first element of {coverage_selection}'s
     #   answer, or a falsy value when no selection ran.
     # @param result [Mutineer::Result] the mutant's verdict.
+    # @param subject [Mutineer::Subject, nil] the subject being mutated.
     # @param record [String, nil] {placement_record}.
     # @return [Mutineer::Result]
-    def self.placement_verdict(kind, result, record)
-      return result unless record && File.exist?(record) && (result.killed? || result.survived?)
+    def self.placement_verdict(kind, result, subject, record)
+      return result unless checks_placement?(subject) && (result.killed? || result.survived?)
 
-      marks = File.read(record)
-      return result if !marks.include?("l") || marks.include?("d")
+      marks = record && File.exist?(record) ? File.read(record) : ""
+      return result if marks.include?("d")
+      return result.with(placement_unknown: true) unless marks.include?("l")
 
       result.with(status: kind == :maybe ? :no_coverage : :unplaceable, kills: nil)
     end

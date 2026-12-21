@@ -721,7 +721,7 @@ module Mutineer
             # conclusive probe in the sent text means no change.
             stored = JobPlan.stored_block_verdict(selected, candidate: candidate, reached: reached,
                                                             probed: candidate && ReachProbe.conclusive?(payload["code"], reach_key))
-            JobPlan.placement_verdict(sel && sel[0], stored, placement)
+            JobPlan.placement_verdict(sel && sel[0], stored, subject, placement)
           ensure
             ReachProbe.close_sentinel(sentinel)
             FileUtils.rm_f(placement) if placement

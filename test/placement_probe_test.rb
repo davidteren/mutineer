@@ -174,24 +174,46 @@ class PlacementProbeTest < Minitest::Test
 
   # R9, test the rule: each record, status and selection kind.
   def test_placement_verdict
+    subject = Struct.new(:reload_hook_call).new(nil)
     verdict = lambda do |kind, status, marks|
       Tempfile.create("mutineer-placement") do |file|
         File.write(file.path, marks.to_s)
         path = marks && (marks == :gone ? "#{file.path}-gone" : file.path)
-        result = Mutineer::JobPlan.placement_verdict(kind, Mutineer::Result.new(status: status, kills: ["row"]), path)
-        [result.status, result.kills]
+        result = Mutineer::JobPlan.placement_verdict(kind, Mutineer::Result.new(status: status, kills: ["row"]), subject, path)
+        [result.status, result.kills, result.placement_unknown]
       end
     end
     %i[killed survived].each do |status|
-      # No record, or a text that never loaded: no evidence. "ld": the def ran.
-      [nil, :gone, "", "d", "ld", "dl"].each { |marks| assert_equal [status, ["row"]], verdict.call(:run, status, marks) }
-      assert_equal [:unplaceable, nil], verdict.call(:run, status, "l")
-      assert_equal [:unplaceable, nil], verdict.call(nil, status, "l")
-      assert_equal [:no_coverage, nil], verdict.call(:maybe, status, "l")
+      # No record, or a text that never loaded: no evidence, and the result says so.
+      [nil, :gone, ""].each { |marks| assert_equal [status, ["row"], true], verdict.call(:run, status, marks) }
+      # The def ran.
+      %w[d ld dl].each { |marks| assert_equal [status, ["row"], nil], verdict.call(:run, status, marks) }
+      assert_equal [:unplaceable, nil, nil], verdict.call(:run, status, "l")
+      assert_equal [:unplaceable, nil, nil], verdict.call(nil, status, "l")
+      assert_equal [:no_coverage, nil, nil], verdict.call(:maybe, status, "l")
     end
     # Any other verdict stays.
     %i[error timeout no_coverage ran_at_load].each do |status|
-      assert_equal [status, ["row"]], verdict.call(:run, status, "l")
+      ["l", nil].each { |marks| assert_equal [status, ["row"], nil], verdict.call(:run, status, marks) }
+    end
+    # A hook-block def has no record by design, so there is nothing to report.
+    hook = Struct.new(:reload_hook_call).new(:included)
+    assert_nil Mutineer::JobPlan.placement_verdict(:run, Mutineer::Result.survived, hook, nil).placement_unknown
+  end
+
+  # The cache folder refuses the file: the temp folder takes it. Both refuse
+  # it, or no temp folder exists: no record, and the mutant still runs.
+  def test_placement_record_falls_back_and_then_gives_up
+    subject = Struct.new(:reload_hook_call).new(nil)
+    Dir.mktmpdir do |dir|
+      blocked = File.join(dir, "file").tap { |path| File.write(path, "") }
+      record = Mutineer::JobPlan.placement_record(subject, blocked)
+      assert_equal File.expand_path(Dir.tmpdir), File.dirname(record)
+      File.unlink(record)
+      Dir.stub(:tmpdir, blocked) { assert_nil Mutineer::JobPlan.placement_record(subject, blocked) }
+      Dir.stub(:tmpdir, -> { raise ArgumentError, "could not find a temporary directory" }) do
+        assert_nil Mutineer::JobPlan.placement_record(subject, blocked)
+      end
     end
   end
 
@@ -226,6 +248,15 @@ class PlacementProbeTest < Minitest::Test
             assert_raises(Interrupt) { Mutineer::Runner.run(mutation, source_file: source, subject: subject, coverage_map: map) }
           end
         end
+      end
+      # No record: the verdict stays and says that nothing checked it. Redefine has no check.
+      { "reload" => true, "redefine" => nil }.each do |strategy, unknown|
+        result = Mutineer::JobPlan.stub(:coverage_selection, [:run, [failing]]) do
+          Mutineer::JobPlan.stub(:placement_record, nil) do
+            Mutineer::Runner.run(mutation, source_file: source, subject: subject, coverage_map: map, strategy: strategy)
+          end
+        end
+        assert_equal [:killed, unknown], [result.status, result.placement_unknown], strategy
       end
       assert_equal [dir] * 3, records.map { |path| File.dirname(path) }
       assert(records.none? { |path| File.exist?(path) })

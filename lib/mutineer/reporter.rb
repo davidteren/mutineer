@@ -152,6 +152,7 @@ module Mutineer
         out.print rendered
       end
 
+      warn_unknown_placement(err)
       warn_unrun_share(err)
       return warn_errors_without_gate(err) unless threshold&.positive?
 
@@ -182,6 +183,23 @@ module Mutineer
                "score, so they do not fail a run without a positive --threshold. With one, the run fails " \
                "when nothing can be scored, or when more than one mutant has no verdict and they exceed " \
                "#{(BROKEN_SHARE_LIMIT * 100).round}% of those attempted (no_verdict[] in --format json)."
+    end
+
+    # Warns once when scored reload mutants have no placement record (#712):
+    # their tests may have run the original method. Every format; the exit code
+    # does not change.
+    #
+    # @api private
+    # @param err [IO] error stream.
+    # @return [void]
+    def warn_unknown_placement(err)
+      count = @agg.placement_unknown_count
+      return unless count.positive?
+
+      err.puts "[mutineer] Mutineer could not check that #{count} of the #{@agg.covered_count} scored mutants were in " \
+               "place when their tests ran, so a survived mutant may be one that was never in place. The check needs to " \
+               "write a file in the cache folder or the temp folder. --test-command verifies these mutants. This " \
+               "warning does not change the exit code."
     end
 
     # Warns when the unrun mutants (unplaceable plus skipped invalid) are more

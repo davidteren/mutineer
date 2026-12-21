@@ -661,7 +661,8 @@ module Mutineer
         result = JobPlan.selection_verdict(kind, result, reached: reached)
         result = JobPlan.stored_block_verdict(result, candidate: candidate, probed: probed, reached: reached)
         # Last: a mutant whose def the load skipped has no verdict (#712).
-        JobPlan.placement_verdict(kind, result, placement).with(seconds: seconds)
+        result = JobPlan.placement_verdict(kind, result, subject, placement) unless strategy == "redefine"
+        result.with(seconds: seconds)
       ensure
         ReachProbe.close_sentinel(sentinel)
         FileUtils.rm_f(placement) if placement

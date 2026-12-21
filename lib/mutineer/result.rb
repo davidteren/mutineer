@@ -91,11 +91,15 @@ module Mutineer
   # or a mutant that reload did not place made unplaceable)
   # keeps the run's time.
   #
+  # `placement_unknown` is true for a killed or survived reload mutant with no
+  # record that shows if its `def` ran (#712, JobPlan.placement_verdict). The
+  # verdict still counts, and the reporter warns.
+  #
   # A Result crosses a process boundary only through WorkerPool's Marshal pipe,
   # from a fork back to the process that forked it, so both ends always run the
   # same code. Nothing persists a marshaled Result (reports, baselines and the
   # coverage cache are JSON), so a new field needs no Marshal compatibility.
-  Result = Data.define(:status, :details, :subject, :mutation, :id, :kills, :reason, :seconds) do
+  Result = Data.define(:status, :details, :subject, :mutation, :id, :kills, :reason, :seconds, :placement_unknown) do
     # Every field but `status` defaults to nil. `reason` is the text a user
     # gave for an ignored mutant, from an inline marker or an `ignore:` mapping.
     #
@@ -107,8 +111,9 @@ module Mutineer
     # @param kills [Mutineer::Kills, nil] the matrix row of a `--matrix` run.
     # @param reason [String, nil] why an ignored mutant was suppressed.
     # @param seconds [Float, nil] wall-clock seconds of the mutant's run step.
+    # @param placement_unknown [Boolean, nil] true when nothing shows that reload placed the mutant.
     def initialize(status:, details: nil, subject: nil, mutation: nil, id: nil, kills: nil, reason: nil,
-                   seconds: nil)
+                   seconds: nil, placement_unknown: nil)
       super
     end
 
@@ -248,6 +253,11 @@ module Mutineer
     #
     # @return [Integer] unplaceable plus skipped-invalid count.
     def unrun_count           = unplaceable_count + skipped_invalid_count
+
+    # Scored reload mutants with no record that shows if reload placed them (#712).
+    #
+    # @return [Integer] count of results with an unknown placement.
+    def placement_unknown_count = @results.count(&:placement_unknown)
 
     # Every generated, classified mutation. NOT the score denominator.
     #
