@@ -14,13 +14,16 @@ module Mutineer
   #                  (#254, #289) whose tests ran and did not kill it, when a
   #                  probe on the mutated expression did not see it run (#345).
   #                  A survivor the probe saw run is survived, and counts.
+  #                  Under reload, also such a mutant whose `def` never ran,
+  #                  killed or not (#712, JobPlan.placement_verdict).
   #   uncapturable - the line's would-be covering test errored during capture,
   #                  so coverage was lost. Excluded from the denominator exactly
   #                  like no_coverage, but reported separately: it signals a
   #                  broken harness (a test that failed to run), not a genuine
   #                  coverage gap.
   #   unplaceable  - the strategy cannot load the mutant where the tests call
-  #                  it, so it is not run. Under `--strategy redefine` the
+  #                  it, so it is not run (one exception under reload,
+  #                  below). Under `--strategy redefine` the
   #                  method belongs to a class or module that cannot be named
   #                  statically (for example each class that includes a
   #                  concern), and every method in a concern's `included` or
@@ -38,7 +41,10 @@ module Mutineer
   #                  under `unless defined?(X)` that defines `X`, #529), and
   #                  so is a method that calls `define_callbacks` (#504), or
   #                  that makes or feeds a `skip_callback` the file runs while
-  #                  it loads (#543).
+  #                  it loads (#543). Reload finds one more kind only when
+  #                  it runs the mutant: a method whose `def` never ran in
+  #                  the mutant load or in a test, so the tests ran the
+  #                  original (#712, JobPlan.placement_verdict).
   #                  Excluded from the denominator and, unlike uncapturable,
   #                  from the no-verdict gate: nothing is broken.
   #                  `--test-command` runs these mutants.
@@ -60,10 +66,11 @@ module Mutineer
   #
   # `error` and `skipped` are deliberately distinct: skipped is a pre-fork
   # validity failure (counted separately by the reporter), error is a runtime
-  # crash. Never conflate them via `details` string parsing. `uncapturable` and
-  # `unplaceable` are pre-fork results, and `no_coverage` and `ran_at_load` are
-  # pre-fork or a reclassified result (JobPlan.selection_verdict,
-  # JobPlan.load_verdict, JobPlan.stored_block_verdict): all excluded from the
+  # crash. Never conflate them via `details` string parsing. `uncapturable` is
+  # a pre-fork result, and `unplaceable`, `no_coverage` and `ran_at_load` are
+  # pre-fork or a reclassified result (JobPlan.placement_verdict,
+  # JobPlan.selection_verdict, JobPlan.load_verdict,
+  # JobPlan.stored_block_verdict): all excluded from the
   # score denominator.
   #
   # `subject`, `mutation`, and `id` are nil when the Result is built by
@@ -80,7 +87,8 @@ module Mutineer
   # backend after the verdict is final (#495). It is nil when no time was
   # measured: a verdict made before any run (skipped, a coverage-selection
   # verdict, unplaceable, ignored), or a worker that crashed before it reported.
-  # A verdict changed after the run (a survivor made no_coverage or ran_at_load)
+  # A verdict changed after the run (a survivor made no_coverage or ran_at_load,
+  # or a mutant that reload did not place made unplaceable)
   # keeps the run's time.
   #
   # A Result crosses a process boundary only through WorkerPool's Marshal pipe,
@@ -233,7 +241,8 @@ module Mutineer
     def timeout_count         = count(:timeout)
     # @return [Integer] ignored count.
     def ignored_count         = count(:ignored)
-    # Mutants that exist but did not run: unplaceable plus skipped invalid.
+    # Mutants that exist but did not run, or that reload ran and did not place
+    # (#712): unplaceable plus skipped invalid.
     # Neither is in the score. The reporter adds unpaired mutants to the
     # unrun share unless `--fail-fast` is set. `unrun_count` excludes them.
     #

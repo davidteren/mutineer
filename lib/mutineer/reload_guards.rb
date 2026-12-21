@@ -335,6 +335,32 @@ module Mutineer
       !file.nil? && !@load_files.to_a.include?(file)
     end
 
+    # Writes one mark to the placement record of a mutant (#712): "l" when the
+    # reload text loads, "d" when its mutated `def` runs, in the load or in a
+    # test ({JobPlan.def_probe}). A repeated mark is written once.
+    #
+    # It uses `IO` and keeps no file open, so a test that replaces `File` or
+    # counts open files sees no difference. The state is one frozen string, so
+    # a `def` that runs in a Ractor is recorded too: reading the state is
+    # allowed there, and setting it raises after the write.
+    #
+    # Ignores every error: the call is in the app's file, and an error here
+    # would look like a kill. A mark that is not written can only take a
+    # verdict away ("d") or leave it as it is ("l").
+    #
+    # @param path [String] the file of the placement record.
+    # @param mark [String] "l" or "d".
+    # @return [void]
+    def self.mark_placement(path, mark)
+      key = "#{mark}#{path}".freeze
+      return if @placement == key
+
+      ::IO.open(::IO.sysopen(path, ::IO::WRONLY | ::IO::APPEND)) { |io| io.syswrite(mark) }
+      @placement = key
+    rescue ::Exception # rubocop:disable Lint/RescueException
+      nil
+    end
+
     # True while a mutant file loads.
     #
     # @return [Boolean]

@@ -82,7 +82,8 @@ module Mutineer
     # a kept builder block that does not run again, #528, or a `||=` value or
     # a `defined?` or `const_defined?` guard, #529, #573), a def that calls `define_callbacks`
     # ({#calls_define_callbacks}, #504), or a def that feeds a skip the file runs
-    # while it loads ({#makes_load_time_skip}, #543).
+    # while it loads ({#makes_load_time_skip}, #543). A def that another guard
+    # skips is found after the run ({JobPlan.placement_verdict}, #712).
     #
     # @param strategy [String] `"reload"` or `"redefine"`.
     # @return [Boolean]

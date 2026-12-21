@@ -570,7 +570,7 @@ class ReporterTest < Minitest::Test
 
   def test_warns_when_the_unplaceable_share_is_over_the_limit
     err = unrun_err(killed_and_unplaceable(2, 3))
-    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run"
+    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run or not placed (3 unplaceable"
     assert_includes err, "(3 unplaceable; 60.0%, limit 10%)"
     assert_includes err, "does not change the exit code"
     assert_includes err, "unplaceable[]"

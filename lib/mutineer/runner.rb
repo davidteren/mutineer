@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "pathname"
 require "rbconfig"
 require_relative "parser"
@@ -613,8 +614,10 @@ module Mutineer
       # redefine the child builds the def text itself
       # ({Isolation.apply_surgical}), from the same values.
       unless strategy == "redefine"
+        placement = JobPlan.placement_record(subject, coverage_map&.cache_dir)
         reload_code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source, reach_path: sentinel&.path,
-                                                                                        reach_key: reach_key)
+                                                                                        reach_key: reach_key,
+                                                                                        placement_path: placement)
       end
       # No conclusive probe in that text means no evidence, so the verdict
       # stays. A candidate is never a hook-block def.
@@ -656,9 +659,12 @@ module Mutineer
         result = JobPlan.load_verdict(result, source_file, mutation, subject, source, coverage_map)
         reached = ReachProbe.reached?(sentinel)
         result = JobPlan.selection_verdict(kind, result, reached: reached)
-        JobPlan.stored_block_verdict(result, candidate: candidate, probed: probed, reached: reached).with(seconds: seconds)
+        result = JobPlan.stored_block_verdict(result, candidate: candidate, probed: probed, reached: reached)
+        # Last: a mutant whose def the load skipped has no verdict (#712).
+        JobPlan.placement_verdict(kind, result, placement).with(seconds: seconds)
       ensure
         ReachProbe.close_sentinel(sentinel)
+        FileUtils.rm_f(placement) if placement
       end
     end
 

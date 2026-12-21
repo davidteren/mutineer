@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require "digest"
+require "fileutils"
 require "set"
+require "tempfile"
 require_relative "parser"
 require_relative "project"
 require_relative "result"
@@ -378,6 +380,7 @@ module Mutineer
     # Then each class statement whose superclass {kept_target} wraps keeps its
     # live superclass, and each kept class builder constant keeps its class
     # ({keep_live_superclasses}, #492, #512, #503, #528).
+    # Last, the text gets the placement probe of {def_probe} (#712).
     #
     # @param mutated [String] the mutated source text.
     # @param mutation [Mutineer::Mutation] the mutation.
@@ -385,9 +388,10 @@ module Mutineer
     # @param source [String] the original source text.
     # @param reach_path [String, nil] sentinel for a `:maybe` mutant (#345).
     # @param reach_key [String, nil] fiber-local key for `reach_path`.
+    # @param placement_path [String, nil] the file of {placement_record}.
     # @return [Array(String, Hash{Symbol => Object}, nil)] the text to load, and
     #   the hook-def values of {hook_mutant}, or nil.
-    def self.reload_code(mutated, mutation, subject, source, reach_path: nil, reach_key: nil)
+    def self.reload_code(mutated, mutation, subject, source, reach_path: nil, reach_key: nil, placement_path: nil)
       # The names come from the original text: a mutant inside a def can
       # change a call there, and discovery read the original text.
       program = Parser.parse_string(source).value
@@ -399,7 +403,115 @@ module Mutineer
         code = ReachProbe.wrap_mutation(mutated, mutation, reach_path, reach_key)
       end
       code = guard_built_constant(code, mutation, program, moved)
-      [keep_live_superclasses(code, Project.unkept_constant_names(program)), hook_def]
+      code = keep_live_superclasses(code, Project.unkept_constant_names(program))
+      [def_probe(code, program, subject, placement_path), hook_def]
+    end
+
+    # Creates the file that holds the placement record of one reload mutant
+    # (#712). The reload text writes to it ({def_probe}), and
+    # {placement_verdict} reads it. The caller removes it.
+    #
+    # It is in the cache folder, not the system temp folder, and this process
+    # keeps no open file: a test that checks for leftover temp files or open
+    # files would else kill mutants falsely.
+    #
+    # @param subject [Mutineer::Subject, nil] the subject being mutated.
+    # @param cache_dir [String, nil] the coverage cache folder of the run.
+    # @return [String, nil] its path. Nil with no subject, or for a def in a
+    #   hook block, which {hook_mutant} places by another route.
+    def self.placement_record(subject, cache_dir)
+      return if subject.nil? || subject.reload_hook_call
+
+      dir = File.expand_path(cache_dir || Dir.tmpdir)
+      begin
+        FileUtils.mkdir_p(dir)
+        Tempfile.create(["placement-", ".log"], dir).tap(&:close).path
+      rescue SystemCallError
+        raise if dir == Dir.tmpdir
+
+        dir = Dir.tmpdir # a cache folder that takes no file
+        retry
+      end
+    end
+
+    # `code` with the placement probe of one mutant (#712), or `code` as it is
+    # when the probe cannot go in.
+    #
+    # The probe is two calls of {ReloadGuards.mark_placement}. One goes before
+    # the first statement of the file and writes "l": the text loaded. The
+    # other goes around the mutated `def`,
+    # `(begin; <call>; def ...; end)`, and writes "d": the `def` ran. Both stay
+    # on their line, so no line number moves. The parentheses make one value
+    # of the two statements, the value of the `def` itself (the method name),
+    # so `private def m`, `x && def m` and `def m ... end if y` keep their
+    # meaning. `begin` is there for `private (a; b)`, which Ruby 3.1 does not
+    # parse (the daemon runs on the app's Ruby).
+    #
+    # The def is looked up in `code` by its position in the list of defs,
+    # because the splices before this one move its byte offset. They add and
+    # remove no `def` before it, and a mutation is inside its def. When the def
+    # at that position has another name or line, there is no probe, and so no
+    # change of the verdict.
+    #
+    # @param code [String] the reload text after every other splice.
+    # @param program [Prism::ProgramNode] the parsed original text.
+    # @param subject [Mutineer::Subject, nil] the subject being mutated.
+    # @param path [String, nil] {placement_record}.
+    # @return [String]
+    def self.def_probe(code, program, subject, path)
+      return code unless path
+
+      original = subject.def_node
+      index = def_nodes(program).index { |d| d.location.start_offset == original.location.start_offset }
+      tree = Parser.parse_string(code).value
+      found = index && def_nodes(tree)[index]
+      return code unless found && found.name == original.name &&
+                         found.location.start_line == original.location.start_line
+
+      first = tree.statements.body.first.location.start_offset
+      at = found.location.start_offset
+      call = "::Mutineer::ReloadGuards.mark_placement(#{path.dump}, "
+      probed = "#{code.byteslice(0...first)}#{call}\"l\"); #{code.byteslice(first...at)}" \
+               "(begin; #{call}\"d\"); #{found.slice}; end)#{code.byteslice(found.location.end_offset..)}"
+      Parser.invalid?(probed) ? code : probed
+    end
+
+    # Every `def` under `node`, in the order of the text (an outer def before
+    # the defs inside it).
+    #
+    # @param node [Prism::Node]
+    # @param found [Array<Prism::DefNode>] the list to fill.
+    # @return [Array<Prism::DefNode>]
+    def self.def_nodes(node, found = [])
+      found << node if node.is_a?(Prism::DefNode)
+      node.compact_child_nodes.each { |child| def_nodes(child, found) }
+      found
+    end
+
+    # The verdict of a reload mutant after its run, with its placement record
+    # (#712). When the text loaded ("l") and the mutated `def` never ran, in
+    # the load or in a test (no "d"), a guard, a `||=` or a `return` skipped
+    # it, so the tests ran the original method. A `killed` or `survived`
+    # verdict is then not about the mutant. The mutant is `unplaceable`, or
+    # `no_coverage` for a `:maybe` selection, as for a mutant that cannot be
+    # placed before the run ({Runner.run}). It has no `--matrix` row.
+    #
+    # Everything else comes back unchanged. A record with no "l" (no probe in
+    # the text, or a record that is gone) is no evidence, and an error,
+    # a timeout or a `ran_at_load` stays what it is.
+    #
+    # @param kind [Symbol, nil, false] the first element of {coverage_selection}'s
+    #   answer, or a falsy value when no selection ran.
+    # @param result [Mutineer::Result] the mutant's verdict.
+    # @param record [String, nil] {placement_record}.
+    # @return [Mutineer::Result]
+    def self.placement_verdict(kind, result, record)
+      return result unless record && File.exist?(record) && (result.killed? || result.survived?)
+
+      marks = File.read(record)
+      return result if !marks.include?("l") || marks.include?("d")
+
+      result.with(status: kind == :maybe ? :no_coverage : :unplaceable, kills: nil)
     end
 
     # `code` with a guard before the stored lambda when the mutant is in the
@@ -821,7 +933,8 @@ module Mutineer
 
     # The verdict of a mutant whose tests {coverage_selection} chose as `:maybe`:
     # they ran its statement but may not have run the mutated code. A kill is a
-    # real kill. A survivor the probe saw run is a real survivor and keeps its
+    # real kill, unless {placement_verdict} later finds that reload did not place
+    # the mutant (#712). A survivor the probe saw run is a real survivor and keeps its
     # `--matrix` row (#345). A survivor the probe did not see is no_coverage,
     # the same as any other unreached mutant, and has no `--matrix` row (#254).
     # An error or a timeout stays what it is: the mutant ran, and a failure is

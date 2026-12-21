@@ -29,8 +29,8 @@ module Mutineer
     # workflow, so one bad mutant never fails the gate on its own, at any size.
     BROKEN_FLOOR = 1
 
-    # Share of the mutants a run tried to score that may go unrun (unplaceable,
-    # skipped invalid, or unpaired) before stderr warns. A warning only: it
+    # Share of the mutants a run tried to score that may go unrun or unplaced
+    # (unplaceable, skipped invalid, or unpaired) before stderr warns. A warning only: it
     # never changes the exit code. {BROKEN_FLOOR} also applies, so one unrun
     # mutant never warns. `--fail-fast` leaves unpaired mutants out of this share.
     # Measured on Fizzy at f220e4832 (#349): unplaceable plus skipped invalid were
@@ -203,7 +203,7 @@ module Mutineer
       parts << "#{@agg.skipped_invalid_count} skipped (invalid)" if @agg.skipped_invalid_count.positive?
       parts << "#{unpaired_mutant_count} in sources with no paired test" if include_unpaired
       pct = (unrun * 100.0 / tried).round(1)
-      message = +"[mutineer] #{unrun} of the #{tried} mutants mutineer tried to score were not run " \
+      message = +"[mutineer] #{unrun} of the #{tried} mutants mutineer tried to score were not run or not placed " \
                  "(#{parts.join(', ')}; #{pct}%, limit #{(UNRUN_SHARE_LIMIT * 100).round}%). " \
                  "The score leaves them out. This warning does not change the exit code."
       if @agg.unplaceable_count.positive?

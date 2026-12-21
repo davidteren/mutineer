@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require_relative "parser"
 require_relative "result"
 require_relative "coverage_map"
@@ -684,8 +685,12 @@ module Mutineer
           begin
             # The same text as in-process (Runner.run): a hook-block def placed
             # (#297), a live superclass kept (#492, #512, #503).
+            # The daemon child writes the placement record, and this process
+            # reads it after the reply (#712).
+            placement = JobPlan.placement_record(subject, File.expand_path(config.cache_dir, config.project_root))
             code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source,
-                                                 reach_path: sentinel&.path, reach_key: reach_key)
+                                                 reach_path: sentinel&.path, reach_key: reach_key,
+                                                 placement_path: placement)
             payload = { "code" => code, "source_file" => File.expand_path(subject.file, config.project_root) }
             if hook_def
               payload["hook_def"] = hook_def.to_h { |key, value| [key.to_s, key == :name ? value.to_s : value] }
@@ -714,10 +719,12 @@ module Mutineer
             # A survivor in a block whose call ran at load, whose mutated
             # expression did not return in a test, as in-process (#493). No
             # conclusive probe in the sent text means no change.
-            JobPlan.stored_block_verdict(selected, candidate: candidate, reached: reached,
-                                                   probed: candidate && ReachProbe.conclusive?(payload["code"], reach_key))
+            stored = JobPlan.stored_block_verdict(selected, candidate: candidate, reached: reached,
+                                                            probed: candidate && ReachProbe.conclusive?(payload["code"], reach_key))
+            JobPlan.placement_verdict(sel && sel[0], stored, placement)
           ensure
             ReachProbe.close_sentinel(sentinel)
+            FileUtils.rm_f(placement) if placement
           end
         end
       r.with(subject: subject, mutation: mutation, id: id, seconds: seconds)
