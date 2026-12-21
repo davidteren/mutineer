@@ -1,0 +1,103 @@
+CHANGELOG.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 29-32
+.github/rulesets/main-merge-gate.json
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 50-52
+  s_8184a82d86ea37::t_722db45dc64947 49
+lib/mutineer/minitest_integration.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 88-89
+test/prism_errors_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 12,52,66-68,72,88-99,101-109,127
+Gemfile
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 7-11
+gemfiles/prism2.gemfile
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 3-5
+skills/mutineer/SKILL.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 3
+mutineer.gemspec
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 13,39-42
+docs/index.html
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 79,213,277,283
+Rakefile
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 17
+CONTRIBUTING.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 12,57-58
+docs/comparison.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 30,41,52
+.github/workflows/ci.yml
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 42,44-45,51-52,89,131
+docs/llms.txt
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 13
+lib/mutineer/coverage_map.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 44-53
+lib/mutineer/isolation.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 705-706
+test/fixtures/rails_app/README.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 9
+test/parse_error_metamorphic_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 9-10,17,25,43,51,53,56,65-66,72-74,87
+lib/mutineer/daemon_backend.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 822
+AGENTS.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 8-12,48,61,75,103
+test/fixtures/rails_app/Gemfile
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 4-5,16,22
+docs/cli.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 216
+lib/mutineer/coverage_map/cache.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 25-29,183-184,187-188
+docs/index.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 130,136
+docs/plans/2026-11-22-355-merge-gate-ruleset.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 40,83
+test/gemspec_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 15-24
+test/rails_worker_db_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 9,46
+lib/mutineer/rails_worker_db.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 15,593
+lib/mutineer/parser.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 54-55
+docs/ci.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 306-307
+README.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 18,177,180,207
+test/daemon_backend_contract_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 17,105,110,1808-1880
+  s_8184a82d86ea37::t_bbedc93910ce64 1881
+test/path_anchor_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 37-38,187,276
+test/rails_callback_restore_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 7
+test/test_helper.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 8-13
+docs/rails-setup.md
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 142,261
+lib/mutineer/coverage_map/skeleton_digest.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 18-19,36-37,164,174
+rake/fizzy_sample.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 17
+test/cli_daemon_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 15
+lib/mutineer/daemon_server.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 27-30
+test/mutation_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 31-33,38
+test/parser_test.rb
+  s_8184a82d86ea37::t_c1c08c8ffaa03e 40-45,60-63,81-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "764bf5ce0e43f91d21bfa8157e33535ce89bbd2a",
+  "prompts": {},
+  "sessions": {
+    "s_8184a82d86ea37": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79726b8f-929f-440a-bab3-afb802ab8a87",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
