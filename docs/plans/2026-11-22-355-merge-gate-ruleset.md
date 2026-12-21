@@ -37,7 +37,7 @@ no bypass list.
 
 | Rule | Setting | Why |
 |---|---|---|
-| Required status checks | Every job in `ci.yml` (12 checks), plus `GitGuardian Security Checks` and `Socket Security: Pull Request Alerts` | Each job checks something the gate list in `AGENTS.md` names. A job that is not required can fail and still merge. |
+| Required status checks | Every job in `ci.yml` (13 checks), plus `GitGuardian Security Checks` and `Socket Security: Pull Request Alerts` | Each job checks something the gate list in `AGENTS.md` names. A job that is not required can fail and still merge. |
 | Check source | Each check is pinned to the app that reports it (GitHub Actions, GitGuardian, Socket) | Another app cannot post a green status with the same name. A workflow in this repository still reports through GitHub Actions, so a pull request that edits a workflow can report any Actions check name. Review workflow changes for that. |
 | Up-to-date branch | On (`strict_required_status_checks_policy`) | The checks report on the head commit, and that head must already contain current `main`. A `pull_request` run tests the merge of that head with `main`, which is then the same code that lands. |
 | Pull request | Required, 0 approvals, review threads must be resolved | Every change goes through a pull request. Every human or bot review thread is resolved before merge. GitHub does not check for a reply: replying first stays a rule in `AGENTS.md`, "PR review gate". No approval count, because the only maintainer cannot approve their own pull request. |

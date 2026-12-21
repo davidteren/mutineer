@@ -15,7 +15,7 @@ Changes that still pass reveal possible test gaps. This is **mutation testing**.
 - **Rails support.** `--rails` boots once. With `--daemon`, each Minitest worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database.
 - **Focused tests.** Runs tests that reach each changed line, likely and fast tests first. Stops at the first failure by default.
 - **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs. When tests change, run a full scan (`--no-since`).
-- **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and zero runtime gem dependencies.
+- **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and one runtime gem dependency (`prism`).
 
 📖 **[davidteren.github.io/mutineer →](https://davidteren.github.io/mutineer/)**: overview, operators, and usage.
 
@@ -174,7 +174,7 @@ This gap is common in rushed tests and tests written by AI agents.
 
 ## How it works
 
-1. **Parse.** [Prism](https://github.com/ruby/prism), included in Ruby 3.4, parses source files. Mutineer uses only Prism and the standard library.
+1. **Parse.** [Prism](https://github.com/ruby/prism), the Ruby parser, parses source files. Mutineer uses only the `prism` gem and the standard library.
 2. **Mutate.** Operators make one change per mutant. Mutineer parses each result again and skips invalid Ruby.
 3. **Map coverage and check unchanged tests.** Each test file runs with coverage to map lines to tests.
    `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. A fresh capture runs every
@@ -204,7 +204,7 @@ This gap is common in rushed tests and tests written by AI agents.
 
 | At a glance | |
 |---|---|
-| Parser | Prism, with no runtime gem dependencies |
+| Parser | Prism 1 or 2. The `prism` gem is the one runtime dependency; Ruby 3.4 and 4.0 ship a version that fits |
 | Ruby | 3.4 or later; older apps use `--test-command` |
 | Operators | 22 (5 by default, 17 opt-in) |
 | Isolation | One fork per mutant on Linux and macOS |

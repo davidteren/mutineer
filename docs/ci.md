@@ -303,6 +303,7 @@ When it cannot reuse a restored map, it prints one line that says why and ends w
 | A `--require` file, the boot file, the strategy, the load paths, the framework, the test seed, or a Mutineer version that records the map another way | The inputs it checks |
 | An added or removed test that pairs with a source by name (`test/models/card_test.rb` for `app/models/card.rb`) | That the paired tests differ |
 | Another `PARALLEL_WORKERS` value | Both values |
+| A changed source, in a `--daemon` run where the app's bundle has no `prism` gem (possible from Ruby 4.1) | That cause, and the `gem "prism"` fix ([#777](https://github.com/davidteren/mutineer/issues/777)) |
 | A commit that is not in the checkout | The commit, and the `fetch-depth: 0` fix |
 
 ## Refresh the baseline

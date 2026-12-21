@@ -139,6 +139,7 @@ RAILS_ENV=test bundle exec mutineer run \
 | --- | --- |
 | Shared boot | Boots once, then forks per mutant. |
 | Mutant run | Stops at the first failing test, as the in-process run does. |
+| App bundle without `prism` | From Ruby 4.1, an app's bundle has the `prism` gem only when its Gemfile lists it or another gem, such as `mutineer`, depends on it. Without it the daemon still runs (1.13.0, [#777](https://github.com/davidteren/mutineer/issues/777)), but after a source changes it captures every test. To recapture only the affected tests, add `gem "prism"` to the app's Gemfile. |
 | Coverage | Runs only covering tests. Uncovered lines receive `no_coverage`, keeping scores comparable with in-process `--rails`. If coverage is unavailable, each mutant runs the full test set and the score is not comparable. |
 | Worker databases | Separate databases prevent fixture interference. Only single-database apps run in parallel; more than one database forces one worker, unless `shared_databases` lists the other ones ([More than one database](#more-than-one-database)). Initial copies include rows written during boot by initializers or `require:` files. In a worker, the primary's entry in `ActiveRecord::Base.configurations` names the worker database, so a `connects_to` that names the primary stays on the worker database. When the primary has no declared Rails `HashConfig`, or the declared one has other settings than the connection (such as a `schema_search_path`), the worker connects from a copy of the connection's settings, and a later `connects_to` moves it back to the base database ([#695](https://github.com/davidteren/mutineer/issues/695)). When more than one worker runs, Mutineer prints one warning for this case and keeps the worker count. If the app calls `connects_to`, pass `--jobs 1`. A reading role on a replica config is not routed on SQLite ([#694](https://github.com/davidteren/mutineer/issues/694)) or on PostgreSQL and MySQL ([#628](https://github.com/davidteren/mutineer/issues/628)). |
 | Workers without their own database | With `--boot` and no `--rails` in an app that has ActiveRecord, or with `--rails` in an app with no ActiveRecord, Mutineer gives the workers no database of their own. It keeps the worker count and, when more than one worker runs, prints a warning. If the tests write to a shared database or store, pass `--jobs 1` (or `--rails` for a Rails app): a verdict can be wrong otherwise. A `--boot` run in an app with no ActiveRecord at boot prints no warning, also when only the test helper loads ActiveRecord ([#702](https://github.com/davidteren/mutineer/issues/702)). A `--boot` run whose first daemon fails to boot keeps its worker count and prints no warning ([#696](https://github.com/davidteren/mutineer/issues/696)). |
@@ -257,7 +258,7 @@ Otherwise leave that database out of `shared_databases`, and the run uses one wo
 
 ### Apps on Ruby < 3.4
 
-Mutineer needs Ruby ≥ 3.4 for stdlib Prism.
+Mutineer needs Ruby ≥ 3.4.
 `--rails` boots your app inside Mutineer's process.
 An older Ruby pin, such as `ruby "3.1.6"` in the Gemfile, makes Bundler reject Ruby 3.4.
 

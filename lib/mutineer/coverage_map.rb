@@ -5,8 +5,13 @@ require "digest"
 require "fileutils"
 require "rbconfig"
 require "coverage"
-require "prism"
 require "set"
+begin
+  require "prism"
+rescue LoadError
+  # The daemon loads this file in the app's bundle, which can lack prism (#777).
+  # Only the partial recapture needs it: see {SkeletonDigest#prism?}.
+end
 require_relative "minitest_integration"
 require_relative "minitest_failure_report"
 require_relative "test_runners"

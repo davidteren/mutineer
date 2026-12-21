@@ -22,6 +22,11 @@ module Mutineer
       # loaded than the saved map records, so the kept entries may be stale.
       LOAD_LINES_DIVERGED = "a recaptured test ran other lines while the files loaded than the saved map records"
 
+      # The reason when a source changed and the app's bundle has no prism to
+      # compare its shape with (#777).
+      NO_PRISM = "a source changed, and the bundle that runs the tests has no prism gem to compare it with the " \
+                 "saved map (add gem \"prism\" to its Gemfile)"
+
       # The reason when {#run_inputs_digest} differs from the saved map's.
       RUN_INPUTS_CHANGED = "a --require file, the boot file, the strategy, the load paths or a file in them, " \
                            "the framework, the test seed or another run input differs from the saved map, or " \
@@ -174,6 +179,8 @@ module Mutineer
         changed_sources = []
         current_sources.each do |rel, fingerprint|
           next if sources[rel] == fingerprint
+
+          return NO_PRISM unless prism?
 
           skeleton = current_skeletons[rel]
           return "#{printable_path(rel)} cannot be parsed" if skeleton.nil?
