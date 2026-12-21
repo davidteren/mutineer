@@ -1,0 +1,50 @@
+test/fixtures/placement_guards_test.rb
+  s_f6a3fb870e7b93::t_d2109f7976b5b4 15
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-14,16-17,19-20
+  s_f6a3fb870e7b93::t_dd64fbcff10727 18
+lib/mutineer/reload_guards.rb
+  s_f6a3fb870e7b93::t_53413c360095a4 338-363
+test/placement_probe_test.rb
+  s_f6a3fb870e7b93::t_8e4771a40becc4 190,197
+  s_f6a3fb870e7b93::t_6509993ec59051 5,9-11,16-18,20-50,53-54,57,60-64,68-78,82-83,87-89,92-98,100,103-110,112-114,117-126,130-134,136-141,143-148,151-170,172-174,178-181,183-184,186-189,191-196,198,200-201,203-204
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-4,6-8,12-15,19,51-52,55-56,58-59,65-67,79-81,84-86,90-91,99,101-102,111,115-116,127-129,135,142,149-150,171,175-177,182,185,199,202,205-207
+test/daemon_backend_contract_test.rb
+  s_f6a3fb870e7b93::t_8e4771a40becc4 973,988
+  s_f6a3fb870e7b93::t_6509993ec59051 967-972,974-987,989-1000
+lib/mutineer/runner.rb
+  s_f6a3fb870e7b93::t_53413c360095a4 616,618-619,661-663,666
+lib/mutineer/reporter.rb
+  s_f6a3fb870e7b93::t_dd64fbcff10727 206
+test/fixtures/placement_return_guard.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-10
+test/fixtures/placement_guards_registry.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-12
+test/fixtures/placement_guards_dep.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-5
+lib/mutineer/job_plan.rb
+  s_f6a3fb870e7b93::t_dd64fbcff10727 5
+  s_f6a3fb870e7b93::t_53413c360095a4 382,390,393,405-500
+test/fixtures/placement_return_guard_test.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-12
+lib/mutineer/daemon_backend.rb
+  s_f6a3fb870e7b93::t_53413c360095a4 687-689,691-692,721-723,726
+test/fixtures/placement_guards.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-55,67-73
+  s_f6a3fb870e7b93::t_dd64fbcff10727 56-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "530bf977d11ea7f2d20005396764c4a7b39c1802",
+  "prompts": {},
+  "sessions": {
+    "s_f6a3fb870e7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "365c2828-40bd-49bb-9c64-97af4cd74914",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
