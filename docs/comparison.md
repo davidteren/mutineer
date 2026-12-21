@@ -27,7 +27,7 @@ Compare frameworks, Rails support, CI, and costs. Checked against project README
 | Aspect | Mutineer | Mutant |
 |---|---|---|
 | License | MIT for all uses | Open source: free (`--usage opensource`); commercial: paid subscription |
-| Runtime dependencies | None (Prism + stdlib) | `parser`, `unparser`, `regexp_parser`, `sorbet-runtime`, others |
+| Runtime dependencies | `prism` only (installed with Mutineer) | `parser`, `unparser`, `regexp_parser`, `sorbet-runtime`, others |
 | Ruby | 3.4+; older apps use `--test-command`: [Apps on Ruby < 3.4](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#apps-on-ruby--34) | 3.3+ |
 | Test frameworks | Minitest, RSpec; one gem | RSpec, Minitest, Test::Unit; separate integration gems |
 | What you mutate | Files: `mutineer run lib/foo.rb --test test/foo_test.rb`; methods: `--only 'Foo#bar'` | Subject expressions: `mutant run 'Foo#bar'`, `'Foo*'` |
@@ -38,7 +38,7 @@ Compare frameworks, Rails support, CI, and costs. Checked against project README
 
 | Choose | When you need |
 |---|---|
-| Mutineer | MIT, no extra runtime gems, file-based runs, JSON contract for CI gates and AI agents |
+| Mutineer | MIT, one runtime gem (`prism`), file-based runs, JSON contract for CI gates and AI agents |
 | Mutant | More operators, Test::Unit, subject expressions selecting whole namespaces |
 | Both | Both tools can run in one project without conflict |
 
@@ -49,7 +49,7 @@ This comparison covers Mutant 0.17.1, checked on 26 October 2026. See [Mutant's 
 | Benefit or limit | Detail |
 |---|---|
 | Cost | MIT, free for every use; mutant charges private or commercial apps |
-| Dependencies | No runtime gems |
+| Dependencies | One runtime gem: `prism` |
 | GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors. A full scan (`since: none`) also fails on score drops |
 | Rails isolation | With `--daemon` (Minitest), each parallel worker gets its own test database, including MySQL 8 |
 | Ruby | Requires 3.4+; older apps use serial `--test-command` |

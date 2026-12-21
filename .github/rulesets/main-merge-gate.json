@@ -47,6 +47,10 @@
             "integration_id": 15368
           },
           {
+            "context": "test (ruby 4.1 on ubuntu-latest)",
+            "integration_id": 15368
+          },
+          {
             "context": "test (ruby 3.4, minitest 6)",
             "integration_id": 15368
           },

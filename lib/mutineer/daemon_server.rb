@@ -24,10 +24,10 @@ module Mutineer
   # decodes into a verdict.
   #
   # HARD CONSTRAINT: this file must be loadable WITHOUT Prism or the rest of
-  # mutineer. The app's Ruby may be < 3.4 (no stdlib Prism) and its bundle has no
-  # mutineer. So it requires ONLY stdlib + the app's own boot file; it
-  # re-implements the fork/timeout/decode loop rather than requiring
-  # `isolation.rb` (which pulls in Prism). All parsing/mutation happened
+  # mutineer. The app's bundle may have no prism (#777) and no mutineer. So it
+  # requires ONLY stdlib + the app's own boot file; it re-implements the
+  # fork/timeout/decode loop rather than requiring `isolation.rb` (which pulls
+  # in Prism). All parsing/mutation happened
   # tool-side; the daemon only `load`s text.
   #
   # Protocol (one JSON object per line, both directions):

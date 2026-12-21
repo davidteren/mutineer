@@ -15,7 +15,7 @@ Changes that still pass reveal possible test gaps. This is **mutation testing**.
 - **Rails support.** `--rails` boots once. With `--daemon`, each Minitest worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database.
 - **Focused tests.** Runs tests that reach each changed line, likely and fast tests first. Stops at the first failure by default.
 - **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs. When tests change, run a full scan (`--no-since`).
-- **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and zero runtime gem dependencies.
+- **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and one runtime gem dependency (`prism`).
 
 📖 **[davidteren.github.io/mutineer →](https://davidteren.github.io/mutineer/)**: overview, operators, and usage.
 
@@ -174,10 +174,10 @@ This gap is common in rushed tests and tests written by AI agents.
 
 ## How it works
 
-1. **Parse.** [Prism](https://github.com/ruby/prism), included in Ruby 3.4, parses source files. Mutineer uses only Prism and the standard library.
+1. **Parse.** [Prism](https://github.com/ruby/prism), the Ruby parser, parses source files. Mutineer uses only the `prism` gem and the standard library.
 2. **Mutate.** Operators make one change per mutant. Mutineer parses each result again and skips invalid Ruby.
 3. **Map coverage and check unchanged tests.** Each test file runs with coverage to map lines to tests.
-   `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. A fresh capture runs every
+   `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. So does any changed source in a `--daemon` run where the app's bundle has no `prism` gem. A fresh capture runs every
    test alone; a failure stops the run. With a cached map, only the tests that cover the sources run again,
    alone and together, because a mutant runs only those tests. Under `--since` (without `--only`), a reused
    map checks only the tests of the sources that hold a mutant, so a red test outside that set does not stop
@@ -204,7 +204,7 @@ This gap is common in rushed tests and tests written by AI agents.
 
 | At a glance | |
 |---|---|
-| Parser | Prism, with no runtime gem dependencies |
+| Parser | Prism (1.2.0 or later, below 3). The `prism` gem is the one runtime dependency, installed with Mutineer |
 | Ruby | 3.4 or later; older apps use `--test-command` |
 | Operators | 22 (5 by default, 17 opt-in) |
 | Isolation | One fork per mutant on Linux and macOS |

@@ -85,8 +85,8 @@ module Mutineer
               "or use --framework rspec"
       end
 
-      # minitest is required LAZILY (never at load time) so Mutineer keeps
-      # zero runtime gem deps and loads fine in an rspec-only project; a missing
+      # minitest is required LAZILY (never at load time) so Mutineer does
+      # not depend on it and loads fine in an rspec-only project; a missing
       # minitest raises a clear Mutineer error rather than a LoadError backtrace.
 
       # Neutralise autorun so a test file's `require "minitest/autorun"`
