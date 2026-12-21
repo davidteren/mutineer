@@ -126,7 +126,7 @@ module Mutineer
     # no longer matches.
     LOAD_LINE_PAIRS = "load_line_pairs"
 
-    attr_reader :project_root, :failed_test_files, :failed_clean_tests, :failed_clean_details,
+    attr_reader :project_root, :cache_dir, :failed_test_files, :failed_clean_tests, :failed_clean_details,
                 :phase_a_ran, :map
 
     # Clean checks that hit their deadline, keyed like {#failed_clean_tests},

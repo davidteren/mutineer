@@ -964,6 +964,64 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # #712, R2 cover the siblings: the daemon path reads the placement record as
+  # in-process (Runner.run). The sent text names the record's file. A child
+  # that loaded the text and never ran the mutated def loses its verdict. A def
+  # that ran keeps it, and so does a reply with no record.
+  def test_the_placement_record_takes_the_verdict_of_a_mutant_the_daemon_did_not_place
+    with_jobs do |jobs, config, source_map|
+      coverage_map = Mutineer::CoverageMap.new(source_paths: config.sources, test_paths: [])
+      { ["l", :run] => %i[unplaceable unplaceable], ["ld", :run] => %i[survived killed], ["", :run] => %i[survived killed],
+        ["l", :maybe] => %i[no_coverage no_coverage] }.each do |(record, kind), statuses|
+        sent = []
+        client = Object.new
+        client.define_singleton_method(:start) { self }
+        client.define_singleton_method(:quit) { nil }
+        client.define_singleton_method(:request) do |id:, payload:, **|
+          path = payload["code"][/ReloadGuards\.mark_placement\("([^"]+)", "l"\)/, 1]
+          sent << [payload["code"], path]
+          File.write(path, record)
+          id.zero? ? "survived" : "killed"
+        end
+        results = Mutineer::JobPlan.stub(:coverage_selection, [kind, ["/p/test/order_test.rb"]]) do
+          Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+            Mutineer::DaemonBackend.send(:run_serial, jobs, config, [], coverage_map, source_map)
+          end
+        end
+        assert_equal statuses, results.map(&:status), [record, kind].inspect
+        assert_equal 2, sent.size
+        sent.each do |code, path|
+          assert_includes code, "(begin; ::Mutineer::ReloadGuards.mark_placement(#{path.dump}, \"d\"); def total"
+          refute File.exist?(path), "the record's file is removed after the job"
+        end
+      end
+    end
+  end
+
+  # #712: no folder takes the placement record. The daemon writes its payload
+  # beside the source, so the job still runs, without a probe in the text, and
+  # the result says that nothing checked the placement.
+  def test_a_job_runs_when_no_folder_takes_the_placement_record
+    with_jobs do |jobs, config, source_map|
+      sent = []
+      client = Object.new
+      client.define_singleton_method(:start) { self }
+      client.define_singleton_method(:quit) { nil }
+      client.define_singleton_method(:request) do |id:, payload:, **|
+        sent << payload["code"]
+        id.zero? ? "survived" : "killed"
+      end
+      results = Tempfile.stub(:create, ->(*) { raise Errno::EACCES }) do
+        Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+          Mutineer::DaemonBackend.send(:run_serial, jobs, config, [], nil, source_map)
+        end
+      end
+      assert_equal [[:survived, true], [:killed, true]], results.map { |r| [r.status, r.placement_unknown] }
+      assert_equal 2, sent.size
+      assert(sent.none? { |code| code.include?("mark_placement") })
+    end
+  end
+
   # #254: tests that may not have run the mutant (a `:maybe` selection) count a
   # kill, and a survivor is no_coverage, as in-process.
   def test_a_maybe_selection_turns_a_survivor_into_no_coverage
