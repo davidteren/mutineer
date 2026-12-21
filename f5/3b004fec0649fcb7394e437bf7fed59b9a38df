@@ -1,0 +1,63 @@
+test/fixtures/placement_guards_registry.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-12
+test/fixtures/placement_rebuilt_holders.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-13
+lib/mutineer/reload_guards.rb
+  s_f6a3fb870e7b93::t_80fb55c838973d 347-349,360
+  s_f6a3fb870e7b93::t_1f1df37507d192 3,339-346,350-359,361-422,433,441-445,462-466
+test/fixtures/placement_guards.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-62
+test/fixtures/placement_rebuilt_test.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-23
+test/daemon_backend_contract_test.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 967-1006
+test/fixtures/placement_return_guard.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-10
+test/fixtures/placement_sent.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-22
+test/fixtures/placement_guards_dep.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-5
+lib/mutineer/reporter.rb
+  s_f6a3fb870e7b93::t_52ad563ebb2e69 206
+test/fixtures/placement_guards_test.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-19
+lib/mutineer/daemon_backend.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 687-689,691,720-721,725
+  s_f6a3fb870e7b93::t_80fb55c838973d 722
+test/fixtures/placement_sent_test.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-14
+test/placement_probe_test.rb
+  s_f6a3fb870e7b93::t_80fb55c838973d 178-183,185,192-205,207-217
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-177,184,186-191,206,218-226
+lib/mutineer/reach_probe.rb
+  s_f6a3fb870e7b93::t_80fb55c838973d 58-69
+lib/mutineer/job_plan.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 381,389,392,404-549
+test/fixtures/placement_return_guard_test.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-12
+lib/mutineer/runner.rb
+  s_f6a3fb870e7b93::t_80fb55c838973d 664
+  s_f6a3fb870e7b93::t_1f1df37507d192 616-618,620,662-663,667
+test/fixtures/placement_rebuilt.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 1-53
+test/singleton_redefine_test.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 84-86,88-92,146-150,158-161
+test/call_superclass_reload_test.rb
+  s_f6a3fb870e7b93::t_1f1df37507d192 601-652,896-902,1198-1201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f53b004fec0649fcb7394e437bf7fed59b9a38df",
+  "prompts": {},
+  "sessions": {
+    "s_f6a3fb870e7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "365c2828-40bd-49bb-9c64-97af4cd74914",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
