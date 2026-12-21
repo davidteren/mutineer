@@ -1,0 +1,23 @@
+test/placement_probe_test.rb
+  s_f6a3fb870e7b93::t_b4185697155a8c 143,150-153,158-170
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_f6a3fb870e7b93::t_b4185697155a8c 25
+lib/mutineer/reload_guards.rb
+  s_f6a3fb870e7b93::t_b4185697155a8c 343,345-351,363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "640633bebbd77df50a7283dadff93aa30d6a8dc5",
+  "prompts": {},
+  "sessions": {
+    "s_f6a3fb870e7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "365c2828-40bd-49bb-9c64-97af4cd74914",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
