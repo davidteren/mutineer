@@ -140,24 +140,34 @@ class PlacementProbeTest < Minitest::Test
   end
 
   # A def that runs only in a test, twice, is one "d", also from a forked
-  # worker and from a Ractor.
+  # worker. In a Ractor the record goes away, which is no evidence.
   def test_a_def_that_runs_in_a_test_is_recorded_once
     source = "class PlacementLater\n  def outer\n    def foo(v) = v > 1\n  end\nend\n"
     twice = -> { 2.times { PlacementLater.new.outer } }
     assert_equal "ldd", record_of(source) { 2.times { Process.wait(fork { twice.call; exit!(0) }) } }
     script = "require 'mutineer/reload_guards'; Warning[:experimental] = false; Mutineer::ReloadGuards.mark_placement(ARGV[0], 'l'); " \
              "r = Ractor.new(ARGV[0]) { |path| Mutineer::ReloadGuards.mark_placement(path, 'd') }; r.respond_to?(:value) ? r.value : r.take"
-    Tempfile.create("mutineer-placement") do |file|
-      assert system(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script, file.path)
-      assert_equal "ld", File.read(file.path)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "record").tap { |file| File.write(file, "") }
+      assert system(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script, path)
+      refute File.exist?(path)
     end
   end
 
   # A write that fails must not raise in the app's file: that would be a kill.
-  def test_a_failed_write_never_raises
-    missing = File.join(Dir.tmpdir, "mutineer-placement-missing", "sentinel")
-    assert_nil Mutineer::ReloadGuards.mark_placement(missing, "l")
-    assert_nil Mutineer::ReloadGuards.mark_placement(missing, "d")
+  # The "l" that is there already must not then say that the def never ran.
+  def test_a_failed_write_never_raises_and_leaves_no_evidence
+    [RuntimeError, NoMemoryError].each do |error|
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "record").tap { |file| File.write(file, "") }
+        Mutineer::ReloadGuards.mark_placement(path, "l")
+        assert_equal "l", File.read(path)
+        IO.stub(:sysopen, ->(*) { raise error }) { Mutineer::ReloadGuards.mark_placement(path, "d") }
+        refute File.exist?(path)
+        Mutineer::ReloadGuards.mark_placement(path, "d") # the file is gone already
+        refute File.exist?(path)
+      end
+    end
   end
 
   # R9, test the rule: each record, status and selection kind.

@@ -340,13 +340,15 @@ module Mutineer
     # test ({JobPlan.def_probe}). A repeated mark is written once.
     #
     # It uses `IO` and keeps no file open, so a test that replaces `File` or
-    # counts open files sees no difference. The state is one frozen string, so
-    # a `def` that runs in a Ractor is recorded too: reading the state is
-    # allowed there, and setting it raises after the write.
+    # counts open files sees no difference.
     #
-    # Ignores every error: the call is in the app's file, and an error here
-    # would look like a kill. A mark that is not written can only take a
-    # verdict away ("d") or leave it as it is ("l").
+    # When a mark cannot be written, the record goes away: a missing record is
+    # no evidence, and an "l" alone would say that the `def` never ran. In a
+    # Ractor other than the main one, setting the state raises after the
+    # write, so the record goes away there too, and the verdict stays.
+    #
+    # Ignores every error, also an RSpec mock error (an `Exception`): the call
+    # is in the app's file, and an error here would look like a kill.
     #
     # @param path [String] the file of the placement record.
     # @param mark [String] "l" or "d".
@@ -358,7 +360,7 @@ module Mutineer
       ::IO.open(::IO.sysopen(path, ::IO::WRONLY | ::IO::APPEND)) { |io| io.syswrite(mark) }
       @placement = key
     rescue ::Exception # rubocop:disable Lint/RescueException
-      nil
+      ::File.unlink(path) rescue nil # rubocop:disable Style/RescueModifier
     end
 
     # True while a mutant file loads.
