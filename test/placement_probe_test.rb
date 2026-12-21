@@ -91,6 +91,7 @@ class PlacementProbeTest < Minitest::Test
     Dir.mktmpdir do |dir|
       cache = File.join(dir, "new", "cache")
       path = Mutineer::JobPlan.placement_record(Subject.new, cache)
+      assert_match Mutineer::CoverageMap::WorkTreeCheck::PLACEMENT_RECORD, File.basename(path)
       assert_equal [cache, "", 0], [File.dirname(path), File.read(path), ObjectSpace.each_object(File).count { |f| !f.closed? && f.path == path }]
       File.write(File.join(dir, "file"), "")
       [File.join(dir, "file"), nil].each do |unusable|
@@ -139,8 +140,8 @@ class PlacementProbeTest < Minitest::Test
     end
   end
 
-  # A def that runs only in a test, twice, is one "d", also from a forked
-  # worker. In a Ractor the record goes away, which is no evidence.
+  # A def that runs only in a test, twice, is one "d" for each process, here two
+  # forked workers. In a Ractor the record goes away, which is no evidence.
   def test_a_def_that_runs_in_a_test_is_recorded_once
     source = "class PlacementLater\n  def outer\n    def foo(v) = v > 1\n  end\nend\n"
     twice = -> { 2.times { PlacementLater.new.outer } }
@@ -218,7 +219,14 @@ class PlacementProbeTest < Minitest::Test
         assert_equal status, result.status
         refute_nil result.seconds, "the mutant ran"
       end
-      assert_equal [dir, dir], records.map { |path| File.dirname(path) }
+      Mutineer::JobPlan.stub(:coverage_selection, [:run, [failing]]) do
+        Mutineer::JobPlan.stub(:placement_record, ->(*args) { original.call(*args).tap { |path| records << path } }) do
+          Mutineer::JobPlan.stub(:reload_code, ->(*, **) { raise Interrupt }) do
+            assert_raises(Interrupt) { Mutineer::Runner.run(mutation, source_file: source, subject: subject, coverage_map: map) }
+          end
+        end
+      end
+      assert_equal [dir] * 3, records.map { |path| File.dirname(path) }
       assert(records.none? { |path| File.exist?(path) })
     end
   end

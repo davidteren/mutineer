@@ -337,7 +337,8 @@ module Mutineer
 
     # Writes one mark to the placement record of a mutant (#712): "l" when the
     # reload text loads, "d" when its mutated `def` runs, in the load or in a
-    # test ({JobPlan.def_probe}). A repeated mark is written once.
+    # test ({JobPlan.def_probe}). A process writes a
+    # repeated mark once.
     #
     # It uses `IO` and keeps no file open, so a test that replaces `File` or
     # counts open files sees no difference.
@@ -360,7 +361,11 @@ module Mutineer
       ::IO.open(::IO.sysopen(path, ::IO::WRONLY | ::IO::APPEND)) { |io| io.syswrite(mark) }
       @placement = key
     rescue ::Exception # rubocop:disable Lint/RescueException
-      ::File.unlink(path) rescue nil # rubocop:disable Style/RescueModifier
+      begin
+        ::File.unlink(path)
+      rescue ::Exception # rubocop:disable Lint/RescueException
+        nil
+      end
     end
 
     # True while a mutant file loads.

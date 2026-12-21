@@ -608,25 +608,25 @@ module Mutineer
       candidate = JobPlan.stored_block_candidate?(kind, source_file, mutation, subject, source, coverage_map)
       sentinel = kind == :maybe || candidate ? ReachProbe.sentinel : nil
       reach_key = sentinel && ReachProbe.reach_key
-      # The reload text is built once, before the fork, so the parent checks
-      # the text that the child loads. It is the same text the daemon loads: a
-      # hook-block def placed (#297), a live superclass kept (#492, #512, #503). Under
-      # redefine the child builds the def text itself
-      # ({Isolation.apply_surgical}), from the same values.
-      unless strategy == "redefine"
-        placement = JobPlan.placement_record(subject, coverage_map&.cache_dir)
-        reload_code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source, reach_path: sentinel&.path,
-                                                                                        reach_key: reach_key,
-                                                                                        placement_path: placement)
-      end
-      # No conclusive probe in that text means no evidence, so the verdict
-      # stays. A candidate is never a hook-block def.
-      probed = candidate && ReachProbe.conclusive?(
-        reload_code || Isolation.mutated_def(mutation, subject, source, reach_path: sentinel.path,
-                                                                        reach_key: reach_key), reach_key
-      )
-
       begin
+        # The reload text is built once, before the fork, so the parent checks
+        # the text that the child loads. It is the same text the daemon loads: a
+        # hook-block def placed (#297), a live superclass kept (#492, #512, #503). Under
+        # redefine the child builds the def text itself
+        # ({Isolation.apply_surgical}), from the same values.
+        unless strategy == "redefine"
+          placement = JobPlan.placement_record(subject, coverage_map&.cache_dir)
+          reload_code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source, reach_path: sentinel&.path,
+                                                                                          reach_key: reach_key,
+                                                                                          placement_path: placement)
+        end
+        # No conclusive probe in that text means no evidence, so the verdict
+        # stays. A candidate is never a hook-block def.
+        probed = candidate && ReachProbe.conclusive?(
+          reload_code || Isolation.mutated_def(mutation, subject, source, reach_path: sentinel.path,
+                                                                          reach_key: reach_key), reach_key
+        )
+
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         result = Isolation.run(timeout: timeout, channel: matrix) do |channel|
           # Forking inherits the parent's live DB connection; sharing one socket

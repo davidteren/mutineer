@@ -425,7 +425,7 @@ module Mutineer
       dir = File.expand_path(cache_dir || Dir.tmpdir)
       begin
         FileUtils.mkdir_p(dir)
-        Tempfile.create(["placement-", ".log"], dir).tap(&:close).path
+        Tempfile.create(["mutineer-placement", ".log"], dir).tap(&:close).path
       rescue SystemCallError
         raise if dir == Dir.tmpdir
 

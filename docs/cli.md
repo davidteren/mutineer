@@ -285,7 +285,8 @@ These changes are not seen, and the map is reused ([#602](https://github.com/dav
   project root (the cache, the baseline), the cache file in another `--cache-dir`, the `--output` report, the
   `--baseline` file, the `--coverage-from` file, the file-swap locks and `.mutineer-backup` files beside each
   source, the mutant temp files (`mutineer_mutant…` or `mutineer_daemon…`, ending in `.rb`) beside each source,
-  and the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project. A
+  the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project, and
+  the placement record of a reload mutant (`mutineer-placement…`, ending in `.log`) in the cache folder. A
   project whose tests read one of these files keeps the gap for it. The exception is such a file outside the
   root `.mutineer/` folder (the report, the baseline, the `--coverage-from` file, or the cache file in another
   `--cache-dir`) whose path is not UTF-8: git lists it and it cannot be fingerprinted, so every run captures

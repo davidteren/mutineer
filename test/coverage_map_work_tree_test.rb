@@ -595,6 +595,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       "lib/.mutineer/file-swap-locks/abc" => :hit, "report.json" => :hit,
       "lib/.mutineer_mutant20261127-1-abc.rb" => :hit, "lib/card.rb.mutineer-backup" => :hit,
       "tmp2/mutineer-callback-growth20261127-1-abc.log" => :hit, "tmp2/mutineer-callback-growth.log" => :full,
+      "cov/mutineer-placement20261127-1-abc.log" => :hit, "cov/mutineer-placement.log" => :full,
       "app/.mutineer.yml" => :full, "test/.mutineer/options.yml" => :full
     }.each do |rel, expect|
       teardown
