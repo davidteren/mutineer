@@ -665,8 +665,8 @@ module Mutineer
       end
 
       # Parses `source` and applies the edits. A parse that still builds a tree
-      # is rewritten too: Prism 2 reports `T += 1` inside a method while Ruby
-      # loads it (#392), and the anchors in that method must still move.
+      # is rewritten too: Prism 2 reports `T += 1` inside a method while Ruby 3.4
+      # and 4.0 load it (#392), and the anchors in that method must still move.
       # With no tree, `source` comes back unchanged.
       #
       # @param source [String] snippet or argument source.

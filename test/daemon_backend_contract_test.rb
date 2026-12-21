@@ -14,7 +14,7 @@ require "mutineer/daemon_backend"
 # #58: DaemonBackend calls JobPlan (#75) for the invariants both backends must
 # share (job collection, --since, coverage selection, path helpers). The split turned
 # those intra-class calls into a cross-module contract, and every test that exercises
-# it lives in DAEMON_TESTS — excluded from the zero-dep suite. So renaming or
+# it lives in DAEMON_TESTS — excluded from the Rails-free suite. So renaming or
 # privatising one of these would leave `rake test`, the load smoke and yard:strict
 # all green while the daemon path raises at runtime. These checks are Rails-free and
 # daemon-free on purpose: they run in the default suite and fail the moment the
@@ -102,12 +102,12 @@ class DaemonBackendContractTest < Minitest::Test
               sweep_orphans abort_if_unclean!].freeze
 
   # Cheapest possible tripwire: privatising or renaming any of them breaks the
-  # daemon path at runtime, and nothing else in the zero-dep suite would notice.
+  # daemon path at runtime, and nothing else in the Rails-free suite would notice.
   def test_job_plan_publicly_answers_every_shared_invariant
     SHARED.each do |m|
       assert_respond_to Mutineer::JobPlan, m,
                         "DaemonBackend calls JobPlan.#{m}; making it private or renaming it " \
-                        "breaks the daemon backend without failing the zero-dep suite"
+                        "breaks the daemon backend without failing the Rails-free suite"
     end
   end
 
@@ -1837,6 +1837,80 @@ class DaemonBackendContractTest < Minitest::Test
       assert_includes replies.first["error"], "LoadError: cannot load such file -- active_record/tasks/missing"
       refute_includes err, "worker-DB routing unavailable"
     end
+  end
+
+  # #777: from Ruby 4.1 the app's bundle can have no prism. The daemon still
+  # builds the map and runs a mutant. Without prism it cannot compare a changed
+  # source with the saved map, so it captures every test and says why.
+  def test_the_daemon_runs_in_a_bundle_without_prism
+    Dir.mktmpdir("mutineer-no-prism") do |dir|
+      root = File.realpath(dir) # /var is a symlink on macOS
+      { "price" => "n * 2", "shelf" => "n + 1" }.each do |name, body|
+        File.write(File.join(root, "#{name}.rb"), "class No#{name.capitalize}\n  def of(n)\n    #{body}\n  end\nend\n")
+        File.write(File.join(root, "#{name}_test.rb"), <<~RUBY)
+          require "minitest/autorun"
+          class No#{name.capitalize}Test < Minitest::Test
+            def test_of = assert_equal(4, No#{name.capitalize}.new.of(#{name == "price" ? 2 : 3}))
+          end
+        RUBY
+      end
+      File.write(File.join(root, "boot.rb"), "require_relative 'price'\nrequire_relative 'shelf'\n")
+
+      map, verdict, err = run_real_daemon(root, prism: false)
+      assert_nil map["error"], err
+      assert_equal({ "price.rb:3" => ["price_test.rb"], "shelf.rb:3" => ["shelf_test.rb"] },
+                   map["map"].slice("price.rb:3", "shelf.rb:3"))
+      assert_equal "killed", verdict["verdict"], err
+
+      File.write(File.join(root, "price.rb"), File.read(File.join(root, "price.rb")).sub("n * 2", "n + n"))
+      map, _verdict, err = run_real_daemon(root, prism: false)
+      assert_nil map["error"], err
+      assert_includes err, "[mutineer] coverage cache: #{Mutineer::CoverageMap::Cache::NO_PRISM}; capturing every test."
+      assert_equal ["price_test.rb"], map["map"]["price.rb:3"]
+
+      # The saved map has no shape to compare once the bundle gets prism.
+      File.write(File.join(root, "price.rb"), File.read(File.join(root, "price.rb")).sub("n + n", "n * 2"))
+      map, _verdict, err = run_real_daemon(root, prism: true)
+      assert_equal ["price_test.rb"], map["map"]["price.rb:3"], err
+      assert_includes err, "[mutineer] coverage cache: the saved map has no record of the shape of price.rb; capturing every test."
+    end
+  end
+
+  # Runs the real daemon: one coverage request, then one mutant of price.rb.
+  # Without prism, `require "prism"` fails and the app has a Prism.parse of its
+  # own, which must not run.
+  #
+  # @param root [String] the app folder.
+  # @param prism [Boolean] whether the prism gem loads.
+  # @return [Array(Hash, Hash, String)] the coverage reply, the verdict and stderr.
+  def run_real_daemon(root, prism:)
+    without_prism = <<~RUBY
+      module NoPrism
+        def require(name) = name == "prism" ? raise(LoadError, "cannot load such file -- prism") : super
+      end
+      Object.prepend(NoPrism)
+      module Prism
+        def self.parse(*) = abort("the parser of the app was called")
+      end
+      at_exit { abort "prism was loaded" if defined?(Prism::ParseResult) }
+    RUBY
+    script = <<~RUBY
+      #{without_prism unless prism}
+      require "mutineer/daemon_server"
+      Mutineer::DaemonServer.run
+    RUBY
+    boot = { cmd: "boot", project_root: root, boot: "boot.rb", framework: "minitest", coverage: true,
+             sources: %w[price.rb shelf.rb], tests: %w[price_test.rb shelf_test.rb] }
+    mutant = { id: 1, worker: 0, timeout: 30, tests: ["price_test.rb"],
+               payload: { code: "class NoPrice\n  def of(n)\n    n * 3\n  end\nend\n",
+                          source_file: File.join(root, "price.rb") } }
+    input = [boot, { cmd: "coverage" }, mutant, { cmd: "quit" }].map { |line| JSON.generate(line) }.join("\n")
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{File.expand_path('../lib', __dir__)}", "-e", script,
+                                      stdin_data: input)
+    assert_predicate status, :success?, "#{out}\n#{err}"
+    ready, map, verdict = out.lines.map { |line| JSON.parse(line) }
+    assert_equal true, ready["ready"], err
+    [map, verdict, err]
   end
 
   def test_prepare_run_keeps_the_client_until_the_caller_quits_it

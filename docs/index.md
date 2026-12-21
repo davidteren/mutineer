@@ -127,13 +127,13 @@ Mutineer's own code is licensed under MIT.
 | Aspect | Mutineer | Mutant 0.17 |
 |---|---|---|
 | License | MIT, for every use | Free for open source; commercial use needs a paid subscription |
-| Runtime dependencies | None (Prism + stdlib) | `parser`, `unparser`, `sorbet-runtime` and others |
+| Runtime dependencies | `prism` only (installed with Mutineer) | `parser`, `unparser`, `sorbet-runtime` and others |
 | Ruby | 3.4 and later (older app Rubies via `--test-command`) | 3.3 and later |
 | Test frameworks | Minitest and RSpec | RSpec, Minitest and Test::Unit |
 | What you mutate | Files, or one method with `--only` | Subjects named by expression |
 
 Mutant is the established tool, with a deeper operator set. Mutineer trades
-that depth for an MIT license, an empty dependency list, and a JSON contract
+that depth for an MIT license, one runtime dependency, and a JSON contract
 built for CI gates and AI agents. Checked against Mutant 0.17 on 2026-10-06.
 Full comparison:
 [comparison guide](https://github.com/davidteren/mutineer/blob/main/docs/comparison.md#mutineer-and-mutant).

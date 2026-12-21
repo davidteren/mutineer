@@ -15,7 +15,8 @@ module Mutineer
       private
 
       # Skeleton digest of each source, by project-relative path. Nil when the
-      # file does not parse: a partial recapture then does not run.
+      # file does not parse, or without prism: a partial recapture then does
+      # not run.
       #
       # @api private
       # @return [Hash{String => String, nil}]
@@ -32,6 +33,8 @@ module Mutineer
       # @param abs [String] absolute source path.
       # @return [String, nil] hex digest, or nil when the file cannot be parsed.
       def source_skeleton_digest(abs)
+        return nil unless PRISM_LOADED
+
         source = File.binread(abs)
         result = Prism.parse(source)
         return nil unless result.errors.empty?
@@ -158,7 +161,7 @@ module Mutineer
       end
 
       # Method bodies in `rel`, keyed by the `def` line and column Coverage uses.
-      # Nil when the file does not parse.
+      # Nil when the file does not parse, or without prism.
       #
       # @api private
       # @param rel [String] project-relative source path.
@@ -168,7 +171,7 @@ module Mutineer
         return @method_bodies[rel] if @method_bodies.key?(rel)
 
         abs = absolute(rel)
-        return @method_bodies[rel] = nil unless File.file?(abs)
+        return @method_bodies[rel] = nil unless PRISM_LOADED && File.file?(abs)
 
         source = File.binread(abs)
         result = Prism.parse(source)

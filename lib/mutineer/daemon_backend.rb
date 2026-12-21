@@ -826,7 +826,7 @@ module Mutineer
     end
 
     # The module's contract is {execute} (the backend entry point) plus the two the
-    # tests drive directly: {boot_config} from the zero-dep suite and
+    # tests drive directly: {boot_config} from the Rails-free suite and
     # {build_coverage_map} from the daemon suite. Everything else is daemon-pipeline
     # internals with no caller outside this file.
     private_class_method :sweep_daemon_temps, :run_serial, :run_parallel, :job_result, :result_for,
