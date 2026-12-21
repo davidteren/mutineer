@@ -179,13 +179,14 @@ class PlacementProbeTest < Minitest::Test
       Tempfile.create("mutineer-placement") do |file|
         File.write(file.path, marks.to_s)
         path = marks && (marks == :gone ? "#{file.path}-gone" : file.path)
+        path = Dir.tmpdir if marks == :unreadable # a folder: File.read raises on it, also for root
         result = Mutineer::JobPlan.placement_verdict(kind, Mutineer::Result.new(status: status, kills: ["row"]), subject, path)
         [result.status, result.kills, result.placement_unknown]
       end
     end
     %i[killed survived].each do |status|
       # No record, or a text that never loaded: no evidence, and the result says so.
-      [nil, :gone, ""].each { |marks| assert_equal [status, ["row"], true], verdict.call(:run, status, marks) }
+      [nil, :gone, :unreadable, ""].each { |marks| assert_equal [status, ["row"], true], verdict.call(:run, status, marks) }
       # The def ran.
       %w[d ld dl].each { |marks| assert_equal [status, ["row"], nil], verdict.call(:run, status, marks) }
       assert_equal [:unplaceable, nil, nil], verdict.call(:run, status, "l")
@@ -213,6 +214,9 @@ class PlacementProbeTest < Minitest::Test
       Dir.stub(:tmpdir, blocked) { assert_nil Mutineer::JobPlan.placement_record(subject, blocked) }
       Dir.stub(:tmpdir, -> { raise ArgumentError, "could not find a temporary directory" }) do
         assert_nil Mutineer::JobPlan.placement_record(subject, blocked)
+        # The other file of a reload run: its loss must not stop the run either (#479).
+        _, err = capture_io { assert_nil Mutineer::JobPlan.create_callback_growth_log }
+        assert_includes err, "could not create the callback-growth log"
       end
     end
   end

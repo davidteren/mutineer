@@ -503,8 +503,8 @@ module Mutineer
     # `no_coverage` for a `:maybe` selection, as for a mutant that cannot be
     # placed before the run ({Runner.run}). It has no `--matrix` row.
     #
-    # With no "l" there is no evidence: no record could be made or written, or
-    # the text has no probe. The verdict stays, and the result says that the
+    # With no "l" there is no evidence: no record could be made or written, a
+    # test deleted it, or the text has no probe. The verdict stays, and the result says that the
     # placement is unknown, so the reporter warns ({Reporter#report}).
     # Everything else comes back unchanged: an error, a timeout or a
     # `ran_at_load` stays what it is.
@@ -518,7 +518,11 @@ module Mutineer
     def self.placement_verdict(kind, result, subject, record)
       return result unless checks_placement?(subject) && (result.killed? || result.survived?)
 
-      marks = record && File.exist?(record) ? File.read(record) : ""
+      marks = begin
+        record ? File.read(record) : ""
+      rescue SystemCallError
+        "" # gone, or not readable
+      end
       return result if marks.include?("d")
       return result.with(placement_unknown: true) unless marks.include?("l")
 
@@ -598,7 +602,7 @@ module Mutineer
       file = Tempfile.create(["mutineer-callback-growth", ".log"])
       file.close
       file.path
-    rescue SystemCallError => e
+    rescue SystemCallError, ArgumentError => e # Dir.tmpdir raises the second when no folder takes a file
       # Report only (#479): a temp directory that refuses the file must not stop the run.
       warn "[mutineer] could not create the callback-growth log, so this run does not check " \
            "callback counts after a reload (#479): #{e.message}"

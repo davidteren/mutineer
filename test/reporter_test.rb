@@ -577,6 +577,7 @@ class ReporterTest < Minitest::Test
       assert_equal 1, err.scan("could not check").size, format
       assert_includes err, "could not check that 2 of the 3 scored mutants were in place"
       assert_includes err, "a survived mutant may be one that was never in place"
+      assert_includes err, "no test deletes it"
     end
     assert_empty unrun_err([Mutineer::Result.killed, survivor_result])
   end

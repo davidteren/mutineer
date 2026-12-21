@@ -197,8 +197,9 @@ module Mutineer
       return unless count.positive?
 
       err.puts "[mutineer] Mutineer could not check that #{count} of the #{@agg.covered_count} scored mutants were in " \
-               "place when their tests ran, so a survived mutant may be one that was never in place. The check needs to " \
-               "write a file in the cache folder or the temp folder. --test-command verifies these mutants. This " \
+               "place when their tests ran, so a survived mutant may be one that was never in place. The check needs a " \
+               "mutineer-placement file in the cache folder or the temp folder: check that Mutineer can write one there " \
+               "and that no test deletes it. --test-command verifies these mutants. This " \
                "warning does not change the exit code."
     end
 
