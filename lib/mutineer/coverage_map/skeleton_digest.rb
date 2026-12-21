@@ -15,11 +15,12 @@ module Mutineer
       private
 
       # False in a daemon whose app bundle has no prism gem (#777). A changed
-      # source then has no skeleton, so the run captures every test.
+      # source then has no skeleton, so the run captures every test. Asks for
+      # the method: an app can have a Prism constant of its own.
       #
       # @api private
       # @return [Boolean]
-      def prism? = defined?(::Prism) ? true : false
+      def prism? = defined?(::Prism.parse) ? true : false
 
       # Skeleton digest of each source, by project-relative path. Nil when the
       # file does not parse, or without prism: a partial recapture then does

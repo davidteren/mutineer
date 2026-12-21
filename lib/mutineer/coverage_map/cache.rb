@@ -184,6 +184,8 @@ module Mutineer
 
           skeleton = current_skeletons[rel]
           return "#{printable_path(rel)} cannot be parsed" if skeleton.nil?
+          # Saved without prism (#777), or while the file did not parse.
+          return "the saved map has no record of the shape of #{printable_path(rel)}" if skeletons[rel].nil?
           if skeletons[rel] != skeleton
             return "#{printable_path(rel)} changed outside a method body, or a method body gained or lost lines"
           end

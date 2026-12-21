@@ -1832,23 +1832,32 @@ class DaemonBackendContractTest < Minitest::Test
       map, _verdict, err = daemon_without_prism(root)
       assert_nil map["error"], err
       assert_includes err, "[mutineer] coverage cache: #{Mutineer::CoverageMap::Cache::NO_PRISM}; capturing every test."
+      assert_equal ["price_test.rb"], map["map"]["price.rb:3"]
+
+      # The saved map has no shape to compare once the bundle gets prism.
+      File.write(File.join(root, "price.rb"), File.read(File.join(root, "price.rb")).sub("n + n", "n * 2"))
+      map, _verdict, err = daemon_without_prism(root, blocked: "none")
+      assert_equal ["price_test.rb"], map["map"]["price.rb:3"], err
+      assert_includes err, "[mutineer] coverage cache: the saved map has no record of the shape of price.rb; capturing every test."
     end
   end
 
   # Runs the real daemon in a Ruby where `require "prism"` fails: one coverage
-  # request, then one mutant of price.rb.
+  # request, then one mutant of price.rb. The app has a Prism constant of its own.
   #
   # @param root [String] the app folder.
+  # @param blocked [String] the library that fails to load.
   # @return [Array(Hash, Hash, String)] the coverage reply, the verdict and stderr.
-  def daemon_without_prism(root)
+  def daemon_without_prism(root, blocked: "prism")
     script = <<~RUBY
       module NoPrism
-        def require(name) = name == "prism" ? raise(LoadError, "cannot load such file -- prism") : super
+        def require(name) = name == "#{blocked}" ? raise(LoadError, "cannot load such file -- \#{name}") : super
       end
       Object.prepend(NoPrism)
+      module Prism; end
       require "mutineer/daemon_server"
       Mutineer::DaemonServer.run
-      abort "prism was loaded" if defined?(Prism)
+      abort "prism was loaded" if "#{blocked}" == "prism" && defined?(Prism.parse)
     RUBY
     boot = { cmd: "boot", project_root: root, boot: "boot.rb", framework: "minitest", coverage: true,
              sources: %w[price.rb shelf.rb], tests: %w[price_test.rb shelf_test.rb] }
