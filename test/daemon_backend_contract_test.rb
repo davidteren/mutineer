@@ -1822,43 +1822,48 @@ class DaemonBackendContractTest < Minitest::Test
       end
       File.write(File.join(root, "boot.rb"), "require_relative 'price'\nrequire_relative 'shelf'\n")
 
-      map, verdict, err = daemon_without_prism(root)
+      map, verdict, err = run_real_daemon(root, prism: false)
       assert_nil map["error"], err
       assert_equal({ "price.rb:3" => ["price_test.rb"], "shelf.rb:3" => ["shelf_test.rb"] },
                    map["map"].slice("price.rb:3", "shelf.rb:3"))
       assert_equal "killed", verdict["verdict"], err
 
       File.write(File.join(root, "price.rb"), File.read(File.join(root, "price.rb")).sub("n * 2", "n + n"))
-      map, _verdict, err = daemon_without_prism(root)
+      map, _verdict, err = run_real_daemon(root, prism: false)
       assert_nil map["error"], err
       assert_includes err, "[mutineer] coverage cache: #{Mutineer::CoverageMap::Cache::NO_PRISM}; capturing every test."
       assert_equal ["price_test.rb"], map["map"]["price.rb:3"]
 
       # The saved map has no shape to compare once the bundle gets prism.
       File.write(File.join(root, "price.rb"), File.read(File.join(root, "price.rb")).sub("n + n", "n * 2"))
-      map, _verdict, err = daemon_without_prism(root, blocked: "none")
+      map, _verdict, err = run_real_daemon(root, prism: true)
       assert_equal ["price_test.rb"], map["map"]["price.rb:3"], err
       assert_includes err, "[mutineer] coverage cache: the saved map has no record of the shape of price.rb; capturing every test."
     end
   end
 
-  # Runs the real daemon in a Ruby where `require "prism"` fails: one coverage
-  # request, then one mutant of price.rb. The app has a Prism.parse of its own, which must not run.
+  # Runs the real daemon: one coverage request, then one mutant of price.rb.
+  # Without prism, `require "prism"` fails and the app has a Prism.parse of its
+  # own, which must not run.
   #
   # @param root [String] the app folder.
-  # @param blocked [String] the library that fails to load.
+  # @param prism [Boolean] whether the prism gem loads.
   # @return [Array(Hash, Hash, String)] the coverage reply, the verdict and stderr.
-  def daemon_without_prism(root, blocked: "prism")
-    script = <<~RUBY
+  def run_real_daemon(root, prism:)
+    without_prism = <<~RUBY
       module NoPrism
-        def require(name) = name == "#{blocked}" ? raise(LoadError, "cannot load such file -- \#{name}") : super
+        def require(name) = name == "prism" ? raise(LoadError, "cannot load such file -- prism") : super
       end
       Object.prepend(NoPrism)
-      module Prism; end
-      def Prism.parse(*) = abort("the parser of the app was called") if "#{blocked}" == "prism"
+      module Prism
+        def self.parse(*) = abort("the parser of the app was called")
+      end
+      at_exit { abort "prism was loaded" if defined?(Prism::ParseResult) }
+    RUBY
+    script = <<~RUBY
+      #{without_prism unless prism}
       require "mutineer/daemon_server"
       Mutineer::DaemonServer.run
-      abort "prism was loaded" if "#{blocked}" == "prism" && defined?(Prism::ParseResult)
     RUBY
     boot = { cmd: "boot", project_root: root, boot: "boot.rb", framework: "minitest", coverage: true,
              sources: %w[price.rb shelf.rb], tests: %w[price_test.rb shelf_test.rb] }

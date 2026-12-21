@@ -24,8 +24,8 @@ module Mutineer
 
       # The reason when a source changed and the app's bundle has no prism to
       # compare its shape with (#777).
-      NO_PRISM = "a source changed, and the bundle that runs the tests has no prism gem to compare it with the " \
-                 "saved map (add gem \"prism\" to its Gemfile)"
+      NO_PRISM = "a source changed, and the app's bundle has no prism gem to compare it with the saved map " \
+                 "(add gem \"prism\" to the app's Gemfile)"
 
       # The reason when {#run_inputs_digest} differs from the saved map's.
       RUN_INPUTS_CHANGED = "a --require file, the boot file, the strategy, the load paths or a file in them, " \
