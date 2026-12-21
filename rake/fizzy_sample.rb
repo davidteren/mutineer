@@ -14,7 +14,7 @@ require_relative "../lib/mutineer"
 # runs both by hand; nothing schedules them.
 #
 # The comparison and recording functions take parsed JSON and touch no disk,
-# so the zero-dependency suite tests them without Fizzy.
+# so the Rails-free suite tests them without Fizzy.
 module FizzySample
   # The checkout root: its bin/mutineer runs, and its HEAD is recorded.
   ROOT = File.expand_path("..", __dir__)
