@@ -304,7 +304,7 @@ When it cannot reuse a restored map, it prints one line that says why and ends w
 | An added or removed test that pairs with a source by name (`test/models/card_test.rb` for `app/models/card.rb`) | That the paired tests differ |
 | Another `PARALLEL_WORKERS` value | Both values |
 | A changed source, in a `--daemon` run where the app's bundle has no `prism` gem (possible from Ruby 4.1) | That cause, and the `gem "prism"` fix ([#777](https://github.com/davidteren/mutineer/issues/777)) |
-| A changed source, and a map that a `--daemon` run saved without `prism` | That the map has no record of the file's shape. This run saves it, when its bundle has `prism` ([#777](https://github.com/davidteren/mutineer/issues/777)) |
+| A changed source, and a map saved when Prism could not parse that file, or by a `--daemon` run without `prism` | That the map has no record of the file's shape. This run records it ([#777](https://github.com/davidteren/mutineer/issues/777)) |
 | A commit that is not in the checkout | The commit, and the `fetch-depth: 0` fix |
 
 ## Refresh the baseline

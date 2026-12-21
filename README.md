@@ -177,7 +177,7 @@ This gap is common in rushed tests and tests written by AI agents.
 1. **Parse.** [Prism](https://github.com/ruby/prism), the Ruby parser, parses source files. Mutineer uses only the `prism` gem and the standard library.
 2. **Mutate.** Operators make one change per mutant. Mutineer parses each result again and skips invalid Ruby.
 3. **Map coverage and check unchanged tests.** Each test file runs with coverage to map lines to tests.
-   `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. A fresh capture runs every
+   `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. So does any changed source in a `--daemon` run where the app's bundle has no `prism` gem. A fresh capture runs every
    test alone; a failure stops the run. With a cached map, only the tests that cover the sources run again,
    alone and together, because a mutant runs only those tests. Under `--since` (without `--only`), a reused
    map checks only the tests of the sources that hold a mutant, so a red test outside that set does not stop
