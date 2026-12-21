@@ -198,7 +198,7 @@ module Mutineer
 
       err.puts "[mutineer] Mutineer could not check that #{count} of the #{@agg.covered_count} scored mutants were in " \
                "place when their tests ran, so a survived mutant may be one that was never in place. The check needs a " \
-               "mutineer-placement file in the cache folder or the temp folder: check that Mutineer can write one there " \
+               "mutineer-placement file in the cache folder or the temp folder: check that Mutineer can write and read one there " \
                "and that no test deletes it. --test-command verifies these mutants. This " \
                "warning does not change the exit code."
     end

@@ -503,8 +503,8 @@ module Mutineer
     # `no_coverage` for a `:maybe` selection, as for a mutant that cannot be
     # placed before the run ({Runner.run}). It has no `--matrix` row.
     #
-    # With no "l" there is no evidence: no record could be made or written, a
-    # test deleted it, or the text has no probe. The verdict stays, and the result says that the
+    # With no "l" there is no evidence: no record could be made, written or
+    # read, a test deleted it, or the text has no probe. The verdict stays, and the result says that the
     # placement is unknown, so the reporter warns ({Reporter#report}).
     # Everything else comes back unchanged: an error, a timeout or a
     # `ran_at_load` stays what it is.

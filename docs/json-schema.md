@@ -344,7 +344,7 @@ as `unless method_defined?(:m)` or `respond_to?`, a compound predicate such as `
 `defined?(@x)`. A local variable `||=` runs again on each load, so its methods reload as usual.
 `--strategy redefine` runs a method there that it can name. When the `def` runs again but on another object
 than the tests use, the mutant can still survive falsely (#699 below, and #779). When Mutineer cannot write
-the file that records if the `def` ran (it tries the cache folder, then the temp folder), or a test deletes
+or read the file that records if the `def` ran (it tries the cache folder, then the temp folder), or a test deletes
 that file, the verdict stays, and one warning on stderr says how many scored mutants it could not check.
 In 48,153 Ruby files of installed gems, outside a method body, 392 method guards hold at most 717
 methods and 140 compound predicates hold at most 333 methods (both branches counted). Reload marks only a
