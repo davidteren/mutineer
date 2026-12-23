@@ -1,0 +1,19 @@
+test/isolation_test.rb
+  s_20323eb337c6cd::t_fd003dd68182f7 233,235-238,241-242,244,246-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f16180efc5b6d0dd103218fea4620583bcad5fdf",
+  "prompts": {},
+  "sessions": {
+    "s_20323eb337c6cd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f84c3a34-82ab-4afe-a0d9-128e4dea1b8b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
