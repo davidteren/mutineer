@@ -10,7 +10,7 @@ Updated 2026-12-23.
 
 ## The 1.13.0 release
 - Eight work pull requests are in it: #751, #763, #761, #759, #740, #766, #778 and #783.
-- An agent does steps 1 to 4 of "Releasing" in `AGENTS.md`. A maintainer does steps 5 and 6.
+- A maintainer agreed to this release in chat on 2026-12-23. That yes covers 1.13.0 only, and this file is not an approval. Steps 1 to 4 and the checks before them are in "Releasing" in `AGENTS.md`. A maintainer does steps 5 and 6.
 - #723 and #724 are closed as not planned. #597 and #699 are in `backlog`. #597 needs a decision: build the rule or close it.
 
 ## After 1.13.0
