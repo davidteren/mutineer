@@ -230,18 +230,22 @@ class IsolationTest < Minitest::Test
   # Checks only the child each run started: a child another test left behind
   # is not a fault in Isolation.
   def test_no_zombies_left_behind
-    { "a normal end" => [10, -> { 0 }], "a timeout" => [2, -> { sleep }] }.each do |ending, (timeout, body)|
+    [false, true].each do |hang|
       IO.pipe do |rd, wr|
-        result = Mutineer::Isolation.run(timeout: timeout) do
-          wr.syswrite(Process.pid.to_s)
-          body.call
+        result = Mutineer::Isolation.run(timeout: hang ? 2 : 10) do
+          wr.syswrite("#{Process.pid}\n")
+          sleep if hang
+          0
         end
         wr.close
-        pid = Integer(rd.read)
+        # One line, not up to EOF: a child left alive holds the pipe open.
+        pid = Integer(rd.gets)
 
-        assert_equal ending == "a timeout", result.timeout?
+        assert_equal hang, result.timeout?
         # An unreaped child is still ours, so waitpid would find it.
-        assert_raises(Errno::ECHILD, "child left after #{ending}") { Process.waitpid(pid, Process::WNOHANG) }
+        assert_raises(Errno::ECHILD, "child left after #{hang ? 'a timeout' : 'a normal end'}") do
+          Process.waitpid(pid, Process::WNOHANG)
+        end
       end
     end
   end
