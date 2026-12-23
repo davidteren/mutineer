@@ -213,7 +213,7 @@ Minitest seed, or for RSpec the pinned seed, `SPEC_OPTS`, and the project's `.rs
 A run does not reuse the saved map, in full or in part, and captures every test, when one of these changed
 since the run that saved it:
 
-- a source, other than the method-body edit above (an added or edited test recaptures only that test);
+- a source, other than the method-body edit above (an added or edited test recaptures only that test). In a `--daemon` run where the app's bundle has no `prism` gem, any changed source captures every test until you add `gem "prism"` to the app's Gemfile (1.13.0, [#777](https://github.com/davidteren/mutineer/issues/777)). A source that changes after that can still cause one full capture, because the saved map has no record of its shape;
 - the boot file, a `--require` file, or a Ruby file that the tests loaded;
 - a file under a `load_path` directory, Ruby or not, except the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files, and the files in a folder reached through a symlink, which the cache does not enter, or the order of those
   directories (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548));
@@ -285,7 +285,8 @@ These changes are not seen, and the map is reused ([#602](https://github.com/dav
   project root (the cache, the baseline), the cache file in another `--cache-dir`, the `--output` report, the
   `--baseline` file, the `--coverage-from` file, the file-swap locks and `.mutineer-backup` files beside each
   source, the mutant temp files (`mutineer_mutant…` or `mutineer_daemon…`, ending in `.rb`) beside each source,
-  and the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project. A
+  the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project, and
+  the placement record of a reload mutant (`mutineer-placement…`, ending in `.log`) in the cache folder. A
   project whose tests read one of these files keeps the gap for it. The exception is such a file outside the
   root `.mutineer/` folder (the report, the baseline, the `--coverage-from` file, or the cache file in another
   `--cache-dir`) whose path is not UTF-8: git lists it and it cannot be fingerprinted, so every run captures

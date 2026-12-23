@@ -5,8 +5,11 @@ Conventions for any agent or contributor changing this repo. (Usage docs for
 
 ## Non-negotiables
 
-- **Zero runtime dependencies — Prism + stdlib only.** Never add a runtime gem.
-  Dev-only deps (minitest, rake, yard) are fine. Ruby **≥ 3.4** (Prism ships with it).
+- **One runtime dependency, `prism`; the rest is stdlib.** Never add another
+  runtime gem. Dev-only deps (minitest, rake, yard) are fine. Ruby **≥ 3.4**. Ruby 3.4 and
+  4.0 ship Prism as a default gem. From 4.1 a bundle has it only when it asks for it, so
+  the gemspec declares it (#777). The `--daemon` process runs in the app's bundle,
+  which can lack it, so code it loads must work without Prism.
 - **No `eval`.** Removed in 0.6.1 (supply-chain scanner flag). The redefine strategy
   `load`s a tempfile snippet instead — don't reintroduce `eval`.
 - **Least astonishment.** Names match behaviour, no hidden side effects, explicit
@@ -42,7 +45,7 @@ bundle exec ruby -Ilib -Itest test/cli_test.rb
 The full gate, for the push level:
 
 ```sh
-bundle exec rake test                          # zero-dep suite
+bundle exec rake test                          # Rails-free suite
 ruby -Ilib -e 'require "mutineer"'             # load smoke
 bundle exec rake yard:strict                    # 100% documented — see below
 ```
@@ -55,7 +58,7 @@ BUNDLE_GEMFILE=gemfiles/minitest6.gemfile bundle install
 BUNDLE_GEMFILE=gemfiles/minitest6.gemfile bundle exec rake test
 ```
 
-Ruby 3.4 and 4.0 ship Prism 1. For changes to parsing or parse errors, also
+The default `Gemfile` pins Prism 1 on Ruby 3.4 and 4.0. For changes to parsing or parse errors, also
 run the suite on Prism 2. The variable makes a skipped Prism 2 test fail:
 
 ```sh
@@ -69,7 +72,7 @@ MUTINEER_REQUIRE_PRISM_ERRORS=1 BUNDLE_GEMFILE=gemfiles/prism2.gemfile bundle ex
   or CI fails. The task reads the source and writes no files. `bundle exec rake yard`
   writes the HTML to `doc/` when you want to read it.
 - **Rails-dependent tests run via `bundle exec rake test:daemon`**, never the
-  zero-dep default. The gem's own suite stays Rails-free; `test/fixtures/rails_app`
+  Rails-free default. The gem's own suite stays Rails-free; `test/fixtures/rails_app`
   has its OWN bundle. `rake test:daemon` runs in the rails-integration CI job.
 - Subprocesses use plain `bundle exec` — never hardcode `rbenv exec` (breaks CI and
   non-rbenv users).
@@ -97,7 +100,7 @@ independent of Node and Playwright. CI runs these checks in `website browser tes
 
 ## CI gates that block merge
 
-`yard:strict` · `test` (×2 OS) · `test (minitest 6)` · `test (ruby 3.4, prism 2)` · `rails dogfood` + daemon integration · `website browser tests` · socket/gitguardian.
+`yard:strict` · `test` (Ruby 3.4 on 2 OS, 4.0 and 4.1 on Linux) · `test (minitest 6)` · `test (ruby 3.4, prism 2)` · `rails dogfood` + daemon integration · `website browser tests` · socket/gitguardian.
 
 Today branch protection on `main` requires only `test (ruby 3.4 on
 ubuntu-latest)`, `test (ruby 3.4 on macos-latest)`, `yard strict (ruby 3.4)`

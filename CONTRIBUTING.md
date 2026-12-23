@@ -9,7 +9,7 @@ You need Ruby 3.4 or later, on Linux or macOS.
 
 ```sh
 bundle install
-bundle exec rake test          # the zero-dependency suite, about 6 minutes
+bundle exec rake test          # the Rails-free suite, about 6 minutes
 bundle exec rake yard:strict   # documentation check, about 5 seconds, writes no files
 ```
 
@@ -54,8 +54,8 @@ against `main`.
   ones too. `rake yard:strict` fails without it.
 - A line in `CHANGELOG.md` under "Unreleased" when users can see the change.
 - `Closes #N` in the description when it fixes an issue.
-- No new runtime gem and no `eval`. The gem uses Prism and the Ruby standard
-  library only. Development gems such as Minitest, Rake, and YARD are allowed.
+- No new runtime gem and no `eval`. The gem uses the `prism` gem and the Ruby
+  standard library only. Development gems such as Minitest, Rake, and YARD are allowed.
 
 ## What you can skip
 

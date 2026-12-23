@@ -5,7 +5,6 @@ require "digest"
 require "fileutils"
 require "rbconfig"
 require "coverage"
-require "prism"
 require "set"
 require_relative "minitest_integration"
 require_relative "minitest_failure_report"
@@ -42,6 +41,16 @@ module Mutineer
   # Keys are "file:line" strings (relative to project_root) everywhere, in
   # memory and on disk, so load/save needs no key transformation.
   class CoverageMap
+    # False when the prism gem does not load: the daemon loads this file in the
+    # app's bundle, which can lack it (#777). Only the partial recapture needs
+    # it. Not a check for a Prism constant, because an app can define its own.
+    PRISM_LOADED = begin
+      require "prism"
+      true
+    rescue LoadError
+      false
+    end
+
     include FailedTestBlame
     include CaptureReuse
     include Capture
@@ -117,7 +126,7 @@ module Mutineer
     # no longer matches.
     LOAD_LINE_PAIRS = "load_line_pairs"
 
-    attr_reader :project_root, :failed_test_files, :failed_clean_tests, :failed_clean_details,
+    attr_reader :project_root, :cache_dir, :failed_test_files, :failed_clean_tests, :failed_clean_details,
                 :phase_a_ran, :map
 
     # Clean checks that hit their deadline, keyed like {#failed_clean_tests},
