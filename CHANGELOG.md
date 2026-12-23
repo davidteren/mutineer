@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format is based on
   A SIGKILL to Mutineer and its workers left a mutant that never ends running alone, with its test database open. The test process now checks that the worker that started it is still there, and ends itself and what the test started when it is not. Test processes under `--daemon`, coverage capture and the clean check already did this.
 - **A signal that arrives while Mutineer reads from a child process no longer ends the run.**
   Rarely, such a read failed with `Errno::EINTR`. In an in-process run that error stopped Mutineer. In the other reads it dropped the cause of an errored mutant, or the rest of the output. Mutineer now reads again.
+- **Folder sources outside the project root now follow the test folder rules (#707).**
+  `mutineer run` counts the files it leaves out there on the same stderr line as those inside the project. When the path from the project root to the folder goes through a folder named `app` or `lib`, only the `--test` rules apply.
 
 ## [1.13.0] - 2026-12-23
 
