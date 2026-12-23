@@ -30,6 +30,26 @@ class OutputFilterTest < Minitest::Test
     Mutineer::Redaction.extra_urls = []
   end
 
+  # Both read loops: the one that runs until the pipe closes, and the last
+  # read after {OutputFilter.uninstall}.
+  def test_the_copier_goes_on_after_a_signal
+    [false, true].each do |stopping|
+      rd, wr = IO.pipe
+      wr.write("a line\n")
+      wr.close
+      out = +""
+      filter = Mutineer::OutputFilter
+      saved = %i[@readers @stopping].to_h { |name| [name, filter.instance_variable_get(name)] }
+      filter.instance_variable_set(:@readers, { interrupt_first_read(rd) => :stderr })
+      filter.instance_variable_set(:@stopping, stopping)
+      filter.stub(:emit, ->(_stream, text) { out << text }) { filter.send(:drain) }
+      assert_equal "a line\n", out, "stopping: #{stopping}"
+    ensure
+      saved&.each { |name, value| filter.instance_variable_set(name, value) }
+      rd&.close
+    end
+  end
+
   def test_copies_stdio_and_a_fork_child_through_redaction
     ENV["DATABASE_URL"] = "postgres://u:s3cret@h/db"
     out, err = captured do

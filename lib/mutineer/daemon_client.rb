@@ -569,6 +569,8 @@ module Mutineer
 
         ready, pending = Redaction.take_redactable(pending, flush: false)
         writable &&= write_redacted(ready) if writable && !ready.empty?
+      rescue Errno::EINTR # a signal cut the read short; read again
+        next
       end
       if writable && !pending.empty?
         ready, = Redaction.take_redactable(pending, flush: true)

@@ -334,6 +334,18 @@ class DaemonRedactionTest < Minitest::Test
     refute_includes out, "s3cret"
   end
 
+  def test_daemon_stderr_drain_goes_on_after_a_signal
+    errio = StringIO.new
+    client = Mutineer::DaemonClient.new(boot: {}, app_root: Dir.tmpdir, errio: errio)
+    rd, wr = IO.pipe
+    wr.write("a line\n")
+    wr.close
+    client.send(:drain_stderr, interrupt_first_read(rd))
+    assert_equal "a line\n", errio.string
+  ensure
+    rd&.close
+  end
+
   # A long line is scanned once its newline arrives, not on every 4 KiB read,
   # so the drain stays linear in the line length. The line is larger than
   # any pipe buffer, so the reads really come in pieces.

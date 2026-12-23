@@ -1358,7 +1358,7 @@ module Mutineer
       out.puts format("Total:        %-6d  Killed:        %d", @agg.total, @agg.killed_count)
       out.puts format("Survived:     %-6d  No coverage:   %d", @agg.survived_count, @agg.no_coverage_count)
       out.puts format("Skipped:      %-6d  Errored:       %d", @agg.skipped_invalid_count, @agg.errored_count)
-      out.puts format("Timeout:      %-6d  (over the per-mutant time limit)", @agg.timeout_count)
+      out.puts format("Timeout:      %-6d  (over the time limit)", @agg.timeout_count)
       # A broken harness, not a coverage gap: report it distinctly from No coverage.
       out.puts format("Uncapturable: %-6d  (tests failed to run)", @agg.uncapturable_count)
       # Not broken: the strategy cannot load these where the tests call them (no

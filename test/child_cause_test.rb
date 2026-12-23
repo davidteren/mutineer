@@ -16,6 +16,15 @@ class ChildCauseTest < Minitest::Test
                  Mutineer::ChildCause.line(RuntimeError.new("\n  \nMigrations are pending.\nrun bin/rails db:migrate"))
   end
 
+  def test_read_goes_on_after_a_signal
+    rd, wr = IO.pipe
+    wr.write("RuntimeError: boom\n")
+    wr.close
+    assert_equal "RuntimeError: boom", Mutineer::ChildCause.read(interrupt_first_read(rd))
+  ensure
+    rd&.close
+  end
+
   def test_line_is_the_class_alone_without_a_message
     assert_equal "IOError", Mutineer::ChildCause.line(IOError.new)
     assert_equal "IOError", Mutineer::ChildCause.line(IOError.new(""))
