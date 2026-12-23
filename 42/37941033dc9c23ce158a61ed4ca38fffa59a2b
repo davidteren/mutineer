@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_f6a3fb870e7b93::t_9e1505014ea978 13-14
+lib/mutineer/isolation.rb
+  s_f6a3fb870e7b93::t_f811e958853669 15,67,76-77
+test/isolation_test.rb
+  s_f6a3fb870e7b93::t_dddee71e8d054e 169-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4237941033dc9c23ce158a61ed4ca38fffa59a2b",
+  "prompts": {},
+  "sessions": {
+    "s_f6a3fb870e7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "365c2828-40bd-49bb-9c64-97af4cd74914",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
