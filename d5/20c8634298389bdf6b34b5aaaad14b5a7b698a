@@ -1,0 +1,16 @@
+.github/workflows/tmp-stress.yml
+  h_e8a5bb9272fa34 1-24
+old_helper.rb
+  h_e8a5bb9272fa34 1-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d520c8634298389bdf6b34b5aaaad14b5a7b698a",
+  "prompts": {},
+  "humans": {
+    "h_e8a5bb9272fa34": {
+      "author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

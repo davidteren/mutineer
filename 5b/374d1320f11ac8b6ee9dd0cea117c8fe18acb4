@@ -1,0 +1,21 @@
+.github/workflows/tmp-stress.yml
+  s_f6a3fb870e7b93::t_634c44165fed2c 1-19
+stress.rb
+  s_f6a3fb870e7b93::t_8960b491ec23dc 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5b374d1320f11ac8b6ee9dd0cea117c8fe18acb4",
+  "prompts": {},
+  "sessions": {
+    "s_f6a3fb870e7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "365c2828-40bd-49bb-9c64-97af4cd74914",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
