@@ -221,9 +221,9 @@ class CoverageMapWorkTreeTest < Minitest::Test
                                                                      ->(t) { t.write("lib/shelf.rb", "class Shelf\n  def self.size\n    2 + 1\n  end\nend\n") },
                                                                      ->(t) { t.commit_all }],
     "a run test is edited" => [:partial, nil, nil, ->(t) { t.write("test/shelf_test.rb", "#{File.read(t.path('test/shelf_test.rb'))}# c\n") }],
-    # A loaded Ruby file is left to the dependency check: it captures every
-    # test with no reason line, as before #595 (limit #603).
-    "a Ruby file a test loads is edited" => [:full, nil, nil, ->(t) { t.write("lib/util.rb", "module Util\n  def self.one = 1 * 1\nend\n") }],
+    # A loaded Ruby file is left to the dependency check, whose line names
+    # it (#558).
+    "a Ruby file a test loads is edited" => [:full, "lib/util.rb", nil, ->(t) { t.write("lib/util.rb", "module Util\n  def self.one = 1 * 1\nend\n") }],
     "an edited view with the assume-unchanged flag" => [:full, "app/views/show.html.erb", nil,
                                                         lambda { |t|
                                                           t.git(t.path(""), "update-index", "--assume-unchanged", "app/views/show.html.erb")
@@ -254,7 +254,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       run = build
       assert_equal expect, kind(run), name
       if named
-        assert_includes run.err, "coverage cache: #{named} changed since the saved map", name
+        assert_match(/coverage cache: #{Regexp.escape(named)} changed (since |or is gone since the saved map)/, run.err, name)
         assert_includes run.err, "capturing every test.", name
       else
         refute_includes run.err, "capturing every test", name
@@ -313,7 +313,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
     edit_cache { |data| data["work_tree"]["commit"] = "--output=#{pwned}" }
     run = build
     assert_equal :full, kind(run)
-    assert_empty lines(run)
+    assert_equal ["[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; capturing every test."], lines(run)
     refute_path_exists pwned
   end
 
@@ -389,7 +389,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       edit_cache { |data| data["work_tree"]["dirty"][bad] = "x" }
       run = build
       assert_equal :full, kind(run), bad
-      assert_empty lines(run), bad
+      assert_equal ["[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; capturing every test."], lines(run), bad
     end
   end
 
@@ -536,7 +536,8 @@ class CoverageMapWorkTreeTest < Minitest::Test
     assert_equal :full, kind(build)
   end
 
-  def test_a_cache_with_no_or_a_malformed_work_tree_record_captures_every_test_with_no_line
+  # It says why (#558).
+  def test_a_cache_with_no_or_a_malformed_work_tree_record_captures_every_test_and_says_why
     [->(data) { data.delete("work_tree") }, ->(data) { data["work_tree"]["dirty"] = [] },
      ->(data) { data["work_tree"] = "abc" }].each_with_index do |change, i|
       teardown
@@ -546,7 +547,8 @@ class CoverageMapWorkTreeTest < Minitest::Test
       edit_cache(&change)
       run = build
       assert_equal :full, kind(run), i
-      assert_empty lines(run), i
+      assert_equal ["[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; " \
+                    "capturing every test."], lines(run), i
     end
   end
 
@@ -561,16 +563,19 @@ class CoverageMapWorkTreeTest < Minitest::Test
     assert_equal :full, kind(run, tests)
     assert_equal [format(CHANGED, "test/shelf_test.rb")], lines(run)
 
-    # A source of the saved map is in its loaded files too: the capture
-    # loads every source. So the dependency check catches this edit, with no
-    # reason line (limit #603).
+    # A source of the saved map that this run leaves out: the source list
+    # differs, so the run captures every test, and its reason line names
+    # the dropped file.
     teardown
     setup
     write_app
     build
     assert_includes JSON.parse(File.read(path(".mutineer/coverage.json")))["dependencies"].keys, "lib/shelf.rb"
     write("lib/shelf.rb", "class Shelf\n  def self.size\n    2 + 1\n  end\nend\n")
-    assert_equal :full, kind(build(sources: ["lib/card.rb"]))
+    run = build(sources: ["lib/card.rb"])
+    assert_equal :full, kind(run)
+    assert_includes lines(run), "[mutineer] coverage cache: the run's source list differs from the saved map " \
+                                "(it drops lib/shelf.rb); capturing every test."
   end
 
   # The cache folder is the project root: its coverage.json and the temporary
@@ -590,6 +595,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       "lib/.mutineer/file-swap-locks/abc" => :hit, "report.json" => :hit,
       "lib/.mutineer_mutant20261127-1-abc.rb" => :hit, "lib/card.rb.mutineer-backup" => :hit,
       "tmp2/mutineer-callback-growth20261127-1-abc.log" => :hit, "tmp2/mutineer-callback-growth.log" => :full,
+      "cov/mutineer-placement20261127-1-abc.log" => :hit, "cov/mutineer-placement.log" => :full,
       "app/.mutineer.yml" => :full, "test/.mutineer/options.yml" => :full
     }.each do |rel, expect|
       teardown
@@ -863,5 +869,48 @@ class CoverageMapWorkTreeTest < Minitest::Test
     tests = TESTS + ["test/z_test.rb"]
     build_with_edit(tests)
     assert_equal :full, kind(build(tests: tests), tests)
+  end
+
+  # #558, the CI flow: main saves its map, a pull request clone restores it,
+  # and the pull request commit changes one source and nothing else.
+  # Returns the run on the clone.
+  def pull_request_run(edits)
+    write_app
+    build
+    pr = File.join(@tmp, "pr")
+    git(@tmp, "clone", "-q", @root, pr)
+    git(pr, "checkout", "-qb", "feature")
+    edits.each { |rel, text| File.write(File.join(pr, rel), text) }
+    commit_all(pr, "pull request")
+    # The cache restore runs after the checkout, as actions/cache does.
+    FileUtils.cp_r(path(".mutineer"), pr)
+    [pr, build(root: pr, mutant_sources: %w[lib/shelf.rb])]
+  end
+
+  # A method-body edit that keeps the line count, so only the tests that
+  # cover lib/shelf.rb capture again. An edit that adds a line changes the
+  # skeleton and captures every test (#597, reverted in #741).
+  SHELF_BODY_EDIT = "class Shelf\n  def self.size\n    2 + 1\n  end\nend\n"
+
+  # A method-body edit recaptures only the tests that
+  # cover that source, and the map equals a fresh capture of the clone.
+  def test_a_pull_request_clone_reuses_mains_map_and_recaptures_one_source
+    pr, run = pull_request_run("lib/shelf.rb" => SHELF_BODY_EDIT)
+    assert_equal ["test/shelf_test.rb"], run.captured
+    assert_includes lines(run), "[mutineer] coverage cache: recaptured 1 of 3 test files; kept 2."
+    refute(lines(run).any? { |line| line.include?("capturing every test") }, run.err)
+    full = build(root: pr, cache: ".mutineer/fresh").map
+    assert_equal full.map, run.map.map
+    assert_equal full.load_lines, run.map.load_lines
+  end
+
+  # The same pull request also edits a file a test loads that is not a
+  # source: every test is captured, and the line names that file.
+  def test_a_pull_request_that_edits_a_loaded_helper_captures_every_test_and_names_it
+    _pr, run = pull_request_run("lib/shelf.rb" => SHELF_BODY_EDIT,
+                                "lib/util.rb" => "module Util\n  def self.one = 1 * 1\nend\n")
+    assert_equal :full, kind(run)
+    assert_equal ["[mutineer] coverage cache: lib/util.rb changed or is gone since the saved map; it is not one " \
+                  "of the run's sources, and Mutineer cannot tell which tests load it; capturing every test."], lines(run)
   end
 end

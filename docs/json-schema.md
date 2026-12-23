@@ -15,7 +15,7 @@ wall-clock values `timing` and each entry's `seconds` change from run to run (sc
 
 ## Versioning contract
 
-The top-level `schema_version` (a string, e.g. `"1.13"`) follows these rules:
+The top-level `schema_version` (a string, e.g. `"1.14"`) follows these rules:
 
 - **Additive changes** (new keys on existing objects, new top-level keys) bump the **minor** version
   (`1.0` → `1.1`). Existing keys keep their meaning. Consumers MUST ignore unknown keys.
@@ -40,13 +40,13 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 
 ```jsonc
 {
-  "schema_version": "1.13",
+  "schema_version": "1.14",
   "summary":      { /* run totals, see below */ },
   "survivors":    [ /* mutants the suite failed to catch; review for test gaps or equivalent behaviour */ ],
   "killed":       [ /* mutants a test caught; ids for joining runs (#361) and the diff (#498) */ ],
   "no_coverage":  [ /* mutants on lines no test exercises, or a continuation whose sentinel the tests did not write (#254, #289, #345) */ ],
   "uncapturable": [ /* mutants whose would-be test errored during coverage capture */ ],
-  "unplaceable":  [ /* mutants the strategy cannot load where the tests call them; not run; with the diff (#498) */ ],
+  "unplaceable":  [ /* mutants the strategy cannot load where the tests call them; not run, or run and then found not placed (reload, #712); with the diff (#498) */ ],
   "ran_at_load":  [ /* mutants on a line that ran while the app or class loaded, or in a block whose call did (#493); no verdict; with the diff (#498) */ ],
   "no_verdict":   [ /* mutants that were attempted and produced no verdict; with the diff (#526) */ ],
   "ignored":      [ /* mutants the user suppressed (equivalent mutants) */ ],
@@ -66,9 +66,9 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 | `total` | int | Classified results included in this report, across all statuses. With `--fail-fast`, unscheduled candidates are omitted, so this is not the full generated candidate count. Mutants in sources with no paired test are not in `total`. |
 | `killed` | int | Mutants a test caught (suite went red). |
 | `survived` | int | Mutants no test caught. Review each for a missing test or equivalent behaviour. |
-| `no_coverage` | int | Mutants on a line no test exercises (excluded from score). Also a mutant on a later line of a multi-line statement (#254, #289) — the right side of `a &&` on its own line, or a call inside a one-line block — when the tests of that statement did not kill it and the probe did not see the mutated expression return during a test (#345). The probe is a sentinel the child writes the first time that expression returns during a test; a load-time call and a raise inside the expression do not write it. Mutineer ran the tests that ran the statement's other lines (for a one-line block, the first or last line, never the `def` line). A survivor the probe saw return is `survived` and counts in the score. The probe covers a trailing operator, a method chain, a multi-line argument, a hash entry, and a heredoc interpolation. |
+| `no_coverage` | int | Mutants on a line no test exercises (excluded from score). Also a mutant on a later line of a multi-line statement (#254, #289) — the right side of `a &&` on its own line, or a call inside a one-line block — when the tests of that statement did not kill it and the probe did not see the mutated expression return during a test (#345), or when reload did not place it (#712, see `unplaceable[]` below). The probe is a sentinel the child writes the first time that expression returns during a test; a load-time call and a raise inside the expression do not write it. Mutineer ran the tests that ran the statement's other lines (for a one-line block, the first or last line, never the `def` line). A survivor the probe saw return is `survived` and counts in the score. The probe covers a trailing operator, a method chain, a multi-line argument, a hash entry, and a heredoc interpolation. |
 | `uncapturable` | int | Mutants whose covering test errored during capture — a broken harness, not a gap (excluded). |
-| `unplaceable` | int | Mutants the strategy cannot load where the tests call them, so they were not run (excluded): under `--strategy redefine`, a method whose class or module cannot be named statically, or any method in a concern's `included` or `prepended` block; under `--strategy reload`, some methods in such a block, and the methods of the reload cause table under `unplaceable[]` below (#492, #504, #528, #529, #543). Not part of `no_verdict`, so they do not fail `--threshold`. Additive key (schema `1.7`). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
+| `unplaceable` | int | Mutants the strategy cannot load where the tests call them, so they have no verdict (excluded). These were not run: under `--strategy redefine`, a method whose class or module cannot be named statically, or any method in a concern's `included` or `prepended` block; under `--strategy reload`, some methods in such a block, and the methods of the reload cause table under `unplaceable[]` below (#492, #504, #528, #529, #543). The one exception is the last cause of that table: reload finds it only when the mutant runs, so those mutants ran their tests (#712). Not part of `no_verdict`, so they do not fail `--threshold`. Additive key (schema `1.7`). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
 | `ran_at_load` | int | Mutants on a method-body line that ran while the app booted or the class loaded, before the mutant was applied (excluded). A test can check a value the original code computed then, so a survivor there is not trusted, and a line that only ran at load is not a coverage gap. A kill stays a kill. After 1.9.0, an in-process or `--daemon` run also counts a survivor in a block or lambda literal here when the call that holds the block ran at load and the mutated expression did not return during a test. The line of such a mutant need not have run at load (#493). Not part of `no_verdict`, so they do not fail `--threshold`. `--test-command` re-runs the load and verifies them. Additive key (schema `1.7`). |
 | `skipped_invalid` | int | Mutants that didn't re-parse and were never run (excluded). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
 | `declined` | int | Candidates the operators found and did not mutate, so they are not in `total`: a heredoc the edit would split, a string with no quotes of its own (a heredoc line, a `%(...)` part, a `%w[]` element, a regex, backtick or interpolated-symbol part) that `literal_mutation` cannot empty (#469), or an equivalent skip listed on the [equivalent-skips page](equivalent-skips.md). Counted per operator, so a candidate two operators decline counts twice. Counted before `# mutineer:disable-line` and `ignore:` apply. `--only` narrows it; `--since` does not. Additive key (schema `1.9`, #291). |
@@ -79,11 +79,12 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 | `timeout` | int | Mutants whose run exceeded the per-mutant timeout (excluded). |
 | `ignored` | int | Mutants suppressed via `# mutineer:disable-line` or `.mutineer.yml` `ignore:` (excluded). Under `--since`, only those on changed lines. |
 | `dropped` | int | Repeats of a kept mutant that were not run (#159, #275). Two edits on one line that produce the same source count once. The same mutated source on two start lines stays as two mutants, and `--since` keeps each by its own start line. Not in `total` and not in the score. Each id is on the kept mutant's `copies`. Count each dropped copy once. The same `copies` list is repeated when one mutant is in two arrays: an uncapturable mutant is in `uncapturable[]` and `no_verdict[]`, and a new baseline survivor is in `survivors[]` and `baseline.new_survivors[]`. Summing `copies` across every array counts those ids twice. `--since` and `--only` narrow the count. `--fail-fast` counts only copies of mutants in this report. A mutant that did not re-parse has no row, so its repeats are not counted. Additive key (schema `1.10`, #374). |
-| `attempted` | int | Mutants actually run: `killed + survived + no_verdict`. **Not** `total` — no-coverage, skipped and ignored mutants are not counted as attempted (a #254 or #289 no-coverage mutant did run its statement's tests; #345 keeps it no-coverage only when the mutated expression did not return during a test). |
+| `attempted` | int | Mutants actually run: `killed + survived + no_verdict`. **Not** `total` — no-coverage, skipped and ignored mutants are not counted as attempted (a #254 or #289 no-coverage mutant did run its statement's tests; #345 keeps it no-coverage only when the mutated expression did not return during a test, or reload did not place it, #712). An `unplaceable` mutant is not attempted either, also when reload ran its tests first (#712). |
 | `no_verdict` | int | Attempted mutants that produced no verdict: `errored + timeout + uncapturable`. The completeness gate is `no_verdict / attempted`. |
 | `score` | float \| null | `killed / (killed + survived) * 100`, rounded. **`null`** when the denominator is empty (no covered mutants) — never `0.0`. |
 | `scoped` | bool | `true` when the run was diff-scoped (`--since`): the score covers only the changed-line mutants, so it is not comparable to a full-run score. A scoped CURRENT run skips `--baseline`'s score-drop check (new-survivor detection still applies); a scoped report is REFUSED as a baseline (exit 2) because survivors outside its diff would read as new regressions. Additive key (absent in reports from older versions; treat absent as `false`). |
 | `tests_narrowed` | bool | `true` when `since_paired_tests` gave this run fewer test files than pairing found (see "Tests of the changed sources" in `cli.md`). A mutant that only a dropped test reaches shows as `survived` or `no_coverage`, so do not compare the score with a full run's. It marks only this cut of the test file list: an explicit `--test` list, a `--test-command` run, and the choice of covering tests for each mutant leave it `false`. It is `true` only in a run where `scoped` is also `true`. Absent in older reports: treat absent as unknown, because 1.10.0 (schema `1.11`) could narrow a run without this key. Additive key (schema `1.12`, #552). |
+| `narrowed_clean_failed` | array of string \| null | The test files of a `--since` clean check that failed when they ran together, while the test files of every source then passed together, so the run went on (#722). The stderr warning `[mutineer] clean check: the N test files of the sources that hold a mutant failed together, …` names the same case. A mutant that runs several of these files together can count as `killed` by mistake, so a kill of such a mutant, and the score, can be too high. Project-relative paths, sorted. `null` when that did not happen: the narrowed set passed, the run was not narrowed, or the run stopped on a red clean check. It is also `null` when a program calls the reporter without it; the CLI always passes it. It changes no verdict, score or exit code. Additive key (schema `1.14`, #728). |
 | `id_format` | int | The mutant id format. `2` means ids include the project-relative file path (1.3 and later). **Read this key, not `schema_version`, to learn the id format.** Absent in older reports: treat absent as the old format, whose ids did not include the path and can collide across files. Additive key (schema `1.4`). |
 | `legacy_id_matches` | object | `{ ignore, baseline }`, two ints. `ignore` counts `.mutineer.yml` `ignore:` entries in the old id format that matched this run (replace them with the new ids the run prints). `baseline` counts survivors that matched an old-format `--baseline` only through their old id (regenerate the baseline). Both are `0` when nothing old matched. Old-format matching is removed in 2.0. Additive key (schema `1.4`). |
 | `unmatched_ignores` | array of string | `ignore:` ids that matched no mutant in this run's sources and operators, in file order, each id once. A dropped repeat of an edit counts as matched. An old-format id that still matches is not listed (`legacy_id_matches` counts it). Empty when every loaded entry matched, when `ignore:` is empty, or under `--only`. `--only` narrows methods before matching, so an empty list there does not mean every entry matched. `--since` does not add ids: matching happens before the diff narrows the run. A run of some files lists entries those files and operators do not match. A source that was passed and then skipped for lack of a paired test still counts, so `run` and `run --dry-run` agree. stderr says the list covers only that run. The exit code stays 0. `mutineer migrate --dry-run` over every source lists the same kind of entry and exits 1. Additive key (schema `1.10`, #377). |
@@ -131,7 +132,7 @@ on Mutineer's own self-check run, 233 killed diffs added 52,242 bytes to a 53,46
 Each entry is `{ subject, file, line, operator, token, id }`, sorted by
 `(file, line, operator, id)`. `unplaceable[]` and `ran_at_load[]` entries also carry `diff`, as
 `killed[]` does, so a consumer can run those mutants itself (additive key, schema `1.11`, #498).
-`no_coverage[]` and `uncapturable[]` entries have no `diff`. An uncapturable mutant's `no_verdict[]` entry has it, with `diff_base64` when the source needs it (#526, #518). `no_coverage` is a coverage gap: no test runs the line, or (#254, #289, #345) the tests that run a later line's statement did not kill the mutant and the probe did not see the mutated expression return during a test, so only a return of that expression that survives, or a test that kills it, clears the entry; `uncapturable` means the test that
+`no_coverage[]` and `uncapturable[]` entries have no `diff`. An uncapturable mutant's `no_verdict[]` entry has it, with `diff_base64` when the source needs it (#526, #518). `no_coverage` is a coverage gap: no test runs the line, or (#254, #289, #345) the tests that run a later line's statement did not kill the mutant and the probe did not see the mutated expression return during a test, so only a return of that expression that survives, or a test that kills it, clears the entry (under reload, not when the mutant load did not define its method, #712: the last cause in the table below); `uncapturable` means the test that
 should cover the line errored while capturing coverage (fix the harness, not the test). `unplaceable` (schema
 `1.7`) means a `--strategy redefine` run did not run the mutant because its method's class or module cannot be
 named statically (an anonymous `Class.new`, a relative path such as `User::Permission` inside a namespace,
@@ -174,11 +175,15 @@ explained below.
 | Under `--strategy reload` and `--daemon`, a method is `unplaceable` when it is | Why reload cannot place it | What runs it |
 |---|---|---|
 | in the block of a class statement's superclass call, such as `class X < Struct.new(:a) do ... end` (#492) | Reload keeps the live superclass, so that block does not run again (#576). Redefine has no named owner for it. | `--test-command` |
-| in the value of a constant set with `\|\|=`, or in code under `unless defined?(X)` or `if !defined?(X)` that defines `X` (#529) | The first load set the constant, so a second load skips the code. Other guards are not marked (#573). | `--strategy redefine`, `--test-command` |
+| in the value of a constant set with `\|\|=` (#529) | The first load set the constant, so a second load skips the code. | `--strategy redefine`, `--test-command` |
+| in the value of an instance, class or global variable set with `\|\|=`, such as `@row \|\|= begin def x; end end`, inside a method body too (#573) | Reload cannot know if code set the variable before the mutant load. When it did, the load skips the code. Redefine also cannot place a method in a builder with no name, such as `@row \|\|= Struct.new(:v) do ... end`. | `--strategy redefine` (a method it can name), `--test-command` |
+| in code that a guard skips once `X` is defined, when that code defines `X` (#529, #573). The guard is `unless defined?(X)`, `if !defined?(X)`, the `else` branch of `if defined?(X)` (a ternary too), `defined?(X) \|\| ...`, `!defined?(X) && ...`, or the same forms with `const_defined?(:X)` or `const_defined?("A::X")`. The code defines `X` with a class, module or constant write, or with `const_set(:X, ...)` | The first load defined `X`, so a second load skips the code. | `--strategy redefine`, `--test-command` |
+| in or after a top-level statement that runs a `return` once `X` is defined, such as `return if defined?(X)`, `defined?(X) and return` or `!defined?(X) or return`, when the other branch of that statement or a later statement of the file defines `X` (#573, #712). The `return` may sit at any depth of that statement, also in a nested `if`, a `begin ... rescue` group or a block, because it may run; not in a `def`, a lambda, or a class, module or `class << x` body. A method in the other branch of that statement counts too | The first load defined `X`, so a second load stops at the `return`. | `--strategy redefine`, `--test-command` |
 | in the block of `X = Struct.new(...) do`, `Data.define(...) do`, `Class.new do` or `Module.new do` that reload keeps (see below), when the block has a statement that reload does not run twice (#528) | Reload keeps the class. It runs the block again only when the block has no parameter and each statement is a method definition on the class or `self` other than a hook such as `method_added` or `inherited`, a constant assignment whose value is a builder with literal arguments only or reads nothing of the class and builds no new object, `attr_reader`, `attr_writer`, `attr_accessor`, a visibility call, or a `class`, `module` or `class << self` statement with such a body. One other statement, such as `alias_method`, `include` or `delegate`, keeps the whole block from running again (#576). | `--strategy redefine`, `--test-command` |
 | a method that calls `skip_callback` or a `skip_*_action` when the file calls such a method outside every method, or that gives a skip that runs at load its filter or condition (#543) | The reload drops a conditional skip that the first load already applied, so the mutated call would not reach Rails (#578). | `--strategy redefine`, `--test-command` |
 | a method that calls `define_callbacks` or `define_model_callbacks` (#504) | Reload skips a chain the class already has, with the options the call gives. | `--strategy redefine`, `--test-command` |
 | some methods in a concern's `included` or `prepended` block (#256, #297) | The block runs only when a class first includes the concern. See the list below. | `--test-command` |
+| a method that no run of the file or of a test defined again: a guard, a `\|\|=` or a `return` that the rows above do not name skipped it (#712) | The first load set what the guard reads. Reload cannot see that in the text. It sees it when the mutant runs: the mutated `def` never ran, so the tests ran the original method. A mutant on a later line of a statement, whose tests are a guess (#254), is `no_coverage` instead. | `--strategy redefine` (a method it can name), `--test-command` |
 
 Reload keeps the class of a constant that a class builder sets, such as
 `Point = Struct.new(:x) do ... end` (#503, #528) or `AppError = Class.new(StandardError)` (#575). It no longer builds a new class on each mutant load, so a
@@ -195,7 +200,9 @@ the class again on each load (#699):
 - no argument names a constant that the file builds again: a constant whose value this rule does not keep,
   a constant that `const_set` writes, or a constant whose builder reads such a constant, along the whole chain
   (`Base = make_base; Row = Class.new(Base)` leaves `Row` as written). Each part of a path counts
-  (`Class.new(NS::Error)` reads `NS`). A `const_set` with a computed name may write any constant. Then
+  (`Class.new(NS::Error)` reads `NS`). A `send`, `public_send` or `__send__` with a computed method name,
+  three arguments and a literal constant name second (`send(m, :Base, v)`, #699) counts as a `const_set`
+  of that name. A `const_set` with a computed name may write any constant. Then
   a builder that reads a constant is not kept, other than a core constant such as `StandardError` read as
   `::StandardError`, `Object::StandardError`, `::Object::StandardError` or a bare name outside a class or
   module body (inside one, the body's own `const_set` may write that name). A read through another
@@ -208,14 +215,16 @@ the class again on each load (#699):
   kept, as before #575. Any other builder is left as written when that `const_set` may write the
   builder's own name: into `Object`, into the builder's namespace, or into a namespace it cannot name.
   A receiverless `const_set` in a builder block writes into the new class, which may have any name but
-  `Object`, so then a builder written into any named namespace is left as written. A constant with a data literal
+  `Object`, so then a builder written into any namespace other than `Object` is left as written
+  (`::Row` and `Object::Row` stay kept). A constant with a data literal
   value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
   from another file name the same object on each load, so they do not count (#575). An argument that
   names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
   counts;
 - the builder's receiver is the core class: a file that opens or rebuilds a constant named `Struct`,
   `Class`, `Module` or `Data` (`module Struct` in another body) keeps no builder that calls it. A
-  top-level `class Struct`, or a `class ::Struct` anywhere, reopens the core class itself and does not count;
+  top-level `class Struct`, `class Class`, `class Module` or `class Data`, or a `class ::Struct`, `class ::Class`,
+  `class ::Module` or `class ::Data` anywhere, reopens the core class itself and does not count;
 - it is not a `Class.new(Parent)` whose `inherited` hook the file can change: when the file defines an
   `inherited` method, or opens the class `Parent` with a body that runs a statement other than a method
   definition (`@children = []`), the child is left as written, because a kept child
@@ -311,14 +320,37 @@ mutant text there never runs. A `||=` inside a `->` lambda that the file stores 
 that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
 reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
 outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
-`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from
-boot code is not seen: that call sets the constant first, so the mutated class
-is never built, and a mutant there can score a false `survived`. Use `--strategy redefine` or
-`--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
+`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. When another file or
+boot code called the lambda before the mutant loads, the constant is already set to a truthy value and the
+mutated class is never built. The mutant text checks this where it stores the lambda, for each `||=` that
+holds the mutant, the inner ones too (#714, #715). A constant with an autoload that has not run counts
+as set, and the check does not run that autoload (#714). Such a mutant scores `error`
+with a message that names the constant and the lambda and says to run the file with `--strategy redefine`
+or `--test-command` (#655). Like the #585 `error`, it is listed in `no_verdict` and left out of the score.
+With a positive `--threshold`, the run exits 1 when more than one mutant has no verdict and they are more
+than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). When no mutant was killed or survived,
+one such `error` is enough to exit 1. The check sees the constant only at
+the scope of the lambda store, so a `||=` under a `class`, `module` or `class << x` statement in the
+lambda, or one whose target has a parent that is not a constant (`m::Cell ||=`), stays `unplaceable`, as
+does one in a lambda or block inside the stored lambda (#715), as
+does a store under a `rescue` clause, a `rescue` modifier or an `ensure`, which could swallow the check. The nested lambda and block case marks no method in 49,837 Ruby files of installed gems; no Rails app count was measured. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
-`else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not
-marked, so a mutant there can still survive falsely (#573). `--strategy redefine` runs these methods.
+branch that runs once the name is defined. Any other guard is not marked from the text. Reload finds it when
+the mutant runs (#712): a mutant that would be `killed` or `survived`, but whose `def` did not run in the
+mutant load or in a test, is `unplaceable`. That covers `unless defined?(X)` that defines `X` only through
+`require`, `H[:k] ||=` and `x.y ||=`, a `const_defined?` call whose name is not a literal, a method guard such
+as `unless method_defined?(:m)` or `respond_to?`, a compound predicate such as `unless defined?(X) && y`, and
+`defined?(@x)`. A local variable `||=` runs again on each load, so its methods reload as usual.
+`--strategy redefine` runs a method there that it can name. When the `def` runs again but on another object
+than the tests use, the mutant can still survive falsely (#699 below, and #779). When Mutineer cannot write
+or read the file that records if the `def` ran (it tries the cache folder, then the temp folder), or a test deletes
+that file, the verdict stays, and one warning on stderr says how many scored mutants it could not check.
+In 48,153 Ruby files of installed gems, outside a method body, 392 method guards hold at most 717
+methods and 140 compound predicates hold at most 333 methods (both branches counted). Reload marks only a
+method that the mutant load skips, so these are upper bounds. A computed
+`const_defined?`, `defined?(@x)` and a local variable `||=` guard no method there. The `require`,
+`H[:k] ||=` and `x.y ||=` forms were not counted. Mutineer's `lib/` has none of the counted forms.
 
 One constant shape can still give a false survivor. A constant whose value reload does not keep, such as
 `Config = Class.new(base) do ... end` or `Row = Struct.new(*build_fields)`, is built again on each load, so a
@@ -331,7 +363,7 @@ For a method directly in the block, Mutineer loads the mutated method into each 
 host that includes the concern later gets it from the reloaded block (#297). Nothing else in the block runs
 again. Two methods in one block can therefore get different verdicts. `unplaceable` under reload means the
 mutant's method is inside the block of a class statement's superclass call (#492, see above), is inside
-a kept builder block that does not run again (#528, #492, see above), is not defined again by a second load (#529, see
+a kept builder block that does not run again (#528, #492, see above), is not defined again by a second load (#529, #712, see
 above), calls `define_callbacks` (#504, see above), makes or feeds a skip the file runs while it loads
 (#543, see above), or is a
 hook-block method that is one of these:
@@ -376,6 +408,9 @@ A `define_method` or `define_singleton_method` whose line ran at load counts too
 stores (#435). `each` with an empty array can count the line without running
 its block. When that `each` shares the line with `define_method`, the call can still be `ran_at_load` (#286).
 Code that runs only sometimes, such as the body of `x if c`, does not.
+A mutant that replaces a whole conditional statement that ran at load, such as removing all of `x if c`, follows
+the rule above like any other statement, under both strategies (#589). A mutant inside a conditional branch of a
+method that ran at load, such as `x` in `x if c`, still does not (#589).
 
 After 1.9.0, an in-process or `--daemon` run also gives this status to a survivor in another block or lambda literal
 (#493). Two conditions apply: the call that holds the block ran at load, and the mutated expression did not return
@@ -411,7 +446,9 @@ score is `null`. `--threshold` passes a `null` score when no mutant broke. The r
   also with `--only` (1.11.0, #596). A class that only calls the macro and defines no method still loads after
   the mutant. When the macro and
   the class that calls it are both sources, a mutant that only the stored block runs is `ran_at_load` there.
-  `--daemon` with lazy loading can kill it (#507).
+  `--daemon` with lazy loading can kill it (#507). The same in-process `redefine` run with a boot file also loads
+  each source file that the boot file left unloaded, after the boot file (#742). A source that raises while it loads
+  stays unloaded, and its mutants report `error` with that load failure in `details`.
 
 Several mutants can share a line, so `operator` and `token` name the change and `id` identifies the mutant.
 The `id` is the value that `.mutineer.yml` `ignore:` takes. Before schema `1.6` these entries were
@@ -496,7 +533,7 @@ A phase the run did not have is `null`, never `0.0`.
 | `total_seconds` | float | From the start of the run step, after the options, the `--test` files and the `--baseline` file are checked, to just before the report is rendered. The unpaired-source count, job collection, the `--since` scope and the baseline diff are inside it. It leaves out Ruby and gem load, those checks, and rendering and writing the report, so it is less than a shell `time` of the same command. |
 | `boot_seconds` | float \| null | Loading the app before any test: the boot file or the sources, then `require:` files. With `--daemon`, every daemon boot at the start of the run, the worker daemons and the copy of the worker databases included; a daemon restart after a crash counts in that mutant's `seconds` instead. `null` with `--test-command`, where each command boots the app itself. |
 | `coverage_seconds` | float \| null | Building the coverage map, minus `clean_check_seconds`. On a cache miss each test file runs alone here, and that run is also its clean check. `null` with `--test-command`. |
-| `clean_check_seconds` | float \| null | The separate clean checks of the unmutated suite: each covering test alone on a cache hit or with `--coverage-from`, then the covering tests together. With `--test-command`, the clean run of the command. `null` when no such check ran a test, for example a cache miss with one covering test file, and with `--daemon` when the daemon's coverage build fails. So this value and `coverage_seconds` shift between a cold and a warm cache. |
+| `clean_check_seconds` | float \| null | The separate clean checks of the unmutated suite: each covering test alone on a cache hit or with `--coverage-from`, then the covering tests together. With `--test-command`, the clean run of the command. `null` when no such check ran a test, for example a cache miss with one covering test file, and with `--daemon` when the daemon's coverage build fails and no check of every `--test` file ran after it. That check counts here: the daemon's own check after a failed build (#729), and the check before any mutant when the daemon fails to boot with an error or dies during the build (#733). So this value and `coverage_seconds` shift between a cold and a warm cache. |
 | `mutants_seconds` | float \| null | Running the mutants, across all workers. `null` when no mutant was scheduled. |
 
 The phases do not add up to `total_seconds`: the unpaired-source count, job collection, the `--since` scope and the baseline diff count only in the total.
@@ -553,7 +590,7 @@ matcher, so its `name` can change with the mutant; the report keeps the name the
 |-----|------|---------|
 | `complete` | bool | True when every row is complete. When false, a test in `blind[]` may have killed a mutant whose row is incomplete. |
 | `tests[]` | array | Every test that ran against at least one mutant: `{ file, name, id, kills }`, sorted by `file`, `name`, then `id`. `kills` counts the mutants the test killed. Rows refer to a test by its index here. |
-| `mutants[]` | array | One row per mutant that ran: `{ subject, file, line, operator, id, status, killed_by, ran, complete }`, sorted by `(file, line, operator, id)`. `killed_by` holds indexes into `tests[]`, and `ran` counts the tests that ran against the mutant. No-coverage, uncapturable, unplaceable, skipped and ignored mutants have no row: they never ran. A `ran_at_load` mutant has a row when it ran (a survivor reclassified after the run), and none when it was classified before. |
+| `mutants[]` | array | One row per mutant that ran: `{ subject, file, line, operator, id, status, killed_by, ran, complete }`, sorted by `(file, line, operator, id)`. `killed_by` holds indexes into `tests[]`, and `ran` counts the tests that ran against the mutant. No-coverage, uncapturable, unplaceable, skipped and ignored mutants have no row: they never ran, or they ran and have no verdict (a `no_coverage` or `unplaceable` found after the run, #254, #712). A `ran_at_load` mutant has a row when it ran (a survivor reclassified after the run), and none when it was classified before. |
 | `blind[]` | array | `{ file, name, id }`: tests that ran in at least one complete row and killed no mutant in any row. |
 | `redundant[]` | array | `{ file, name, id }`: tests that killed at least one mutant, where each mutant they killed has another killer. |
 
@@ -625,14 +662,14 @@ completeness is the one worth retrying rather than blaming on the tests.
 
 ## Dry-run JSON (`--dry-run --format json`)
 
-Additive (schema `1.10`, #362). The dry-run document reports schema `1.13` and gained no key in it. It has no `callback_growth`.
+Additive (schema `1.10`, #362). The dry-run document reports schema `1.14` and gained no key in `1.13` or `1.14`. It has no `callback_growth`.
 `mutineer run … --dry-run --format json` prints a candidate list
 instead of the human breakdown. `--output` writes that document the same way a completed run's
 report does. `--format html` under `--dry-run` stays human and warns that the format is unused.
 
 ```jsonc
 {
-  "schema_version": "1.13",
+  "schema_version": "1.14",
   "summary": {
     "id_format": 2,
     "total": 0,
@@ -667,7 +704,7 @@ one document on stdout. It writes no file.
 
 ```jsonc
 {
-  "schema_version": "1.13",
+  "schema_version": "1.14",
   "merged_matrix": true,
   "summary": { "id_format": 2 },
   "matrix": { /* complete, tests[], mutants[], blind[], redundant[], as in `matrix` above */ }

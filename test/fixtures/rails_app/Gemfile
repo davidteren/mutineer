@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # Isolated bundle for the Rails dogfooding fixture app. This is DELIBERATELY
-# separate from the gem's own Gemfile: Mutineer itself has zero runtime
-# dependencies, and Rails must never leak into the gem's bundle. Only the
+# separate from the gem's own Gemfile: Mutineer itself has one
+# runtime dependency (prism), and Rails must never leak into the gem's bundle. Only the
 # dedicated CI job (and a developer opting in) installs this.
 source "https://rubygems.org"
 
@@ -16,13 +16,13 @@ gem "rspec-core", "3.13.7"
 gem "rspec-expectations", "3.13.6"
 
 # Not installed by a normal `bundle install`. The Postgres daemon job sets
-# BUNDLE_WITH=postgres. The gem itself still has no runtime dependency.
+# BUNDLE_WITH=postgres. The gem itself does not depend on it.
 group :postgres, optional: true do
   gem "pg", "~> 1.5"
 end
 
 # Not installed by a normal `bundle install`. The MySQL daemon job sets
-# BUNDLE_WITH=mysql. The gem itself still has no runtime dependency.
+# BUNDLE_WITH=mysql. The gem itself does not depend on it.
 group :mysql, optional: true do
   gem "mysql2", "~> 0.5"
   gem "trilogy", "~> 2.7"

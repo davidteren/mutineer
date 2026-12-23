@@ -26,6 +26,7 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--cache-dir DIR` | Coverage cache directory | `.mutineer` |
 | `--load-path DIR`, `-I DIR` | Put `DIR` on `$LOAD_PATH` before the boot file, the sources and the tests; repeat for more. Replaces `load_path:` in `.mutineer.yml` (unlike `ruby -I`, which adds). See the `load_path` key | None |
 | `--coverage-from FILE` | Reuse previous `coverage.json` (CLI only) | None |
+| `--capture-only` | Build the coverage map for every source, run the clean check, and save `<cache-dir>/coverage.json`. No mutant runs and no report is written. The result line `[mutineer] coverage map saved to <cache-dir>/coverage.json. No mutant ran.` is on stderr. Mutineer writes nothing to stdout, but project code that prints while it loads (a boot or source file) still can. Exit 0 when the map is saved, 1 when the clean check fails, the map cannot be built or saved, or the capture of a test file fails: a load error, a timeout or a crash (the error names the files, and the run deletes the incomplete map it saved), 2 for a usage error. It cannot be combined with `--dry-run`, `--test-command` (or `test_command:`), or a `--coverage-from` that an in-process `--rails` or `--boot` run would reuse (exit 2). Where the run would not reuse it (`--daemon`, or no boot file), `--coverage-from` prints its usual "no effect" line. A typed `--since`, `--since-paired-tests`, `--baseline`, `--baseline-epsilon`, `--threshold`, `--only`, `--fail-fast`, `--matrix`, `--output`, `--timeout`, `--operators` or `--allow-empty` has no effect: the run prints one line for each and ignores it (the same keys in `.mutineer.yml` print nothing; `--output` and `--baseline-epsilon` have no `.mutineer.yml` key). In the GitHub Action, use `format: human` with it (see [Reuse main's coverage map on pull requests](https://github.com/davidteren/mutineer/blob/main/docs/ci.md#reuse-mains-coverage-map-on-pull-requests)). CLI only, 1.13.0 ([#739](https://github.com/davidteren/mutineer/issues/739)) | Off |
 | `--format human\|json\|html` | Report format (CLI only) | `human` |
 | `--output FILE` | Report file | stdout |
 | `--dry-run` | List mutants without testing. With `--format json`, print them with their ids | Off |
@@ -115,7 +116,7 @@ Pass sources as positional arguments and tests with `--test`.
 | `timeout` | Positive integer; seconds per mutant (default 10) |
 | `capture_timeout` | Positive integer; coverage capture and clean-run seconds (default 120); `--test-command` ignores it. The combined clean check gets the larger of this and 1.5 times its files' summed capture time, rounded up |
 | `cache_dir` | Coverage cache directory (default `.mutineer`) |
-| `load_path` | Directory or list of directories, relative to the project root or absolute. Mutineer puts them on `$LOAD_PATH` before it loads the boot file, the sources, the `require` files and the tests, in-process and under `--daemon` (the daemon does not pass `RUBYOPT` or `RUBYLIB` to the app), and passes them to `--test-command`. Ruby searches them in the written order, after the test-helper directories Mutineer finds itself; with no boot file, `lib` comes first. `--load-path DIR` or `-I DIR` replaces the list. With `--test-command`, Mutineer sets `RUBYLIB` for the command to these directories (1.11.0, [#535](https://github.com/davidteren/mutineer/issues/535)), in place of your own `RUBYLIB`; it does not pass your `RUBYOPT` either (#100). It skips an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator in its path, with a warning; Mutineer 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)). Ruby searches them after any `-I` the command passes and after a path the app puts in front itself, and before its gems. A wrapper that unsets `RUBYLIB`, or a command that starts Ruby in a container, does not get them: pass `-I` inside the command there ([#580](https://github.com/davidteren/mutineer/issues/580)). The coverage cache key holds these directories in order and every file under them, such as Ruby, YAML or JSON, dot files too (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548); before, only `.rb` files). It leaves out the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files (such as the cache file, the report and the baseline), and the files in a folder reached through a symlink, which the cache does not enter ([#602](https://github.com/davidteren/mutineer/issues/602)). So a reorder, a new file or an edit there captures every test again, also in a directory outside the project root or a file that git ignores. Mutineer reads and hashes those files on every run, also on a cache hit, so a large directory adds read time. A file that a test run or a tool writes there, such as `spec/examples.txt`, a report, `.DS_Store` or an editor swap file, makes the next run capture every test. When git ignores that file, or the directory is outside the project root, no line on stderr says why. Keep such output out of `load_path` directories ([#603](https://github.com/davidteren/mutineer/issues/603)). See [Coverage cache: what captures every test again](#coverage-cache-what-captures-every-test-again) |
+| `load_path` | Directory or list of directories, relative to the project root or absolute. Mutineer puts them on `$LOAD_PATH` before it loads the boot file, the sources, the `require` files and the tests, in-process and under `--daemon` (the daemon does not pass `RUBYOPT` or `RUBYLIB` to the app), and passes them to `--test-command`. Ruby searches them in the written order, after the test-helper directories Mutineer finds itself; with no boot file, `lib` comes first. `--load-path DIR` or `-I DIR` replaces the list. With `--test-command`, Mutineer sets `RUBYLIB` for the command to these directories (1.11.0, [#535](https://github.com/davidteren/mutineer/issues/535)), in place of your own `RUBYLIB`; it does not pass your `RUBYOPT` either (#100). It skips an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator in its path, with a warning; Mutineer 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)). Ruby searches them after any `-I` the command passes and after a path the app puts in front itself, and before its gems. A wrapper that unsets `RUBYLIB`, or a command that starts Ruby in a container, does not get them: pass `-I` inside the command there ([#580](https://github.com/davidteren/mutineer/issues/580)). The coverage cache key holds these directories in order and every file under them, such as Ruby, YAML or JSON, dot files too (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548); before, only `.rb` files). It leaves out the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files (such as the cache file, the report and the baseline), and the files in a folder reached through a symlink, which the cache does not enter ([#602](https://github.com/davidteren/mutineer/issues/602)). So a reorder, a new file or an edit there captures every test again, also in a directory outside the project root or a file that git ignores. Mutineer reads and hashes those files on every run, also on a cache hit, so a large directory adds read time. A file that a test run or a tool writes there, such as `spec/examples.txt`, a report, `.DS_Store` or an editor swap file, makes the next run capture every test. When git ignores that file, or the directory is outside the project root, the stderr line says only that a run input such as the load paths differs (1.13.0, [#558](https://github.com/davidteren/mutineer/issues/558)); before, no line said why. Keep such output out of `load_path` directories ([#603](https://github.com/davidteren/mutineer/issues/603)). See [Coverage cache: what captures every test again](#coverage-cache-what-captures-every-test-again) |
 | `matrix` | Boolean; runs every covering test per mutant; adds report kill matrix |
 | `allow_empty` | Boolean; suppresses warnings for expected runs without mutants |
 | `shared_databases` | File only. Test database names that parallel `--daemon` workers may share; needs Rails 7.1 or later (on Rails 7.0 every parallel mutant scores `error`). Listing the primary database exits 2. If the test environment registers a pool for a listed database, every parallel mutant scores `error`. See [More than one database](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#more-than-one-database) |
@@ -123,6 +124,12 @@ Pass sources as positional arguments and tests with `--test`.
 With no boot file, an in-process run requires each source, then each `require` file.
 A source that raises `NameError` while it loads cannot take the missing name from `require`.
 With a boot file, `require` files load after that file, and the parent does not require the sources.
+A test can load a source itself with `require` or `require_relative`. Reload and `--daemon` load each mutant in its own process
+and record the source as loaded, so that `require` does not load the original over the mutant.
+With `--strategy redefine`, the parent loads a source that the boot file left unloaded, after the boot file.
+If that source raises while it loads, each of its mutants scores `error` with that exception (`--verbose` lists it):
+make the boot file load what the source needs ([#753](https://github.com/davidteren/mutineer/issues/753)).
+A test that loads its source with `load` still gets the original ([#752](https://github.com/davidteren/mutineer/issues/752)).
 Point `boot` at an app entry point or a gem's entry file (`lib/<name>.rb`), or pass `--boot`.
 Listing that file as an earlier source also loads it first.
 A dry run does not load the sources, so it does not report this.
@@ -195,6 +202,10 @@ cover that source, plus any test file that was added or edited. The map matches 
 edit, an added or removed source line, a load-time method, a change to which test pairs with a source, a
 `--require` file, or another project file the tests load still recaptures every test (#421).
 
+A `--capture-only` run saves the map that a full run without `--since` saves for the same sources, tests and
+settings. `--jobs` does not change the saved map. When no test covers a source line, an in-process capture
+exits 0 and saves an empty map, and a `--daemon` capture exits 1 with the reason `empty map`.
+
 The cache key holds, among other inputs, the sources, the tests, the boot file, the `--require` files, the project's Ruby files
 that the tests load, and every file under each `load_path` directory (not only Ruby files). It also holds the test seed: the
 Minitest seed, or for RSpec the pinned seed, `SPEC_OPTS`, and the project's `.rspec` and `.rspec-local` files.
@@ -202,14 +213,18 @@ Minitest seed, or for RSpec the pinned seed, `SPEC_OPTS`, and the project's `.rs
 A run does not reuse the saved map, in full or in part, and captures every test, when one of these changed
 since the run that saved it:
 
-- a source, other than the method-body edit above (an added or edited test recaptures only that test);
+- a source, other than the method-body edit above (an added or edited test recaptures only that test). In a `--daemon` run where the app's bundle has no `prism` gem, any changed source captures every test until you add `gem "prism"` to the app's Gemfile (1.13.0, [#777](https://github.com/davidteren/mutineer/issues/777)). A source that changes after that can still cause one full capture, because the saved map has no record of its shape;
 - the boot file, a `--require` file, or a Ruby file that the tests loaded;
 - a file under a `load_path` directory, Ruby or not, except the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files, and the files in a folder reached through a symlink, which the cache does not enter, or the order of those
   directories (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548));
 - the test seed;
 - a Mutineer upgrade that changes what a capture records. Not every upgrade does. The fix for
   [#673](https://github.com/davidteren/mutineer/issues/673) does: a map saved before it may come from the base test
-  database, not a worker database. The run prints no line for this recapture. `--coverage-from` also refuses a capture saved before it;
+  database, not a worker database. The fixes for [#742](https://github.com/davidteren/mutineer/issues/742) (`redefine`
+  with a boot file) and [#743](https://github.com/davidteren/mutineer/issues/743) do too: a map saved before them can
+  hold the line of a one-line `module_function` method as not covered, and (`redefine` with a boot file) can credit a
+  source's file-level lines to a test instead of to the load. The run prints one line that says why it captures every
+  test, and `--coverage-from` refuses a capture saved before any of these fixes;
 - the strategy of an in-process `--rails` or `--boot` run: `redefine` loads the class of every source before the
   capture and `reload` does not, so their maps differ (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596));
 - any other file below the project root that git lists: a tracked file that differs from the commit, or an
@@ -224,6 +239,9 @@ When a file of the last item, a file that changed during the last run, or a git 
 Mutineer prints one line on stderr that says why. With more than three paths, the line names three and counts the rest; `--verbose` then adds one
 line for each path (not for a `--coverage-from` refusal). Each line starts with `[mutineer] coverage cache: ` (an accepted `--coverage-from`
 capture uses `[mutineer] --coverage-from: ` for the no-git line, which says `capture it again`).
+Every other cause of a full capture prints one such line too, which names the cause, such as a loaded file that is not a source,
+a class-body edit or another source list (1.13.0, [#558](https://github.com/davidteren/mutineer/issues/558); the common causes are in
+[Reuse main's coverage map on pull requests](ci.md#reuse-mains-coverage-map-on-pull-requests)). A missing cache file prints no line.
 
 | Line you see | What it means | What to do |
 |---|---|---|
@@ -237,7 +255,8 @@ capture uses `[mutineer] --coverage-from: ` for the no-git line, which says `cap
 | `git gives no answer for this project (no repository, git is not installed, or git ignores or refuses the folder), so an edit to a view, a fixture or a lock file is not seen; after such an edit, delete .mutineer/coverage.json (https://github.com/davidteren/mutineer/issues/602).` | The map is reused, but only the other checks ran. This line prints on each run that reuses a map. | After an edit to a file that is not Ruby, delete `coverage.json` in the cache directory once. A file under a `load_path` directory needs no such step, except a file in a folder reached through a symlink ([#602](https://github.com/davidteren/mutineer/issues/602)). |
 
 A map saved by a Mutineer older than 1.11.0 holds no git record. The first run after the upgrade captures
-every test once, with no line. A changed Ruby file that the tests loaded also captures every test with no line.
+every test once, and the line says the saved map is from an older Mutineer or is malformed. A changed Ruby file that the tests
+loaded and that is not a source also captures every test, and the line names that file.
 
 For an in-process `--rails` or `--boot` run, `--coverage-from` applies the same checks to the capture.
 Instead of a capture of every test, the run exits 2
@@ -266,7 +285,8 @@ These changes are not seen, and the map is reused ([#602](https://github.com/dav
   project root (the cache, the baseline), the cache file in another `--cache-dir`, the `--output` report, the
   `--baseline` file, the `--coverage-from` file, the file-swap locks and `.mutineer-backup` files beside each
   source, the mutant temp files (`mutineer_mutant…` or `mutineer_daemon…`, ending in `.rb`) beside each source,
-  and the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project. A
+  the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project, and
+  the placement record of a reload mutant (`mutineer-placement…`, ending in `.log`) in the cache folder. A
   project whose tests read one of these files keeps the gap for it. The exception is such a file outside the
   root `.mutineer/` folder (the report, the baseline, the `--coverage-from` file, or the cache file in another
   `--cache-dir`) whose path is not UTF-8: git lists it and it cannot be fingerprinted, so every run captures
@@ -293,13 +313,15 @@ test of a changed source). When no test covers any of those sources, the set is 
 `--since` (#718). A run with `--only`, or without `--since`, keeps the wider set (#719, #722). When the
 narrowed set fails together (not by a timeout), the wider set runs together too, as before #594. If the wider set passes,
 the run goes on with a warning: a mutant that runs several of the narrowed files together can count as
-killed by mistake. Otherwise the failure stops the run. If the wider set times out, the stop message
+killed by mistake. In a JSON report, `summary.narrowed_clean_failed` lists those narrowed files. Otherwise the failure stops the run. If the wider set times out, the stop message
 names the failure and the timeout. With `--daemon`, when the map build fails (for example, the `.mutineer`
 folder is read-only), every mutant runs every `--test` file the run kept. The daemon first runs all of them
 together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
-run that check, the run stops with exit 1. A daemon that fails to boot with an error, or dies during the
-build, still falls back with no check, so a red test can count as a kill there (#733). A boot timeout stops
-the run. A test file that was
+run that check, the run stops with exit 1. When the daemon fails to boot with an error, or dies during the
+build, the first worker daemon runs that check before any mutant (#733). That check waits at least five
+times `--capture-timeout`, so a slow green suite can finish. The daemon's own check waits at least that
+long too, and longer when the deadline from the measured tests is larger (#736).
+A boot timeout stops the run. A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 
 - **Fresh capture.** Every test file runs alone. A failure stops the run. The test files that cover a

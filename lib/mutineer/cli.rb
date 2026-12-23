@@ -113,6 +113,8 @@ module Mutineer
         --coverage-from FILE Reuse the coverage.json of a --rails/--boot capture over
                              these sources or more; runs alone only the tests that
                              cover these sources
+        --capture-only       Build and save the coverage map for every source; run no
+                             mutant and write no report
         --framework NAME     minitest or rspec (default: auto-detect from --test names)
         --boot FILE          Require FILE once in the parent before the sources, then
                              fork per mutant (an app entry point or a gem's lib/<name>.rb;
@@ -200,6 +202,7 @@ module Mutineer
         end
         o.on("--list-operators") { show_operators = true }
         o.on("--dry-run") { opts[:dry_run] = true }
+        o.on("--capture-only") { opts[:capture_only] = true }
         # A typed --no-* beats the .mutineer.yml key, so a file key that
         # conflicts with another flag can be turned off for one run.
         o.on("--[no-]fail-fast") { |on| opts[:fail_fast] = on }
@@ -282,7 +285,8 @@ module Mutineer
         # Expand --test before the guard. The guard reads config.tests.
         # migrate and config do not call this (#380).
         # A bad --test-command is reported next, not hidden by a --test error.
-        validate_matrix!(config) if config.matrix
+        # A capture-only run ignores --matrix (#739): CLI.run clears it.
+        validate_matrix!(config) if config.matrix && !config.capture_only
         validate_test_command_shape!(config) if config.test_command
         # The test list as given, before a folder becomes its files: a folder
         # source reads it to find the test folders (#599).
@@ -498,6 +502,9 @@ module Mutineer
         warn "mutineer: run requires at least one source file"
         exit 2
       end
+      # Before validate!: it clears the settings a capture-only run ignores,
+      # so their checks do not exit 2. Here, so a caller of run gets it too (#739).
+      apply_capture_only!(config) if config.capture_only
       validate!(config)
       Config.warn_rails_default_change(config)
       warn_fail_fast_jobs(config)
@@ -589,14 +596,17 @@ module Mutineer
       validate_since!(config) if config.since
       # Non-JSON dry runs ignore --output (warn_unused_dry_run_settings); skip
       # the path check so a missing parent does not exit 2 before that warning.
-      if config.output && (!config.dry_run || config.format == "json")
-        preflight_output!(config.output, config)
-      end
-      preflight_baseline!(config.baseline) if config.baseline
-      # Human dry runs write nothing; JSON dry runs write --output (#362), so
-      # they need the same-file guard that blocks overwriting a baseline (#281).
-      if config.output && config.baseline && (!config.dry_run || config.format == "json")
-        preflight_same_file!(config)
+      # A capture-only run reads no baseline and writes no report (#739).
+      unless config.capture_only
+        if config.output && (!config.dry_run || config.format == "json")
+          preflight_output!(config.output, config)
+        end
+        preflight_baseline!(config.baseline) if config.baseline
+        # Human dry runs write nothing; JSON dry runs write --output (#362), so
+        # they need the same-file guard that blocks overwriting a baseline (#281).
+        if config.output && config.baseline && (!config.dry_run || config.format == "json")
+          preflight_same_file!(config)
+        end
       end
 
       # Resolve / warn for the tests: map before autopair. Dry-run skips
@@ -1139,6 +1149,99 @@ module Mutineer
       exit 2
     end
 
+    # The settings a capture-only run ignores, because it runs no mutant (#739).
+    # --format is left out: the GitHub Action always passes it.
+    CAPTURE_ONLY_IGNORED = %i[since since_paired_tests baseline baseline_epsilon threshold only fail_fast matrix
+                              output timeout operators allow_empty].freeze
+
+    # Checks --capture-only (#739): exits 2 for a setting that cannot go with
+    # it, warns once for each typed flag it ignores, and clears the ignored
+    # settings that a later step reads.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.apply_capture_only!(config)
+      conflict = if config.dry_run
+                   "--dry-run (a dry run captures no coverage)"
+                 elsif config.test_command
+                   "#{config.origin(:test_command)} (that backend builds no coverage map)"
+                 elsif JobPlan.coverage_from_reused?(config)
+                   "--coverage-from (the run would reuse that map, not capture one)"
+                 end
+      if conflict
+        warn "mutineer: --capture-only cannot be combined with #{conflict}"
+        exit 2
+      end
+      CAPTURE_ONLY_IGNORED.each do |key|
+        next unless config.explicit?(key) && config.origin(key).start_with?("--") && config[key]
+
+        warn "[mutineer] #{config.origin(key)} has no effect with --capture-only (no mutant runs); ignoring it."
+      end
+      # Only these are read later in the run; only, threshold and format are not.
+      # baseline and output stay set: the run writes neither, but the coverage
+      # cache must still count them as own files (JobPlan.own_paths), or the
+      # next run does not reuse the map. validate! skips their checks.
+      config.since = nil
+      config.operators = nil # Runner resolves it before the capture-only branch.
+      config.matrix = false
+      config.fail_fast = false
+    end
+
+    # Runs a capture-only run: builds and saves the coverage map, runs no
+    # mutant, writes no report, and exits 0. A failed capture raises, and so
+    # does a test file whose capture failed (a load error, a timeout or a
+    # crash): the saved map lacks its lines, so the run deletes a map it saved.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    # @raise [Mutineer::SmokeCheckError] when no complete map was built or
+    #   the map could not be saved.
+    def self.capture_only(config)
+      cache = File.expand_path(config.cache_dir, config.project_root)
+      map = File.join(cache, "coverage.json")
+      before = map_signature(map)
+      begin
+        FileUtils.mkdir_p(cache) # so a later error that names the map is the save itself
+        _, _, extras = Runner.execute(config)
+        raise SmokeCheckError, "--capture-only built no coverage map" unless extras[:capture_only]
+
+        failed = extras.fetch(:failed_test_files, [])
+        if failed.any?
+          raise SmokeCheckError, "--capture-only: the capture failed for #{failed.join(', ')}, so the map would " \
+                                 "lack the lines they cover; the run deleted it. Fix the cause (a load error, a timeout or a crash) and run again."
+        end
+      rescue SystemCallError => e
+        # Only the cache folder or the map save is a failed capture (#766); a
+        # missing boot or require file stays a usage error (exit 2).
+        raise unless !File.directory?(cache) || e.message.include?(map)
+
+        File.delete(map) if map_signature(map) != before && File.file?(map)
+        raise SmokeCheckError, "--capture-only could not read or save the coverage map: #{Redaction.text(e.message)}"
+      rescue SmokeCheckError
+        # A map this run saved is incomplete; a later --coverage-from must not reuse it (#766).
+        File.delete(map) if map_signature(map) != before && File.file?(map)
+        raise
+      end
+      warn "[mutineer] coverage map saved to #{config.cache_dir}/coverage.json. No mutant ran."
+      exit 0
+    end
+
+    # The identity of a saved coverage map: its inode, size and mtime, or nil
+    # when there is none. The cache writes through a rename, so a new save
+    # always changes it.
+    #
+    # @api private
+    # @param path [String] absolute path of coverage.json.
+    # @return [Array, nil]
+    def self.map_signature(path)
+      st = File.stat(path)
+      [st.ino, st.size, st.mtime]
+    rescue SystemCallError
+      nil
+    end
+
     # Executes the run command.
     #
     # @param config [Mutineer::Config] run configuration.
@@ -1146,9 +1249,12 @@ module Mutineer
     def self.execute(config)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC) # #495: timing.total_seconds
       if config.tests.empty?
-        warn "mutineer: run requires at least one --test file (or use --dry-run)"
+        # A capture-only run cannot use --dry-run, so the hint leaves it out.
+        warn "mutineer: run requires at least one --test file#{' (or use --dry-run)' unless config.capture_only}"
         exit 2
       end
+      # Here, not in CLI.run as --dry-run: it needs the test check above and the autopair before it.
+      return capture_only(config) if config.capture_only
 
       operator_classes = MutatorRegistry.resolve(config.operators || MutatorRegistry::DEFAULT_NAMES)
       unpaired, failures, unpaired_ids = JobPlan.unpaired_counts(config, operator_classes)
@@ -1199,7 +1305,8 @@ module Mutineer
                       unmutated_subjects: extras.fetch(:unmutated_subjects, []),
                       copies: extras.fetch(:copies, {}), timing: timing,
                       callback_growth: growth_rows, verbose: config.verbose,
-                      tests_narrowed: extras.fetch(:tests_narrowed, false))
+                      tests_narrowed: extras.fetch(:tests_narrowed, false),
+                      narrowed_clean_failed: extras[:narrowed_clean_failed])
       warn_empty_run(config, extras, unpaired) if aggregate.total.zero?
       # nil: the run could not create its log, and a stderr line said so.
       warn_callback_growth(growth_rows || [])

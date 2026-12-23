@@ -24,10 +24,10 @@ module Mutineer
   # decodes into a verdict.
   #
   # HARD CONSTRAINT: this file must be loadable WITHOUT Prism or the rest of
-  # mutineer. The app's Ruby may be < 3.4 (no stdlib Prism) and its bundle has no
-  # mutineer. So it requires ONLY stdlib + the app's own boot file; it
-  # re-implements the fork/timeout/decode loop rather than requiring
-  # `isolation.rb` (which pulls in Prism). All parsing/mutation happened
+  # mutineer. The app's bundle may have no prism (#777) and no mutineer. So it
+  # requires ONLY stdlib + the app's own boot file; it re-implements the
+  # fork/timeout/decode loop rather than requiring `isolation.rb` (which pulls
+  # in Prism). All parsing/mutation happened
   # tool-side; the daemon only `load`s text.
   #
   # Protocol (one JSON object per line, both directions):
@@ -79,6 +79,10 @@ module Mutineer
   module DaemonServer
     # Poll interval (seconds) for the per-fork deadline wait loop.
     POLL = 0.02
+
+    # The exit code of a clean-check child whose tests all ran and passed. It is
+    # not 0, so a test that calls `exit!(0)` early reads as `error` (#733).
+    CLEAN_CHECK_PASS_EXIT = 7
     # Skips mutant files of both modes ({OrphanGuard::TEMP_BASENAME}) when
     # Zeitwerk scans an autoload directory. The boot sweep keeps a file another
     # process still holds. Zeitwerk skips a hidden one (#253), but one an older
@@ -366,6 +370,8 @@ module Mutineer
           "clean_timeouts" => cmap.clean_timeouts,
           # #495: the tool reports this as timing.clean_check_seconds.
           "clean_check_seconds" => cmap.clean_check_seconds,
+          # #728: the report names a narrowed set that failed when the wide one passed.
+          "narrowed_clean_failed" => cmap.narrowed_clean_failed,
           "load_lines" => cmap.load_lines.to_a,
           "load_methods" => cmap.load_methods.to_a }
       rescue Exception => e # rubocop:disable Lint/RescueException
@@ -388,7 +394,9 @@ module Mutineer
         cmap.verify_fallback_clean(after_fork: coverage_after_fork)
         Coverage.suspend if Coverage.running? # as after a build: mutants need no coverage (#228)
         { "failed_clean_tests" => cmap.failed_clean_tests, "failed_clean_details" => cmap.failed_clean_details,
-          "clean_timeouts" => cmap.clean_timeouts, "clean_check_seconds" => cmap.clean_check_seconds }
+          "clean_timeouts" => cmap.clean_timeouts, "clean_check_seconds" => cmap.clean_check_seconds,
+          # #728: a failed save must not hide the wide retry the warning named.
+          "narrowed_clean_failed" => cmap.narrowed_clean_failed }
       rescue StandardError => e
         @errio.puts("[daemon] fallback clean check failed: #{describe_error(e)}")
         { "fallback_unchecked" => true }
@@ -440,6 +448,7 @@ module Mutineer
         worker  = req.fetch("worker", 0)
         # Seed the slot's DB until the first killed/survived fork for this worker slot.
         first_use = @worker_db && !@slot_ready[worker]
+        clean_check = !req["payload"] # no payload: the check before an unchecked fallback (#733)
         daemon = Process.pid
         cause_rd, cause_wr = IO.pipe
         cause_wr.sync = true
@@ -459,10 +468,11 @@ module Mutineer
               # Route THIS fork at its own worker database before any test loads.
               # A routing failure raises here and is scored `error`, never a false verdict.
               @worker_db&.after_fork(worker, first_use ? @schema_path : nil, seed: first_use)
-              apply_payload(req["payload"])
+              # No payload: the clean check before an unchecked fallback (#733).
+              apply_payload(req["payload"]) if req["payload"]
               # A reload can run the probed expression while the file loads.
               # Drop that write before tests, matching the in-process child (#345).
-              # A request with no payload (a test stub) has nothing to clear.
+              # A request with no payload has nothing to clear.
               loaded = req["payload"] || {}
               forget_load_reach(loaded["reach_path"], loaded["reach_key"])
               # A parallel worker records each pool that runs SQL, so a test
@@ -473,7 +483,9 @@ module Mutineer
               end
               result = run_tests(Array(req["tests"]))
               check_shared_databases!
-              result
+              # A clean-check request passes only by reaching this line: a test
+              # that calls exit!(0) must not read as green (#733).
+              clean_check && result.zero? ? CLEAN_CHECK_PASS_EXIT : result
             rescue Exception => e # rubocop:disable Lint/RescueException
               @errio.puts("[daemon-child] #{describe_error(e)}")
               ChildCause.write(cause_wr, e, child)
@@ -484,7 +496,7 @@ module Mutineer
           exit!(code)
         end
         cause_wr.close
-        verdict = wait_verdict(pid, timeout)
+        verdict = wait_verdict(pid, timeout, pass: clean_check ? CLEAN_CHECK_PASS_EXIT : 0)
         # Mark ready only when the child finished cleanly after seeding
         # (killed/survived). Timeout can interrupt mid-copy; error can be a
         # routing failure or a database error inside a test (#296). Both leave
@@ -492,7 +504,9 @@ module Mutineer
         # error (check_shared_databases!) also exits 2, so it seeds again too:
         # the exit code cannot tell it from a routing failure. That costs only
         # time, in a run where that check then fails every mutant.
-        @slot_ready[worker] = true if first_use && %w[killed survived].include?(verdict)
+        # A clean check leaves its committed writes in a SQLite slot, so that
+        # slot seeds again before the first mutant (#733).
+        @slot_ready[worker] = true if first_use && !clean_check && %w[killed survived].include?(verdict)
         # A SIGKILLed timeout child skipped its Tempfile unlink. Sweep the orphan
         # so it cannot outlive the run.
         sweep_temps if verdict == "timeout"
@@ -554,12 +568,12 @@ module Mutineer
       # coverage capture.
       # SIGKILL the child's process group past the deadline; a signalled child
       # (nil exitstatus) is `error`.
-      def wait_verdict(pid, timeout)
+      def wait_verdict(pid, timeout, pass: 0)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
         loop do
           reaped, status = Process.waitpid2(pid, Process::WNOHANG)
           if reaped
-            return { 0 => "survived", 1 => "killed" }.fetch(status.exitstatus, "error")
+            return { pass => "survived", 1 => "killed" }.fetch(status.exitstatus, "error")
           end
           if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
             begin
@@ -570,7 +584,7 @@ module Mutineer
             begin
               _reaped, status = Process.waitpid2(pid)
               if status && status.exited? && !status.signaled?
-                return { 0 => "survived", 1 => "killed" }.fetch(status.exitstatus, "error")
+                return { pass => "survived", 1 => "killed" }.fetch(status.exitstatus, "error")
               end
             rescue Errno::ECHILD
               # already reaped

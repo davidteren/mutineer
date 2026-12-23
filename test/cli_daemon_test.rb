@@ -12,7 +12,7 @@ require "mutineer/cli"
 # #26/#27 Phase 2 (U8): the --daemon opt-in flag + its usage guards. Drives the real
 # binary so flag parsing + validation exit codes are exercised end to end; the two
 # usage errors fire during validation, before any daemon boots, so this stays in the
-# zero-dep suite (no fixture app bundle needed).
+# Rails-free suite (no fixture app bundle needed).
 class CliDaemonTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
   BIN  = File.join(ROOT, "bin", "mutineer")

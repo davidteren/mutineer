@@ -14,7 +14,7 @@ require "mutineer/daemon_backend"
 # #58: DaemonBackend calls JobPlan (#75) for the invariants both backends must
 # share (job collection, --since, coverage selection, path helpers). The split turned
 # those intra-class calls into a cross-module contract, and every test that exercises
-# it lives in DAEMON_TESTS — excluded from the zero-dep suite. So renaming or
+# it lives in DAEMON_TESTS — excluded from the Rails-free suite. So renaming or
 # privatising one of these would leave `rake test`, the load smoke and yard:strict
 # all green while the daemon path raises at runtime. These checks are Rails-free and
 # daemon-free on purpose: they run in the default suite and fail the moment the
@@ -32,6 +32,29 @@ class DaemonBackendContractTest < Minitest::Test
                                       .clean_check_seconds
   end
 
+  # #728: the narrowed files of a wide retry that passed reach the map, so
+  # the report can name them. An older reply without the key reads as nil.
+  def test_coverage_reply_carries_the_narrowed_clean_failure
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => { "a.rb:1" => ["t.rb"] }, "failed_test_files" => [],
+              "narrowed_clean_failed" => %w[a_test.rb b_test.rb] }
+    map = Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config)
+    assert_equal %w[a_test.rb b_test.rb], map.narrowed_clean_failed
+    old = reply.except("narrowed_clean_failed")
+    assert_nil Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(old), config)
+                                      .narrowed_clean_failed
+  end
+
+  # #728: a failed cache save sends a fallback reply. It still names the wide
+  # retry, so a JSON-only run sees it.
+  def test_a_fallback_reply_keeps_the_narrowed_clean_failure
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => {}, "failed_test_files" => [], "error" => "Errno::EACCES: x",
+              "narrowed_clean_failed" => %w[a_test.rb] }
+    map = Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config)
+    assert_equal %w[a_test.rb], map.narrowed_clean_failed
+  end
+
   # A reply whose map is empty (no test covers the sources) still ran the
   # clean check, so its seconds reach the timing even though no map returns.
   def test_an_empty_coverage_reply_keeps_its_clean_check_seconds
@@ -46,17 +69,45 @@ class DaemonBackendContractTest < Minitest::Test
     assert_in_delta 2.5, timing[:clean_check_seconds]
   end
 
+  # #739 review: under --capture-only an empty daemon map says that the run
+  # stops, not that every mutant runs, and returns no map.
+  def test_capture_only_empty_daemon_map_says_the_run_stops
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => {}, "failed_test_files" => [] }
+    map = :unset
+    _, err = capture_io do
+      map = Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {},
+                                         capture_only: true)
+    end
+    assert_nil map
+    assert_includes err, "(empty map); --capture-only stops."
+    refute_match(/every mutant/, err)
+  end
+
+  # #739 review: under --capture-only an unchecked fallback raises with the
+  # capture-only consequence, not the one about every mutant.
+  def test_capture_only_unchecked_fallback_says_the_run_stops
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => {}, "error" => "boom", "fallback_unchecked" => true }
+    error = assert_raises(Mutineer::SmokeCheckError) do
+      Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {},
+                                   capture_only: true)
+    end
+    assert_includes error.message, "--capture-only stops. Fix the cause and run again."
+    refute_match(/every mutant/, error.message)
+  end
+
   # The JobPlan methods DaemonBackend calls across the module boundary.
   SHARED = %i[collect_jobs filter_since scope_since coverage_selection load_verdict test_load_roots source_dirs
               sweep_orphans abort_if_unclean!].freeze
 
   # Cheapest possible tripwire: privatising or renaming any of them breaks the
-  # daemon path at runtime, and nothing else in the zero-dep suite would notice.
+  # daemon path at runtime, and nothing else in the Rails-free suite would notice.
   def test_job_plan_publicly_answers_every_shared_invariant
     SHARED.each do |m|
       assert_respond_to Mutineer::JobPlan, m,
                         "DaemonBackend calls JobPlan.#{m}; making it private or renaming it " \
-                        "breaks the daemon backend without failing the zero-dep suite"
+                        "breaks the daemon backend without failing the Rails-free suite"
     end
   end
 
@@ -343,8 +394,9 @@ class DaemonBackendContractTest < Minitest::Test
       end
     end
 
-    assert_equal [nil, 1, nil], results[true]
-    assert_equal [nil, 4, nil], results[false]
+    # The last element: no clean check ran before the fallback (#733).
+    assert_equal [nil, 1, nil, true], results[true]
+    assert_equal [nil, 4, nil, true], results[false]
     assert_includes err, "daemon coverage map unavailable"
     assert_equal 1, err.scan("could not list this app's databases (the first daemon did not boot); " \
                              "Mutineer runs one worker.").size
@@ -454,6 +506,117 @@ class DaemonBackendContractTest < Minitest::Test
         Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, {})
       end
       assert_includes error.message, Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
+    end
+  end
+
+  # #733: a daemon that dies during the build, or fails to boot, sends no
+  # reply, so no clean check ran. Every reply ran one, so it is not unchecked.
+  def test_a_build_with_no_reply_is_unchecked
+    with_jobs do |_jobs, config, _source_map|
+      dead = Object.new
+      def dead.coverage = nil
+      gone = Object.new
+      def gone.coverage = raise(Mutineer::DaemonBootError, "daemon is not running")
+      reply = { "map" => {}, "failed_test_files" => [], "error" => "boom", "failed_clean_tests" => [] }
+      { dead => true, gone => true, Struct.new(:coverage).new(reply) => false }.each do |client, unchecked|
+        flagged = false
+        capture_io do
+          assert_nil Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {},
+                                                  on_unchecked: -> { flagged = true })
+        end
+        assert_equal unchecked, flagged, client.inspect
+      end
+    end
+  end
+
+  # #733: prepare_run flags a build whose daemon died (no coverage reply) as
+  # unchecked, and a build with a map as checked.
+  def test_prepare_run_flags_a_build_with_no_reply_as_unchecked
+    Dir.mktmpdir("mutineer-prepare") do |root|
+      config = Mutineer::Config.new(sources: [], tests: [], project_root: root, framework: "minitest")
+      { nil => true, { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] } => false }
+        .each do |reply, unchecked|
+          client = Object.new
+          client.define_singleton_method(:start) { self }
+          client.define_singleton_method(:databases) { nil }
+          client.define_singleton_method(:active_record) { false }
+          client.define_singleton_method(:provision) { |_count| nil }
+          client.define_singleton_method(:coverage) { reply }
+          client.define_singleton_method(:quit) { nil }
+          result = nil
+          capture_io do
+            Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+              result = Mutineer::DaemonBackend.send(:prepare_run, config, [], 1, {})
+            end
+          end
+          assert_equal unchecked, result[3], reply.inspect
+        end
+    end
+  end
+
+  # #733, #728: execute hands the unchecked flag to both run paths, and the
+  # build's narrowed files to the JSON report.
+  def test_execute_passes_the_unchecked_flag_and_the_narrowed_files_on
+    with_jobs do |jobs, config, source_map|
+      map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
+                                           narrowed_clean_failed: %w[test/a_test.rb])
+      { 1 => :run_serial, 2 => :run_parallel }.each do |count, path|
+        [true, false].each do |unchecked|
+          seen = nil
+          Mutineer::JobPlan.stub(:collect_jobs, [jobs, [], source_map, {}]) do
+            Mutineer::DaemonBackend.stub(:prepare_run, [map, count, nil, unchecked]) do
+              Mutineer::DaemonBackend.stub(path, ->(*, clean_check:) { seen = clean_check; [] }) do
+                _aggregate, _map, extras = Mutineer::DaemonBackend.execute(config, [])
+                assert_equal %w[test/a_test.rb], extras[:narrowed_clean_failed]
+              end
+            end
+          end
+          assert_equal unchecked, seen, "#{path} unchecked: #{unchecked}"
+        end
+      end
+    end
+  end
+
+  # #733: with clean_check, both paths run every kept test unmutated on the
+  # first worker before any mutant, at five capture timeouts (#736). A red,
+  # timed-out or errored check stops the run before any mutant runs.
+  def test_an_unchecked_fallback_runs_the_clean_check_before_any_mutant
+    with_jobs do |jobs, config, source_map|
+      config.capture_timeout = 3
+      { "survived" => nil, "killed" => /Failed: combined suite \(every --test file\)/,
+        "timeout" => /timed out after 15s.*above 3\. The check before the fallback waits at least 5 times --capture-timeout\./,
+        "error" => /could not run the unmutated --test files before its fallback \(gone\)/ }
+        .each do |verdict, message|
+          %i[run_serial run_parallel].each do |path|
+            sent = []
+            client = Object.new
+            client.define_singleton_method(:start) { self }
+            client.define_singleton_method(:quit) { nil }
+            client.define_singleton_method(:last_cause) { "gone" }
+            client.define_singleton_method(:request) do |id:, payload:, tests:, timeout:, worker: 0|
+              sent << [id, payload, tests, timeout, worker]
+              id.negative? ? verdict : "killed"
+            end
+            args = path == :run_serial ? [jobs, config, %w[/t/a_test.rb], nil, source_map] :
+                                         [jobs, 2, config, %w[/t/a_test.rb], nil, source_map]
+            timing = {}
+            run = lambda do
+              Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+                Mutineer::DaemonBackend.send(path, *args, nil, timing, clean_check: true)
+              end
+            end
+            if message
+              error = assert_raises(Mutineer::SmokeCheckError, "#{path} #{verdict}") { run.call }
+              assert_match message, error.message
+              assert_equal 1, sent.size, "#{path} #{verdict}: no mutant runs after a failed check"
+            else
+              assert_equal 2, run.call.size
+              assert_equal 3, sent.size
+            end
+            assert_equal [-1, nil, %w[/t/a_test.rb], 15, 0], sent.first, "#{path} #{verdict}"
+            assert_kind_of Float, timing[:clean_check_seconds], "#{path} #{verdict}: the check counts as clean check time"
+          end
+        end
     end
   end
 
@@ -726,21 +889,24 @@ class DaemonBackendContractTest < Minitest::Test
 
   # #529: the daemon reloads like the in-process child, so a def in the value
   # of a constant `||=` is unplaceable there too, and never reaches the daemon.
+  # #573: so is a def that a `defined?(X) || ...` guard skips.
   def test_a_def_in_an_or_constant_is_unplaceable_without_a_request
-    path = File.expand_path("fixtures/or_constant.rb", __dir__)
-    source = File.binread(path)
-    subject = Mutineer::Project.discover([path], only: "OrCell#one?").first
-    mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).first
-    config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
-    client = Object.new
-    def client.start = self
-    def client.quit = nil
-    def client.request(**) = raise("an unplaceable mutant must not reach the daemon")
-    results = Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
-      Mutineer::DaemonBackend.send(:run_serial, [[subject, mutation, "id-0"]], config, [], nil, { path => source })
+    { "or_constant.rb" => "OrCell#one?", "guard_forms.rb" => "GuardTwo#two?" }.each do |file, name|
+      path = File.expand_path("fixtures/#{file}", __dir__)
+      source = File.binread(path)
+      subject = Mutineer::Project.discover([path], only: name).first
+      mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).first
+      config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
+      client = Object.new
+      def client.start = self
+      def client.quit = nil
+      def client.request(**) = raise("an unplaceable mutant must not reach the daemon")
+      results = Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+        Mutineer::DaemonBackend.send(:run_serial, [[subject, mutation, "id-0"]], config, [], nil, { path => source })
+      end
+      assert_equal %i[unplaceable], results.map(&:status), name
+      assert results.first.subject.not_reloaded, "the cause is the #529 or #573 mark"
     end
-    assert_equal %i[unplaceable], results.map(&:status)
-    assert results.first.subject.not_reloaded, "the cause is the #529 mark"
   end
 
   # #615: a `||=` in a lambda the load only stores is not marked, so the
@@ -795,6 +961,64 @@ class DaemonBackendContractTest < Minitest::Test
 
       assert_equal %i[ran_at_load killed], results.map(&:status)
       assert_equal %w[id-0 id-1], results.map(&:id)
+    end
+  end
+
+  # #712, R2 cover the siblings: the daemon path reads the placement record as
+  # in-process (Runner.run). The sent text names the record's file. A child
+  # that loaded the text and never ran the mutated def loses its verdict. A def
+  # that ran keeps it, and so does a reply with no record.
+  def test_the_placement_record_takes_the_verdict_of_a_mutant_the_daemon_did_not_place
+    with_jobs do |jobs, config, source_map|
+      coverage_map = Mutineer::CoverageMap.new(source_paths: config.sources, test_paths: [])
+      { ["l", :run] => %i[unplaceable unplaceable], ["ld", :run] => %i[survived killed], ["", :run] => %i[survived killed],
+        ["l", :maybe] => %i[no_coverage no_coverage] }.each do |(record, kind), statuses|
+        sent = []
+        client = Object.new
+        client.define_singleton_method(:start) { self }
+        client.define_singleton_method(:quit) { nil }
+        client.define_singleton_method(:request) do |id:, payload:, **|
+          path = payload["code"][/ReloadGuards\.mark_placement\("([^"]+)", "l"\)/, 1]
+          sent << [payload["code"], path]
+          File.write(path, record)
+          id.zero? ? "survived" : "killed"
+        end
+        results = Mutineer::JobPlan.stub(:coverage_selection, [kind, ["/p/test/order_test.rb"]]) do
+          Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+            Mutineer::DaemonBackend.send(:run_serial, jobs, config, [], coverage_map, source_map)
+          end
+        end
+        assert_equal statuses, results.map(&:status), [record, kind].inspect
+        assert_equal 2, sent.size
+        sent.each do |code, path|
+          assert_includes code, "(begin; ::Mutineer::ReloadGuards.mark_placement(#{path.dump}, \"d\"); def total"
+          refute File.exist?(path), "the record's file is removed after the job"
+        end
+      end
+    end
+  end
+
+  # #712: no folder takes the placement record. The daemon writes its payload
+  # beside the source, so the job still runs, without a probe in the text, and
+  # the result says that nothing checked the placement.
+  def test_a_job_runs_when_no_folder_takes_the_placement_record
+    with_jobs do |jobs, config, source_map|
+      sent = []
+      client = Object.new
+      client.define_singleton_method(:start) { self }
+      client.define_singleton_method(:quit) { nil }
+      client.define_singleton_method(:request) do |id:, payload:, **|
+        sent << payload["code"]
+        id.zero? ? "survived" : "killed"
+      end
+      results = Tempfile.stub(:create, ->(*) { raise Errno::EACCES }) do
+        Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+          Mutineer::DaemonBackend.send(:run_serial, jobs, config, [], nil, source_map)
+        end
+      end
+      assert_equal [[:survived, true], [:killed, true]], results.map { |r| [r.status, r.placement_unknown] }
+      assert_equal 2, sent.size
+      assert(sent.none? { |code| code.include?("mark_placement") })
     end
   end
 
@@ -902,6 +1126,7 @@ class DaemonBackendContractTest < Minitest::Test
     def cmap.failed_clean_details = {}
     def cmap.clean_timeouts = { "combined suite" => 241 }
     def cmap.clean_check_seconds = 0.5
+    def cmap.narrowed_clean_failed = %w[a_test.rb b_test.rb]
     def cmap.load_lines = []
     def cmap.load_methods = []
     reply = Coverage.stub(:running?, false) do
@@ -910,6 +1135,8 @@ class DaemonBackendContractTest < Minitest::Test
     assert_equal({ "combined suite" => 241 }, reply["clean_timeouts"])
     # #495: and the clean check seconds, which the tool reports as timing.
     assert_in_delta 0.5, reply["clean_check_seconds"]
+    # #728: and the narrowed set that failed while the wide set passed.
+    assert_equal %w[a_test.rb b_test.rb], reply["narrowed_clean_failed"]
   ensure
     server&.instance_variable_set(:@cfg, nil)
   end
@@ -1634,6 +1861,80 @@ class DaemonBackendContractTest < Minitest::Test
       assert_includes replies.first["error"], "LoadError: cannot load such file -- active_record/tasks/missing"
       refute_includes err, "worker-DB routing unavailable"
     end
+  end
+
+  # #777: from Ruby 4.1 the app's bundle can have no prism. The daemon still
+  # builds the map and runs a mutant. Without prism it cannot compare a changed
+  # source with the saved map, so it captures every test and says why.
+  def test_the_daemon_runs_in_a_bundle_without_prism
+    Dir.mktmpdir("mutineer-no-prism") do |dir|
+      root = File.realpath(dir) # /var is a symlink on macOS
+      { "price" => "n * 2", "shelf" => "n + 1" }.each do |name, body|
+        File.write(File.join(root, "#{name}.rb"), "class No#{name.capitalize}\n  def of(n)\n    #{body}\n  end\nend\n")
+        File.write(File.join(root, "#{name}_test.rb"), <<~RUBY)
+          require "minitest/autorun"
+          class No#{name.capitalize}Test < Minitest::Test
+            def test_of = assert_equal(4, No#{name.capitalize}.new.of(#{name == "price" ? 2 : 3}))
+          end
+        RUBY
+      end
+      File.write(File.join(root, "boot.rb"), "require_relative 'price'\nrequire_relative 'shelf'\n")
+
+      map, verdict, err = run_real_daemon(root, prism: false)
+      assert_nil map["error"], err
+      assert_equal({ "price.rb:3" => ["price_test.rb"], "shelf.rb:3" => ["shelf_test.rb"] },
+                   map["map"].slice("price.rb:3", "shelf.rb:3"))
+      assert_equal "killed", verdict["verdict"], err
+
+      File.write(File.join(root, "price.rb"), File.read(File.join(root, "price.rb")).sub("n * 2", "n + n"))
+      map, _verdict, err = run_real_daemon(root, prism: false)
+      assert_nil map["error"], err
+      assert_includes err, "[mutineer] coverage cache: #{Mutineer::CoverageMap::Cache::NO_PRISM}; capturing every test."
+      assert_equal ["price_test.rb"], map["map"]["price.rb:3"]
+
+      # The saved map has no shape to compare once the bundle gets prism.
+      File.write(File.join(root, "price.rb"), File.read(File.join(root, "price.rb")).sub("n + n", "n * 2"))
+      map, _verdict, err = run_real_daemon(root, prism: true)
+      assert_equal ["price_test.rb"], map["map"]["price.rb:3"], err
+      assert_includes err, "[mutineer] coverage cache: the saved map has no record of the shape of price.rb; capturing every test."
+    end
+  end
+
+  # Runs the real daemon: one coverage request, then one mutant of price.rb.
+  # Without prism, `require "prism"` fails and the app has a Prism.parse of its
+  # own, which must not run.
+  #
+  # @param root [String] the app folder.
+  # @param prism [Boolean] whether the prism gem loads.
+  # @return [Array(Hash, Hash, String)] the coverage reply, the verdict and stderr.
+  def run_real_daemon(root, prism:)
+    without_prism = <<~RUBY
+      module NoPrism
+        def require(name) = name == "prism" ? raise(LoadError, "cannot load such file -- prism") : super
+      end
+      Object.prepend(NoPrism)
+      module Prism
+        def self.parse(*) = abort("the parser of the app was called")
+      end
+      at_exit { abort "prism was loaded" if defined?(Prism::ParseResult) }
+    RUBY
+    script = <<~RUBY
+      #{without_prism unless prism}
+      require "mutineer/daemon_server"
+      Mutineer::DaemonServer.run
+    RUBY
+    boot = { cmd: "boot", project_root: root, boot: "boot.rb", framework: "minitest", coverage: true,
+             sources: %w[price.rb shelf.rb], tests: %w[price_test.rb shelf_test.rb] }
+    mutant = { id: 1, worker: 0, timeout: 30, tests: ["price_test.rb"],
+               payload: { code: "class NoPrice\n  def of(n)\n    n * 3\n  end\nend\n",
+                          source_file: File.join(root, "price.rb") } }
+    input = [boot, { cmd: "coverage" }, mutant, { cmd: "quit" }].map { |line| JSON.generate(line) }.join("\n")
+    out, err, status = Open3.capture3(RbConfig.ruby, "-I#{File.expand_path('../lib', __dir__)}", "-e", script,
+                                      stdin_data: input)
+    assert_predicate status, :success?, "#{out}\n#{err}"
+    ready, map, verdict = out.lines.map { |line| JSON.parse(line) }
+    assert_equal true, ready["ready"], err
+    [map, verdict, err]
   end
 
   def test_prepare_run_keeps_the_client_until_the_caller_quits_it

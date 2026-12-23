@@ -155,7 +155,7 @@ module Mutineer
         if wide.size > runnable.size
           wide_ok, _wide_detail, wide_timeout = combined_clean_pass(wide, after_fork)
           if wide_ok
-            @wide_combined_passed = true
+            @narrowed_clean_failed = runnable.map { |t| relativize(t) }
             warn "[mutineer] clean check: the #{runnable.size} test files of the sources that hold a mutant " \
                  "failed together, but the #{wide.size} test files of every source passed together; the run goes on. " \
                  "A mutant that runs several of those #{runnable.size} files together can count as killed by mistake."
@@ -181,10 +181,11 @@ module Mutineer
       # @api private
       # @param paths [Array<String>] the `--test` paths to run.
       # @param after_fork [Proc, nil] boot-mode fork hook.
+      # @param floor [Numeric] the shortest deadline in seconds (#736).
       # @return [Array(Boolean, String, Numeric, nil)] passed, the failure detail,
       #   and the deadline in seconds when the run timed out, else nil.
-      def combined_clean_pass(paths, after_fork)
-        timeout = combined_clean_timeout(paths)
+      def combined_clean_pass(paths, after_fork, floor: @capture_timeout)
+        timeout = [combined_clean_timeout(paths), floor].max
         ok, detail, timed_out = timed_clean do
           if @boot_path
             fork_clean_pass?(paths.map { |t| absolute(t) }, after_fork, timeout: timeout)

@@ -110,6 +110,68 @@ class ContinuationSurvivorTest < Minitest::Test
     Object.send(:remove_const, :ContinuationLoad) if defined?(ContinuationLoad)
   end
 
+  # #733: a request with no payload runs the tests unmutated, so the
+  # backend's clean check before an unchecked fallback gets a real verdict.
+  def test_the_daemon_runs_a_request_with_no_payload_unmutated
+    daemon = Mutineer::DaemonServer
+    saved = %i[@errio @worker_db @slot_ready @source_dirs @framework @shared_databases].to_h do |name|
+      [name, daemon.instance_variable_get(name)]
+    end
+    Dir.mktmpdir("mutineer-clean-daemon") do |dir|
+      err = File.open(File.join(dir, "err"), "w")
+      err.sync = true
+      { errio: err, worker_db: nil, slot_ready: {}, source_dirs: [dir], framework: "minitest",
+        shared_databases: [] }.each { |name, value| daemon.instance_variable_set(:"@#{name}", value) }
+      { "green" => "assert true", "red" => "assert false" }.each do |name, body|
+        test = File.join(dir, "#{name}_test.rb")
+        File.write(test, "require \"minitest/autorun\"\nclass Clean#{name.capitalize}Test < Minitest::Test\n" \
+                         "def test_it; #{body}; end\nend\n")
+        reply = daemon.send(:run_mutant, "id" => -1, "worker" => 0, "timeout" => 30, "payload" => nil,
+                                         "tests" => [test])
+        assert_equal(name == "green" ? "survived" : "killed", reply["verdict"], File.read(err.path))
+      end
+    end
+  ensure
+    saved&.each { |name, value| daemon.instance_variable_set(name, value) }
+  end
+
+  # #733: a test that exits 0 early is not a green suite, and the check leaves
+  # a SQLite slot unready so it seeds again before the first mutant.
+  def test_the_no_payload_check_needs_the_suite_to_finish_and_leaves_the_slot_unready
+    daemon = Mutineer::DaemonServer
+    names = %i[@errio @worker_db @slot_ready @source_dirs @framework @shared_databases @schema_path]
+    saved = names.to_h { |name| [name, daemon.instance_variable_get(name)] }
+    Dir.mktmpdir("mutineer-clean-daemon") do |dir|
+      err = File.open(File.join(dir, "err"), "w")
+      err.sync = true
+      db = Object.new
+      calls = File.join(dir, "calls")
+      db.define_singleton_method(:after_fork) { |_worker, _schema, seed: false| File.write(calls, "#{seed}\n", mode: "a") }
+      { errio: err, worker_db: db, slot_ready: {}, source_dirs: [dir], framework: "minitest",
+        shared_databases: [], schema_path: nil }.each { |name, value| daemon.instance_variable_set(:"@#{name}", value) }
+      early = File.join(dir, "early_test.rb")
+      File.write(early, "require \"minitest/autorun\"\nclass CleanEarlyTest < Minitest::Test\n" \
+                        "def test_it; exit!(0); end\nend\n")
+      reply = daemon.send(:run_mutant, "id" => -1, "worker" => 0, "timeout" => 30, "payload" => nil, "tests" => [early])
+      assert_equal "error", reply["verdict"], "exit!(0) is not a finished green suite"
+      green = File.join(dir, "green_test.rb")
+      File.write(green, "require \"minitest/autorun\"\nclass CleanGreenTest < Minitest::Test\n" \
+                        "def test_it; assert true; end\nend\n")
+      reply = daemon.send(:run_mutant, "id" => -1, "worker" => 0, "timeout" => 30, "payload" => nil, "tests" => [green])
+      assert_equal "survived", reply["verdict"]
+      refute daemon.instance_variable_get(:@slot_ready)[0], "the check's writes must not reach the first mutant"
+      src = File.join(dir, "subject.rb")
+      File.write(src, "SUBJECT = 1\n")
+      payload = { "source_file" => src, "code" => "SUBJECT = 2\n" }
+      reply = daemon.send(:run_mutant, "id" => 1, "worker" => 0, "timeout" => 30, "payload" => payload, "tests" => [green])
+      assert_equal "survived", reply["verdict"], File.read(err.path)
+      assert_equal %w[true true true], File.readlines(calls, chomp: true), "the first mutant seeds the slot again"
+      assert daemon.instance_variable_get(:@slot_ready)[0]
+    end
+  ensure
+    saved&.each { |name, value| daemon.instance_variable_set(name, value) }
+  end
+
   # The daemon child loads the probed source. Executing that source is what
   # writes the sentinel; job_result reads the same file the in-process child
   # writes.

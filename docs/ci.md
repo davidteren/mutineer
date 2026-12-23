@@ -81,7 +81,7 @@ In `mutineer run`, a folder source leaves out these test files:
 
 - A `test` or `spec` folder below it that sits beside an `app` or `lib` folder and is not inside one. So `mutineer run packs` leaves out `packs/catalog/test/`, and `mutineer run .` leaves out the top-level `test/`.
 - With `--test`, each file of the test list.
-- With `--test`, each folder named `test`, `spec` or `tests` that a `--test` path goes through, wherever that folder is. So `mutineer run . --test tests` leaves out all of `tests/`. A glob before the folder name, as in `--test 'packs/*/tests/**/*_test.rb'`, names each folder it matches that holds a file of that glob. The glob must spell the folder name: `tests` or `{test,tests}` counts, `*` does not. A `--test` path that exists as typed, such as `component[1]/tests`, is that path and not a glob. A pack whose `tests/` holds no file of the glob, only a helper, is not named.
+- With `--test`, each folder named `test`, `spec` or `tests` that a `--test` path goes through, wherever that folder is. So `mutineer run . --test tests` leaves out all of `tests/`. A glob before the folder name, as in `--test 'packs/*/tests/**/*_test.rb'`, names each folder it matches that holds a file of that glob. The glob must spell the folder name: `tests`, `{test,tests}` and `[t]ests` count. A segment with `*` or `?` does not. A brace that holds a slash, such as `{tests,spec/unit}`, names no folder, because the rule splits the glob on every slash (#750). A `--test` path that exists as typed, such as `component[1]/tests`, is that path and not a glob. A pack whose `tests/` holds no file of the glob, only a helper, is not named.
 
 This is the same with and without `--test-command`. Stderr then prints one line with the count and only the first left-out path, such as `[mutineer] folder sources: left out 1 file, such as packs/catalog/test/models/item_test.rb (...)`. The other paths are counted but not named (#706). To keep the files of a left-out test folder as sources, type that folder too. A file of the `--test` list that a folder source yields is always left out.
 
@@ -235,6 +235,77 @@ That limit is issue #406 (Action globs match one directory level), planned for 2
 A glob in `test` that matches no file reaches mutineer as typed.
 Mutineer 1.9.0 and later expand it.
 Mutineer 1.8.x and earlier take it as a file name, so with such a gem the step stops with exit 2 and an error that names 1.9.0.
+
+## Reuse main's coverage map on pull requests
+
+A pull request run can reuse the coverage map that a run on `main` saved. When the pull request changes only method bodies of the sources, with no added or removed line, and test files (except a method that runs while its file loads), the run captures again only the tests that cover a changed source, and the changed tests, not every test ([#558](https://github.com/davidteren/mutineer/issues/558)).
+Any other file that git lists as changed, except `.mutineer.yml` and the cache folder, captures every test: a `CHANGELOG.md`, a doc, a workflow file, a view or a lock file. So the saving is largest for pull requests that change code only; a pull request that also updates the CHANGELOG captures every test, as it does today without the cache.
+Of 133 merged pull requests of one Rails app that change a source ([measured 27 Nov 2026](https://github.com/davidteren/mutineer/issues/558#issuecomment-7218718356)), 11 (8%) changed only tests, docs and method bodies, with no added or removed line. A changed doc still captures every test, so expect a saving on at most that share.
+Four rules make this work:
+
+1. Pass the **same source folders** on `main` and on the pull request. Let `--since` (the Action's default on `pull_request`) pick the changed lines. Do not pass only the changed files as sources: standalone capture loads every source, so another source list changes what each test ran, and the run captures every test.
+2. Only `main` saves the cache. A map that a `pull_request` run saves at its merge commit is not reused by a later run ([#603](https://github.com/davidteren/mutineer/issues/603)).
+3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
+4. Keep `since_paired_tests` off. It can change the test list on the pull request, and then the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
+
+On a push to `main`, this workflow runs `mutineer run --capture-only` ([#739](https://github.com/davidteren/mutineer/issues/739)). It captures the map for every source, runs the clean check, saves the map and runs no mutant. It ignores `--since`, also a `since:` key in `.mutineer.yml`. It exits 0 when the map is saved, and 1 when the clean check fails or the capture of a test file fails, so `main` keeps no map from a red suite or a failed capture. The flag needs mutineer 1.13.0 or later; an older gem exits 2 with `invalid option`.
+
+The pull request restores the map that `main` saved at the base commit that GitHub merged the pull request into (`github.event.pull_request.base.sha`). The merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
+
+```yaml
+name: Mutineer
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  mutineer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.4", bundler-cache: true }
+      - uses: actions/cache/restore@v6
+        if: github.event_name == 'pull_request'
+        with:
+          path: .mutineer/coverage.json
+          key: mutineer-coverage-${{ runner.os }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: mutineer-coverage-${{ runner.os }}-
+      - uses: davidteren/mutineer@v1
+        with:
+          sources: lib/                     # the same folders on main and on pull requests
+          use-bundler: "true"               # mutineer and your test framework in the Gemfile
+          format: ${{ github.event_name == 'push' && 'human' || 'json' }}
+          extra-args: ${{ github.event_name == 'push' && '--capture-only' || '--no-fail-fast' }}
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push'
+        with:
+          path: .mutineer/coverage.json
+          key: mutineer-coverage-${{ runner.os }}-${{ github.sha }}
+```
+
+The push job uses `format: human`. A capture-only run writes no report, so with `format: json` the Action's step summary says `Mutineer did not produce a report (exit 0)`. With `format: human` the Action passes no `--output` and writes nothing to the step summary; the result line is in the job log. Issue [#764](https://github.com/davidteren/mutineer/issues/764) tracks an Action input for this run. A `threshold` or `baseline` input on the shared step has no effect on the push job: the run prints one `has no effect with --capture-only` line for it. The save step runs only when the capture succeeded (exit 0). A failed capture deletes the map it saved, including a `--daemon` capture that ends with an empty map ([#758](https://github.com/davidteren/mutineer/issues/758)). An interrupted run can still leave a `coverage.json` or a `.tmp` file in the cache folder. So do not save the cache after a failed step.
+
+When the run recaptures only part of the map, it prints `[mutineer] coverage cache: recaptured N of M test files; kept K.`
+When no map was restored, the run captures every test with no line; the log of the restore step says it found no cache. A map that the `restore-keys` fallback takes from a newer `main` commit sees `main`'s later changes as changed files, so that run usually captures every test.
+When it cannot reuse a restored map, it prints one line that says why and ends with `capturing every test.` The common causes:
+
+| Change in the pull request | What the line names |
+|----------------------------|---------------------|
+| A file that a test loads and that is not a source (a helper, a support file) | That file. Issue [#738](https://github.com/davidteren/mutineer/issues/738) tracks this limit |
+| Any other file that git lists as changed (a view, a fixture, a lock file, a doc, the CHANGELOG, a Ruby file no test loads) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
+| A class-body edit, a method added or removed, or a method body that gained or lost lines | The source |
+| A method that ran while its file loaded | The source |
+| An added or removed source file, or another source list | The sources it adds or drops |
+| A map from an older Mutineer, or a cache file that is not a saved map | That cause |
+| A `--require` file, the boot file, the strategy, the load paths, the framework, the test seed, or a Mutineer version that records the map another way | The inputs it checks |
+| An added or removed test that pairs with a source by name (`test/models/card_test.rb` for `app/models/card.rb`) | That the paired tests differ |
+| Another `PARALLEL_WORKERS` value | Both values |
+| A changed source, in a `--daemon` run where the app's bundle has no `prism` gem (possible from Ruby 4.1) | That cause, and the `gem "prism"` fix ([#777](https://github.com/davidteren/mutineer/issues/777)) |
+| A changed source, and a map saved when Prism could not parse that file, or by a `--daemon` run without `prism` | That the map has no record of the file's shape. This run records it ([#777](https://github.com/davidteren/mutineer/issues/777)) |
+| A commit that is not in the checkout | The commit, and the `fetch-depth: 0` fix |
 
 ## Refresh the baseline
 

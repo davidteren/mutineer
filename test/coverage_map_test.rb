@@ -1209,6 +1209,8 @@ class CoverageMapTest < Minitest::Test
       _, err = capture_io { map.send(:verify_combined_clean) }
       assert_equal [%w[shared_test.rb a_test.rb], %w[b_test.rb shared_test.rb a_test.rb]], runs
       assert_equal failed, map.failed_clean_tests, "wide set passes: #{wide_ok}"
+      # #728: the report names the narrowed files only when the run went on.
+      wide_ok ? assert_equal(%w[shared_test.rb a_test.rb], map.narrowed_clean_failed) : assert_nil(map.narrowed_clean_failed)
       if wide_ok
         assert_includes err, "the 2 test files of the sources that hold a mutant failed together, " \
                              "but the 3 test files of every source passed together; the run goes on. A mutant " \
@@ -1393,18 +1395,53 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # #728: the fallback reply carries the narrowed list of a wide retry.
+  def test_the_fallback_reply_carries_the_narrowed_clean_failure
+    with_daemon_build do |server, _cache|
+      cmap = Object.new
+      def cmap.verify_fallback_clean(**) = nil
+      def cmap.failed_clean_tests = []
+      def cmap.failed_clean_details = {}
+      def cmap.clean_timeouts = {}
+      def cmap.clean_check_seconds = 0.1
+      def cmap.narrowed_clean_failed = %w[a_test.rb]
+      reply = Coverage.stub(:running?, false) { server.send(:fallback_clean_check, cmap, RuntimeError.new) }
+      assert_equal %w[a_test.rb], reply["narrowed_clean_failed"]
+    end
+  end
+
   # #729: a fallback check that hits its deadline stops the run with the
   # timeout message, which names the check and --capture-timeout.
   def test_a_fallback_check_that_times_out_names_the_check
     cmap = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: Dir.pwd)
     cmap.instance_variable_set(:@test_paths, %w[a_test.rb b_test.rb])
-    def cmap.combined_clean_pass(paths, _after_fork) = [false, "", paths.size * 10]
+    cmap.instance_variable_set(:@capture_timeout, 120)
+    def cmap.combined_clean_pass(paths, _after_fork, floor:) = [false, "", paths.size * 10]
     cmap.verify_fallback_clean
     label = Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
     assert_equal({ label => 20 }, cmap.clean_timeouts)
     error = assert_raises(Mutineer::SmokeCheckError) { Mutineer::JobPlan.abort_if_unclean!(cmap) }
     assert_includes error.message, "the clean check before the daemon's fallback"
     assert_includes error.message, "--capture-timeout"
+  end
+
+  # #736: a build that failed before it measured a test gives the fallback
+  # check five capture timeouts, not one, so a slow green suite finishes.
+  # Measured seconds still raise the deadline above that floor.
+  def test_the_fallback_check_waits_five_capture_timeouts_for_an_unmeasured_suite
+    { {} => 10, { "a_test.rb" => 20.0 } => 30 }.each do |timings, deadline|
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: %w[a_test.rb b_test.rb], project_root: Dir.pwd,
+                                      capture_timeout: 2)
+      map.instance_variable_set(:@timings, timings)
+      seen = nil
+      map.define_singleton_method(:subprocess_clean_pass?) do |_paths, timeout:|
+        seen = timeout
+        [true, "", false]
+      end
+      map.verify_fallback_clean
+      assert_equal deadline, seen, "timings: #{timings}"
+      assert_empty map.failed_clean_tests
+    end
   end
 
   # A DaemonServer set up to build the shared fixture's map by fork into a
@@ -1912,6 +1949,119 @@ class CoverageMapTest < Minitest::Test
       File.write(src, File.read(src).sub("n * 2", "_ = 0\n        n * 2"))
       events = with_sentinel(dir) { capture_io { partial_map(dir, cache) } }
       assert_equal %w[caller_test.rb mail_test.rb price_test.rb shelf_test.rb], captured_files(events)
+    end
+  end
+
+  ALL_PARTIAL_FILES = %w[caller_test.rb mail_test.rb price_test.rb shelf_test.rb].freeze
+
+  # --- #558: every fallback to a full capture says why ---------------
+
+  # Saves the partial app's map, lets the block change the project or the
+  # saved JSON (yielded as a Hash, written back), and runs again. Returns the
+  # captured test files and the stderr of the second run.
+  def rerun_after(dir, run: ->(cache) { partial_map(dir, cache) }, mail_extra: nil)
+    cache = File.join(dir, "cache")
+    write_partial_app(dir, mail_extra: mail_extra)
+    capture_io { partial_map(dir, cache) }
+    path = File.join(cache, "coverage.json")
+    saved = JSON.parse(File.read(path))
+    yield saved
+    File.write(path, JSON.generate(saved))
+    err = nil
+    events = with_sentinel(dir) { _out, err = capture_io { run.(cache) } }
+    [captured_files(events), err]
+  end
+
+  # Asserts the run captured every test and printed `reason` once.
+  def assert_full_capture_reason(files, err, reason, all: ALL_PARTIAL_FILES)
+    assert_equal all, files
+    line = "[mutineer] coverage cache: #{reason}; capturing every test."
+    assert_equal 1, err.lines.count { |l| l.chomp == line }, "expected #{line.inspect} once in:\n#{err}"
+  end
+
+  # Each cause of a full capture names itself on stderr (#558).
+  def test_each_full_capture_fallback_says_why
+    moved = "lib/price.rb changed outside a method body, or a method body gained or lost lines"
+    src_edit = ->(dir, from, to) { File.write(File.join(dir, "lib/price.rb"), File.read(File.join(dir, "lib/price.rb")).sub(from, to)) }
+    cases = {
+      "older map" => [->(_dir, saved) { saved.delete("skeletons") }, nil,
+                      "the saved map is from an older Mutineer or is malformed"],
+      "no load-line pairs" => [->(_dir, saved) { saved.delete("load_line_pairs") }, nil,
+                               "the saved map is from an older Mutineer or is malformed"],
+      "map saved with a boot file" => [lambda do |dir, saved|
+                                         saved.delete("load_line_pairs")
+                                         saved["run_inputs"] = "0"
+                                         src_edit.(dir, "n * 2", "n * 2 + 0")
+                                       end, nil, Mutineer::CoverageMap::Cache::RUN_INPUTS_CHANGED],
+      "PARALLEL_WORKERS" => [->(_dir, saved) { saved["parallel_workers"] = "4" }, nil,
+                             "PARALLEL_WORKERS is unset and the saved map has \"4\""],
+      "run inputs" => [lambda do |dir, saved|
+                         saved["run_inputs"] = "0"
+                         src_edit.(dir, "n * 2", "n * 2 + 0")
+                       end, nil,
+                       Mutineer::CoverageMap::Cache::RUN_INPUTS_CHANGED],
+      "class body" => [->(dir, _saved) { src_edit.(dir, "class StandalonePrice", "class StandalonePrice # edited") }, nil,
+                       moved],
+      "method added" => [->(dir, _saved) { src_edit.(dir, "  def self.both(n)", "  def self.added(n) = n\n\n  def self.both(n)") }, nil,
+                         moved],
+      "body line added" => [->(dir, _saved) { src_edit.(dir, "n * 2", "_ = 0\n    n * 2") }, nil, moved],
+      "load method" => [->(dir, _saved) { src_edit.(dir, "n + 9", "n + 8 + 1") }, nil,
+                        "a method that ran while lib/price.rb loaded changed"],
+      "every test" => [lambda do |dir, _saved|
+                         src_edit.(dir, "n * 2", "n * 2 + 0")
+                         %w[mail shelf].each { |name| File.write(File.join(dir, "test/#{name}_test.rb"), "\n", mode: "a") }
+                       end, nil, "every test is new, changed, failed in the last capture or covers a changed source"],
+      "source list" => [->(_dir, _saved) {},
+                        ->(dir, cache) do
+                          Mutineer::CoverageMap.new(source_paths: %w[lib/price.rb], test_paths: PARTIAL_TESTS,
+                                                    cache_dir: cache, project_root: dir).build_or_load
+                        end,
+                        "the run's source list differs from the saved map (it drops lib/shelf.rb)"],
+      "pairing" => [->(_dir, _saved) {}, ->(dir, cache) { partial_map(dir, cache, tests: PARTIAL_TESTS - %w[test/shelf_test.rb]) },
+                    Mutineer::CoverageMap::Cache::PAIRING_CHANGED, ALL_PARTIAL_FILES - %w[shelf_test.rb]]
+    }
+    workers = ENV.delete("PARALLEL_WORKERS")
+    cases.each do |name, (change, run, reason, all)|
+      Dir.mktmpdir do |dir|
+        options = run ? { run: ->(cache) { run.(dir, cache) } } : {}
+        files, err = rerun_after(dir, **options) { |saved| change.(dir, saved) }
+        assert_full_capture_reason(files, err, reason, all: all || ALL_PARTIAL_FILES)
+      rescue Minitest::Assertion => e
+        raise e.class, "#{name}: #{e.message}"
+      end
+    end
+  ensure
+    ENV["PARALLEL_WORKERS"] = workers if workers
+  end
+
+  # A changed file that a test loads and that is not a source is named.
+  def test_changed_file_outside_the_sources_is_named
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "lib"))
+      File.write(File.join(dir, "lib/helper.rb"), "HELPER = 1\n")
+      files, err = rerun_after(dir, mail_extra: 'require_relative "../lib/helper"') do
+        File.write(File.join(dir, "lib/helper.rb"), "HELPER = 2\n")
+      end
+      assert_full_capture_reason(files, err, "lib/helper.rb changed or is gone since the saved map; it is not one " \
+                                             "of the run's sources, and Mutineer cannot tell which tests load it")
+    end
+  end
+
+  # A recapture whose load lines differ from the saved map's falls back to a
+  # full capture and says why.
+  def test_diverged_load_lines_after_a_recapture_say_why
+    Dir.mktmpdir do |dir|
+      run = lambda do |cache|
+        map = Mutineer::CoverageMap.new(source_paths: %w[lib/price.rb lib/shelf.rb], test_paths: PARTIAL_TESTS,
+                                        cache_dir: cache, project_root: dir)
+        map.define_singleton_method(:partial_load_diverged?) { |_cached| true }
+        map.build_or_load
+      end
+      _files, err = rerun_after(dir, run: run) do
+        File.write(File.join(dir, "lib/price.rb"), STANDALONE_PRICE.sub("n * 2", "n * 2 + 0"))
+      end
+      assert_includes err, "[mutineer] coverage cache: #{Mutineer::CoverageMap::Cache::LOAD_LINES_DIVERGED}; " \
+                           "capturing every test."
     end
   end
 
@@ -2446,6 +2596,61 @@ class CoverageMapTest < Minitest::Test
     assert_equal [0, 2, nil], map.send(:lines_with_called_defs, rows), "the capture JSON uses the same rule"
   end
 
+  # #743: `module_function` records one def twice, with the same line and
+  # column. Those copies are one def, so the line is credited.
+  def test_lines_with_called_defs_credits_a_line_of_one_def_with_two_owners
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0, 0, 0], methods: { [Object.singleton_class, :event, 4, 2, 4, 37] => 1,
+                                             [Object, :event, 4, 2, 4, 37] => 0 } }
+    assert_equal [0, 0, 0, 1], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0, 0, 0], "methods" => [[4, 2, 1], [4, 2, 0]] }
+    assert_equal [0, 0, 0, 1], map.send(:lines_with_called_defs, rows), "the capture JSON uses the same rule"
+  end
+
+  def test_lines_with_called_defs_adds_the_calls_of_copies_of_one_def
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object, :a, 2, 2, 2, 20] => 2, [Integer, :a, 2, 2, 2, 20] => 3 } }
+    assert_equal [0, 5], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 2], [2, 2, 3]] }
+    assert_equal [0, 5], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Review of #761: a call to the mixed-in instance copy of a `module_function`
+  # def must not credit the line, since redefine mutates the singleton copy.
+  def test_lines_with_called_defs_ignores_the_instance_copy_when_a_singleton_copy_exists
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], preloaded_owners: true)
+    data = { lines: [0, 0], methods: { [Object.singleton_class, :a, 2, 2, 2, 20] => 0, [Object, :a, 2, 2, 2, 20] => 4 } }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 0, true], [2, 2, 4, false]] }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Reload mutates both copies, so a call to the instance copy is a real call.
+  def test_lines_with_called_defs_credits_the_instance_copy_without_a_preload
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object.singleton_class, :a, 2, 2, 2, 20] => 0, [Object, :a, 2, 2, 2, 20] => 4 } }
+    assert_equal [0, 4], map.send(:lines_with_called_defs, data)
+  end
+
+  def test_lines_with_called_defs_skips_copies_of_one_def_that_never_ran
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0, 0], methods: { [Object, :a, 2, 2, 2, 20] => 0, [Integer, :a, 2, 2, 2, 20] => 0 } }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0, 0], "methods" => [[2, 2, 0], [2, 2, 0]] }
+    assert_equal [0, 0], map.send(:lines_with_called_defs, rows)
+  end
+
+  # Two copies of one def and a second def on the same line: two defs start
+  # there, so the line stays uncredited.
+  def test_lines_with_called_defs_skips_copies_that_share_a_line_with_another_def
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
+    data = { lines: [0], methods: { [Object, :a, 1, 0, 1, 18] => 1, [Integer, :a, 1, 0, 1, 18] => 1,
+                                    [Object, :b, 1, 20, 1, 38] => 0 } }
+    assert_equal [0], map.send(:lines_with_called_defs, data)
+    rows = { "lines" => [0], "methods" => [[1, 0, 1], [1, 0, 1], [1, 20, 0]] }
+    assert_equal [0], map.send(:lines_with_called_defs, rows)
+  end
+
   def test_from_data_takes_load_lines
     map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: LOAD_ROOT,
                                           load_lines: ["lib/catalog.rb:7"], load_methods: ["lib/catalog.rb:6:2"])
@@ -2575,8 +2780,11 @@ class CoverageMapTest < Minitest::Test
   def test_corrupt_cache_is_rebuilt
     dir = Dir.mktmpdir("mutineer-cache")
     File.write(File.join(dir, "coverage.json"), "{not valid json")
-    map = build([STRONG_TEST], cache_dir: dir)
+    map = nil
+    _out, err = capture_io { map = build([STRONG_TEST], cache_dir: dir) }
     assert map.phase_a_ran
+    assert_includes err, "[mutineer] coverage cache: the saved map is from an older Mutineer or is malformed; " \
+                         "capturing every test."
     refute_empty map.tests_for(CALC, line_of("a + b"))
   end
 

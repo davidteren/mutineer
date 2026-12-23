@@ -568,9 +568,23 @@ class ReporterTest < Minitest::Test
     Array.new(killed) { Mutineer::Result.killed } + Array.new(unplaceable) { Mutineer::Result.unplaceable }
   end
 
+  # #712: one line for the run, on every format. None when every placement was checked.
+  def test_warns_once_when_the_placement_of_scored_mutants_is_unknown
+    unknown = survivor_result.with(placement_unknown: true)
+    results = [unknown, unknown, Mutineer::Result.killed]
+    %w[human json html].each do |format|
+      err = unrun_err(results, format: format)
+      assert_equal 1, err.scan("could not check").size, format
+      assert_includes err, "could not check that 2 of the 3 scored mutants were in place"
+      assert_includes err, "a survived mutant may be one that was never in place"
+      assert_includes err, "no test deletes it"
+    end
+    assert_empty unrun_err([Mutineer::Result.killed, survivor_result])
+  end
+
   def test_warns_when_the_unplaceable_share_is_over_the_limit
     err = unrun_err(killed_and_unplaceable(2, 3))
-    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run"
+    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run or not placed (3 unplaceable"
     assert_includes err, "(3 unplaceable; 60.0%, limit 10%)"
     assert_includes err, "does not change the exit code"
     assert_includes err, "unplaceable[]"

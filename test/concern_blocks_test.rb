@@ -463,4 +463,65 @@ class ConcernBlocksTest < Minitest::Test
       assert_raises(RuntimeError) { place(source, line, :tag) }
     end
   end
+
+  # #742: a mutant file and its source that define the same method with
+  # different values. Yields the source and the mutant paths.
+  def with_mark_files
+    Dir.mktmpdir("mutineer-742") do |dir|
+      source = File.join(dir, "mark_loaded_source.rb")
+      mutant = File.join(dir, ".mutineer_mutant_mark_loaded.rb")
+      File.write(source, "module MarkLoaded742; def self.value = :original; end\n")
+      File.write(mutant, "module MarkLoaded742; def self.value = :mutant; end\n")
+      yield source, mutant, dir
+    end
+  end
+
+  # #742: after the mutant loads, a test's own `require` of the source does
+  # nothing, so the mutant stays in place. Each runs in a fork, so this
+  # process keeps its own `$LOADED_FEATURES`.
+  def test_load_mutant_records_the_source_as_loaded
+    with_mark_files do |source, mutant|
+      result = Mutineer::Isolation.run do
+        Mutineer::ConcernBlocks.load_mutant(source, mutant)
+        first = $LOADED_FEATURES.count(File.realpath(source)) == 1
+        required = require(source)
+        Mutineer::ConcernBlocks.load_mutant(source, mutant)
+        first && required == false && MarkLoaded742.value == :mutant &&
+          $LOADED_FEATURES.count(File.realpath(source)) == 1 ? 0 : 1
+      end
+      assert_predicate result, :survived?, "the source is recorded once and require leaves the mutant"
+    end
+  end
+
+  def test_load_mutant_records_the_real_path_of_a_symlinked_source
+    with_mark_files do |source, mutant, dir|
+      link = "#{dir}-link"
+      File.symlink(dir, link)
+      begin
+        result = Mutineer::Isolation.run do
+          Mutineer::ConcernBlocks.load_mutant(File.join(link, File.basename(source)), mutant)
+          $LOADED_FEATURES.include?(File.realpath(source)) && require(File.realpath(source)) == false &&
+            MarkLoaded742.value == :mutant ? 0 : 1
+        end
+        assert_predicate result, :survived?, "the real path is recorded for a symlinked source"
+      ensure
+        File.delete(link)
+      end
+    end
+  end
+
+  def test_load_mutant_that_raises_records_nothing
+    with_mark_files do |source, mutant|
+      File.write(mutant, "raise 'mutant failed to load'\n")
+      result = Mutineer::Isolation.run do
+        begin
+          Mutineer::ConcernBlocks.load_mutant(source, mutant)
+        rescue RuntimeError
+          nil
+        end
+        $LOADED_FEATURES.include?(File.realpath(source)) ? 1 : 0
+      end
+      assert_predicate result, :survived?, "a mutant that raises leaves the source unrecorded"
+    end
+  end
 end

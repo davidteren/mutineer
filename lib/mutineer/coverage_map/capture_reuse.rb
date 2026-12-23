@@ -36,8 +36,12 @@ module Mutineer
         return reuse_capture(after_fork) if @coverage_from
 
         cached = read_cache
-        # A cache from before the work-tree record (#595) rebuilds once.
-        cached = nil unless cached.is_a?(Hash) && well_formed_work_tree?(cached["work_tree"])
+        # A cache from before the work-tree record (#595), or a file that is
+        # not a saved map, rebuilds once and says so (#558).
+        unless cached.is_a?(Hash) && well_formed_work_tree?(cached["work_tree"])
+          warn "[mutineer] coverage cache: #{Cache::OLDER_MAP}; capturing every test." if File.exist?(cache_path)
+          cached = nil
+        end
         reason, note, paths = cached ? work_tree_refusal(cached) : nil
         if reason
           warn "[mutineer] coverage cache: #{reason}; capturing every test."
@@ -72,10 +76,16 @@ module Mutineer
         end
 
         plan = partial_plan(cached)
-        if plan && apply_partial(plan, cached, after_fork)
-          warn "[mutineer] coverage cache: #{note}." if note
-          return self
+        if plan.is_a?(Hash)
+          if apply_partial(plan, cached, after_fork)
+            warn "[mutineer] coverage cache: #{note}." if note
+            return self
+          end
+          plan = Cache::LOAD_LINES_DIVERGED
         end
+        # Every fallback to a full capture says why, so a CI run that reuses
+        # main's map can tell what to fix (#558).
+        warn "[mutineer] coverage cache: #{plan}; capturing every test." if plan
 
         yield
         verify_combined_clean(after_fork: after_fork)
@@ -144,7 +154,7 @@ module Mutineer
       #   again in this run.
       # @return [void]
       def warn_unchecked(label, checked, miss: false, recaptured: [])
-        checked = clean_check_test_paths(narrow: false) if @wide_combined_passed
+        checked = clean_check_test_paths(narrow: false) if @narrowed_clean_failed
         others = (@test_paths - checked).count { |t| !recaptured.include?(relativize(t)) }
         return unless others.positive?
 
@@ -157,7 +167,7 @@ module Mutineer
             ["the clean check ran the #{covering}",
              "never #{one ? 'runs' : 'run'} with a mutant and #{one ? 'was' : 'were'} not checked"]
           end
-        sources = narrow_clean_check_tests && !@wide_combined_passed ? "the sources that hold a mutant" : "the sources"
+        sources = narrow_clean_check_tests && !@narrowed_clean_failed ? "the sources that hold a mutant" : "the sources"
         warn "[mutineer] #{label}: #{head} #{sources}; #{others} other #{one ? 'test file' : 'test files'} #{tail}."
       end
 

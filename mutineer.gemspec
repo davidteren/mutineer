@@ -10,7 +10,7 @@ Gem::Specification.new do |spec|
   spec.summary       = "A clean-room mutation-testing tool for Ruby (Prism + stdlib only)."
   spec.description   = "Mutineer mutates your source one change at a time and runs your Minitest or RSpec " \
                        "suite against each mutant to find tests that don't actually test anything. " \
-                       "Prism-based, fork-isolated, zero runtime dependencies."
+                       "Fork-isolated. Its one runtime dependency is the prism gem."
   spec.homepage      = "https://github.com/davidteren/mutineer"
   spec.license       = "MIT"
 
@@ -36,7 +36,10 @@ Gem::Specification.new do |spec|
   spec.executables = ["mutineer"]
   spec.require_paths = ["lib"]
 
-  # No runtime dependencies — Prism is bundled with Ruby >= 3.4.
+  # The one runtime dependency. Under Bundler, Ruby 4.1 loads Prism only when the
+  # bundle has the gem (#777). The lower bound is the version Ruby 3.4.0 ships, so
+  # the Prism of every supported Ruby fits. CI covers Prism 1 and 2.
+  spec.add_dependency "prism", ">= 1.2.0", "< 3"
   spec.add_development_dependency "rake", "~> 13.0"
   spec.add_development_dependency "yard", "~> 0.9"
 end

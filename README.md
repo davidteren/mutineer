@@ -15,7 +15,7 @@ Changes that still pass reveal possible test gaps. This is **mutation testing**.
 - **Rails support.** `--rails` boots once. With `--daemon`, each worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database (RSpec: PostgreSQL only).
 - **Focused tests.** Runs tests that reach each changed line, likely and fast tests first. Stops at the first failure by default.
 - **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs. When tests change, run a full scan (`--no-since`).
-- **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and zero runtime gem dependencies.
+- **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and one runtime gem dependency (`prism`).
 
 📖 **[davidteren.github.io/mutineer →](https://davidteren.github.io/mutineer/)**: overview, operators, and usage.
 
@@ -57,7 +57,7 @@ See [Quick start](https://github.com/davidteren/mutineer/blob/main/docs/quick-st
 | [Reading results](https://github.com/davidteren/mutineer/blob/main/docs/results.md) | Reports, survivors, suppression, mutant ids, kill matrix |
 | [Set up Rails, the daemon, and databases](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md) | Rails, daemon, databases, Spring, Bootsnap, Ruby < 3.4 |
 | [Roll out on a Rails app](https://github.com/davidteren/mutineer/blob/main/docs/rails.md) | Four stages from model to CI gate |
-| [CI: changed code and baselines](https://github.com/davidteren/mutineer/blob/main/docs/ci.md) | `--since`, `--baseline`, Action inputs, timeouts |
+| [CI: changed code and baselines](https://github.com/davidteren/mutineer/blob/main/docs/ci.md) | `--since`, `--baseline`, reusing main's coverage map on pull requests, Action inputs, timeouts |
 | [CLI reference](https://github.com/davidteren/mutineer/blob/main/docs/cli.md) | Flags, defaults, `.mutineer.yml` |
 | [Comparison](https://github.com/davidteren/mutineer/blob/main/docs/comparison.md) | Mutineer, Mutant, other Ruby tools, fit-check prompt |
 | [AI agents and CI](https://davidteren.github.io/mutineer/agentic-coding.html) | Agent loop and CI recipes |
@@ -174,10 +174,10 @@ This gap is common in rushed tests and tests written by AI agents.
 
 ## How it works
 
-1. **Parse.** [Prism](https://github.com/ruby/prism), included in Ruby 3.4, parses source files. Mutineer uses only Prism and the standard library.
+1. **Parse.** [Prism](https://github.com/ruby/prism), the Ruby parser, parses source files. Mutineer uses only the `prism` gem and the standard library.
 2. **Mutate.** Operators make one change per mutant. Mutineer parses each result again and skips invalid Ruby.
 3. **Map coverage and check unchanged tests.** Each test file runs with coverage to map lines to tests.
-   `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. A fresh capture runs every
+   `.mutineer/coverage.json` caches the map. A method-body edit with no added or removed line recaptures the tests that cover that source; an added or edited test file recaptures that test. A class-body edit, a load-time method, a `--require` file, a project file the tests load, or any other project file that git lists as changed since the saved map, such as a view or a fixture, recaptures every test. So does any changed source in a `--daemon` run where the app's bundle has no `prism` gem. A fresh capture runs every
    test alone; a failure stops the run. With a cached map, only the tests that cover the sources run again,
    alone and together, because a mutant runs only those tests. Under `--since` (without `--only`), a reused
    map checks only the tests of the sources that hold a mutant, so a red test outside that set does not stop
@@ -185,7 +185,8 @@ This gap is common in rushed tests and tests written by AI agents.
    fresh capture, or a test captured again) still runs alone, and its failure stops the run. In a standalone run, a line that runs only
    while the source loads does not count as coverage of every test. The conventionally paired test still
    covers that line. A `tests:` map entry does not count. With no conventionally paired test in the run,
-   every test still covers it.
+   every test still covers it. When a saved map exists but is not reused, a line on stderr says why. In CI, a pull request
+   can reuse the map that `main` saved: see [Reuse main's coverage map on pull requests](https://github.com/davidteren/mutineer/blob/main/docs/ci.md#reuse-mains-coverage-map-on-pull-requests).
 4. **Run each mutant in a fork.** The parent loads code once, including the app with `--rails`.
    A source that needs other files loaded first can use `--boot` or `boot:`, or be listed after the file that loads them.
    Without a boot file, `require:` files load after the sources.
@@ -203,7 +204,7 @@ This gap is common in rushed tests and tests written by AI agents.
 
 | At a glance | |
 |---|---|
-| Parser | Prism, with no runtime gem dependencies |
+| Parser | Prism (1.2.0 or later, below 3). The `prism` gem is the one runtime dependency, installed with Mutineer |
 | Ruby | 3.4 or later; older apps use `--test-command` |
 | Operators | 22 (5 by default, 17 opt-in) |
 | Isolation | One fork per mutant on Linux and macOS |
@@ -246,6 +247,7 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 | `--jobs N` | Worker count; default: one per CPU |
 | `--format human\|json\|html` | Report format; default: human |
 | `--dry-run` | List mutants without running tests. With `--format json`, print them with their ids |
+| `--capture-only` | Build and save the coverage map for every source; run no mutant and write no report (1.13.0) |
 
 ### Exit codes
 

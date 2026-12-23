@@ -1682,8 +1682,91 @@ class ProjectTest < Minitest::Test
          "Y = G\ncase 1\nin Y\nend\n",
     m47: "F = ->(_) { X ||= Struct.new(:a) do def m47; end end }\ncase 1\nwhen F ||= nil\nend\n",
     m48: "F = ->(_) { X ||= Struct.new(:a) do def m48; end end }\ncase 1\nwhen F &&= nil\nend\n",
-    m49: "F = ->(_) { X ||= Struct.new(:a) do def m49; end end }\ncase 1\nwhen F >>= ->(x) { x }\nend\n"
+    m49: "F = ->(_) { X ||= Struct.new(:a) do def m49; end end }\ncase 1\nwhen F >>= ->(x) { x }\nend\n",
+    # #573: the other guards that skip a definition once `X` is defined.
+    m50: "F1 = Struct.new(:v) do def m50; end end if !Object.const_defined?(:F1)\n",
+    m51: "defined?(F2) || (F2 = Struct.new(:v) do def m51; end end)\n",
+    m52: "if defined?(F3)\n  nil\nelse\n  class F3\n    def m52; end\n  end\nend\n",
+    m53: "return if defined?(F4)\nclass F4\n  def m53; end\nend\n",
+    m54: "class F5\n  @row ||= begin\n    def m54; end\n  end\nend\n",
+    m55: "unless Object.const_defined?(:F7)\n  class F7\n    def m55; end\n  end\nend\n",
+    m56: "defined?(T) ? nil : (T = Struct.new(:v) do def m56; end end)\n",
+    m57: "!defined?(T) && (T = Struct.new(:v) do def m57; end end)\n",
+    m58: "unless defined?(X)\n  Object.const_set(:X, 1)\n  def m58; end\nend\n",
+    m59: "return if defined?(X)\nmodule M\n  class X\n    def m59; end\n  end\nend\n",
+    m60: "class C\n  def self.row\n    @@row ||= begin\n      def m60; end\n    end\n  end\nend\n",
+    m61: "$row ||= (def m61; end)\n",
+    m62: "unless Object.const_defined?(\"A::F8\")\n  F8 = Class.new do def m62; end end\nend\n",
+    # #712: the guard's own `else` defines `X`, or the `return` is in a group.
+    m76: "if defined?(X)\n  return\nelse\n  X = true\nend\nclass C\n  def m76; end\nend\n",
+    m77: "if defined?(X)\n  begin\n    return\n  end\nend\nX = true\ndef m77; end\n",
+    m78: "defined?(X) and (return)\nX = 1\ndef m78; end\n",
+    m79: "unless defined?(X)\n  X = true\nelse\n  return\nend\ndef m79; end\n",
+    m80: "if defined?(X)\n  return\nelsif ready?\n  X = true\nelse\n  X = false\nend\ndef m80; end\n",
+    # #715: a store in a class in a stored lambda runs on each outer call.
+    m81: "F = -> { class K\n  G = -> { X ||= Struct.new(:a) { def m81 = 1 } }\n  nil\nend; nil }\n",
+    # #715: boot code that called `F` keeps the first `G`, which the guard
+    # at `F` cannot see, so a `||=` in a nested stored lambda stays marked.
+    m82: "F = -> { G = -> { X ||= Struct.new(:a) { def m82 = 1 } }; nil }\n",
+    m83: "F = -> { G = -> { X ||= Struct.new(:a) { def m83 = 1 } } }\n",
+    m84: "F = -> { G = lambda { X ||= Struct.new(:a) { def m84 = 1 } }; nil }\n",
+    m85: "F = -> { G = proc { X ||= Struct.new(:a) { def m85 = 1 } }; nil }\n",
+    m86: "F = -> { G = (-> { X ||= Struct.new(:a) { def m86 = 1 } }); nil }\n",
+    m87: "F = -> { @g = Proc.new { X ||= Struct.new(:a) { def m87 = 1 } }; nil }\n",
+    # #712: fails closed. A `return` that may run on the second load (a
+    # nested `if`, a `rescue`, a block) marks the defs after it.
+    m88: "if defined?(X)\n  begin\n    return if ready?\n  end\nend\nX = 1\ndef m88; end\n",
+    m89: "if defined?(X)\n  begin\n    return Integer(ENV.fetch('V', ''))\n  rescue ArgumentError\n  end\nend\nX = 1\ndef m89; end\n",
+    m90: "if defined?(X)\n  [1].each { return }\nend\nX = 1\ndef m90; end\n",
+    # #715: fails closed. The walk does not tell a lambda called at once
+    # from one that boot code keeps, so every nested lambda stays marked.
+    n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n",
+    # #655: the reload text checks `defined?` at the lambda store, and this
+    # constant has another scope there, so it stays marked.
+    m63: "F = -> { class K\n  X ||= Struct.new(:a) do def m63; end end\nend }\n",
+    # #655: a `rescue` around the store could catch the guard's raise. Such a
+    # store is not a placed lambda store, so its def stays marked.
+    m64: "begin\n  F = -> { X ||= Struct.new(:a) do def m64; end end }\nrescue StandardError\n  nil\nend\n",
+    # #655: the same when the store is not the last statement, so its value
+    # is not read, and in a class body with a `rescue`.
+    m65: "begin\n  F = -> { X ||= Struct.new(:a) do def m65; end end }\n  nil\nrescue StandardError\n  nil\nend\n",
+    m66: "class C\n  F = -> { X ||= Struct.new(:a) do def m66; end end }\n  nil\nrescue StandardError\n  nil\nend\n",
+    m67: "begin\n  F = -> { X ||= Struct.new(:a) do def m67; end end }\n  nil\nend rescue nil\n",
+    m68: "(F = -> { X ||= Struct.new(:a) do def m68; end end }; nil) rescue nil\n",
+    m69: "while true\n  begin\n    F = -> { X ||= Struct.new(:a) do def m69; end end }\n    nil\n  ensure\n    break\n  end\nend\n",
+    m70: "if defined?(X)\n  return\nelse\n  class Y\n    def m70; end\n  end\nend\nX = 1\n",
+    m71: "defined?(X) and return\nclass Y\n  def m71; end\nend\nX = 1\n",
+    m72: "!defined?(X) or return\nclass Y\n  def m72; end\nend\nX = 1\n",
+    # A def can run `const_set` at load, so a guard counts a def body too (fails closed).
+    m73: "return if defined?(X)\nclass Y\n  def m73; end\n  def self.loaded! = Object.const_set(:X, true)\nend\nY.loaded!\n",
+    m74: "unless defined?(X)\n  class Y\n    def m74; end\n    def self.loaded! = Object.const_set(:X, true)\n  end\n  Y.loaded!\nend\n",
+    m75: "unless defined?(X)\n  def self.m75_build = const_set(:X, 1)\n  def m75; end\nend\n"
   }.freeze
+
+  # #655: a store under a `rescue` is left out alone. Its lambda's calls
+  # still run only when called, so a plain store in the same file is placed.
+  def test_a_rescued_store_leaves_the_other_stores_placed
+    src = "G = -> { X ||= Struct.new(:a) do def kept; end end }\n" \
+          "begin\n  F = -> { Y ||= Struct.new(:b) do def held; end end; puts 1 }\n  nil\nrescue StandardError\n  nil\nend\n"
+    with_source(src) do |path|
+      subjects = Mutineer::Project.discover([path])
+      refute subjects.find { |s| s.name == :kept }.not_reloaded
+      assert subjects.find { |s| s.name == :held }.not_reloaded
+    end
+  end
+
+  # #655: the same for a constant under `class << self` or with a parent
+  # that is not a constant scope. Redefine cannot place these defs either
+  # (an older limit), so only the reload mark is asserted.
+  def test_a_stored_lambda_write_the_store_cannot_see_stays_marked
+    ["G = ->(m) { m::GRow ||= Struct.new(:v) do def zz; end end }\n",
+     "F = -> { class << self\n  X ||= Struct.new(:a) do def zz; end end\nend }\n"].each do |src|
+      with_source(src) do |path|
+        subject = Mutineer::Project.discover([path]).find { |s| s.name == :zz }
+        assert subject.not_reloaded, src
+      end
+    end
+  end
 
   # The guard does not define the tested name, the def is in the `else`
   # branch, the guard is not negated, the write is `&&=`, or the predicate is
@@ -1698,13 +1781,25 @@ class ProjectTest < Minitest::Test
     # #615: a `||=` in a lambda the load only stores runs after the load.
     n7: "F = -> { X ||= Struct.new(:a) do def n7; end end }\n",
     n8: "module M; end\nM::F = -> { M::X ||= Struct.new(:a) do def n8; end end }\n",
-    n9: "F = -> { -> { X ||= Struct.new(:a) do def n9; end end }.call }\n",
     n10: "module M\n  F = -> { X ||= Struct.new(:a) do def n10; end end }\n  Y = 1\nend\n",
     n11: "F = -> { X ||= Struct.new(:a) do def n11; end end }\nMAGIC = \"\\xFF\\xD8\"\n",
+    # A default value of the stored lambda runs on each call, like its body.
+    n23: "F = ->(x = (X ||= Struct.new(:a) do def n23; end end)) { x }\n",
     # The allow list: `require`, `attr_*`, visibility calls and class builders.
     n12: "require \"set\"\nmodule M\n  F = -> { X ||= Struct.new(:a) do def n12; end end }\n" \
          "  Y = Data.define(:b)\n  attr_reader :z\n  private_constant :Y\nend\n",
-    n13: "F = -> { X ||= Struct.new(:a) do def n13; end end }\nNAME = \"public_send\"\n"
+    n13: "F = -> { X ||= Struct.new(:a) do def n13; end end }\nNAME = \"public_send\"\n",
+    # #573: a guard that gives the same answer on each load, the branch that
+    # runs once `X` is defined, a hash `||=`, and a def before the `return`.
+    n14: "if defined?(JRUBY_VERSION)\n  def n14; end\nelse\n  def n14; end\nend\n",
+    n15: "if defined?(X)\n  def n15; end\nelse\n  X = 1\nend\n",
+    n16: "F6 = {}\nF6[:row] ||= Struct.new(:v) do def n16; end end\n",
+    n17: "def n17; end\nreturn if defined?(X)\nX = 1\n",
+    n18: "return if defined?(X)\ndef n18; end\n",
+    n19: "x ||= Struct.new(:v) do def n19; end end\n",
+    n20: "defined?(X) or return\nclass Y\n  def n20; end\nend\nX = 1\n",
+    # #712: an `X` only the `return` branch writes.
+    n22: "if defined?(X)\n  X = 2\n  return\nend\ndef n22; end\n"
   }.freeze
 
   def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only
@@ -1725,6 +1820,42 @@ class ProjectTest < Minitest::Test
         refute subject.unplaceable?("reload"), src
       end
     end
+  end
+
+  # #573: what a guard predicate tests, `[name, flag]` with the flag true
+  # when the predicate is true once the name is defined, or nil.
+  GUARD_TESTS = {
+    "defined?(X)" => [:X, true],
+    "defined?(A::X)" => [:X, true],
+    "!defined?(X)" => [:X, false],
+    "not defined?(X)" => [:X, false],
+    "(defined?(X))" => [:X, true],
+    "!(!defined?(X))" => [:X, true],
+    "Object.const_defined?(:X)" => [:X, true],
+    "const_defined?(\"A::X\")" => [:X, true],
+    "!Object.const_defined?(:X)" => [:X, false],
+    "Object.const_defined?(name)" => nil,
+    "defined?(@x)" => nil,
+    "defined?(x)" => nil,
+    "x.nil?" => nil,
+    "defined?(X) && y" => nil,
+    "method_defined?(:x)" => nil
+  }.freeze
+
+  def test_guard_test_reads_each_predicate_form
+    GUARD_TESTS.each do |text, expected|
+      predicate = Mutineer::Parser.parse_string(text).value.statements.body.first
+      expected.nil? ? assert_nil(Mutineer::Project.guard_test(predicate), text) : assert_equal(expected, Mutineer::Project.guard_test(predicate), text)
+    end
+  end
+
+  # #573: a `const_set` counts as a definition for a guard only, so the
+  # constants reload keeps do not change.
+  def test_a_guarded_const_set_leaves_the_kept_constants_alone
+    bare = "X = Struct.new(:a)\nObject.const_set(:Y, 1)\n"
+    guarded = "X = Struct.new(:a)\nunless defined?(Y)\n  Object.const_set(:Y, 1)\nend\n"
+    assert_equal Mutineer::Project.unkept_constant_names(Mutineer::Parser.parse_string(bare).value),
+                 Mutineer::Project.unkept_constant_names(Mutineer::Parser.parse_string(guarded).value)
   end
 
   # #504: during a reload the guard skips a chain the class already has, with
@@ -1870,6 +2001,18 @@ class ProjectTest < Minitest::Test
     defs, constants = Mutineer::Project.rebuilt_names(program)
     assert_equal Set[:build_base, :total], defs
     assert_equal Set[:Called, :A, :Multi, :Path, :Or, :Twice], constants
+  end
+
+  # #699, test the rule: a `send` with a computed method name, exactly three
+  # arguments and a literal constant name second counts as that `const_set`.
+  def test_rebuilt_names_counts_a_send_that_may_be_a_const_set
+    { "send(m, :Base, make)\n" => :Base, "module Errs\n__send__(m, \"Base\", make)\nend\n" => :Base,
+      "public_send(m, *args)\n" => nil, "send(m, name, make)\n" => nil, "send(m, :base, make)\n" => nil,
+      "send(m, :Base, make, 1)\n" => nil, "send(m, v)\n" => nil, "public_send(:name)\n" => nil }.each do |text, name|
+      constants = Mutineer::Project.rebuilt_names(Mutineer::Parser.parse_string(text).value).last
+      refute_includes constants, nil, text
+      assert_equal [name].compact, constants.to_a, text
+    end
   end
 
   # #528, R22: the last names of the constants the file writes more than
@@ -2108,6 +2251,9 @@ class ProjectTest < Minitest::Test
     "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nX::Row = Module.new do\nend\n" => %i[Row],
     "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nX::Row = Class.new(::StandardError) do\nend\n" => %i[Row],
     "X = Class.new do\ndef self.add(n) = const_set(n, 1)\nend\nclass X\nRow = Module.new\nend\n" => %i[Row],
+    # #699: a `send` with a computed method name and a literal constant name
+    # second may be `const_set(:Base, v)`.
+    "Row = Class.new(Base)\nsend(m, :Base, make)\n" => %i[Row],
     # Constant lookup in a builder block stays lexical: a bare core read there is exempt.
     "Errs.const_set(name, make)\nOuter = Class.new do\nE = Class.new(StandardError)\nend\n" => [],
     "module Enum\ndef self.define(klass, names) = names.each { |n| klass.const_set(n, n.size) }\nend\n" \

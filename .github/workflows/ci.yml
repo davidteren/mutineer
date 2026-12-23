@@ -39,13 +39,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Mutineer is fork-based (Linux + macOS). Prism ships with Ruby >= 3.4.
+        # Mutineer is fork-based (Linux + macOS).
         # 3.4 stays on Linux and macOS. 4.0 is the newest stable line, on Linux only.
+        # 4.1 no longer gives prism to a bundle that does not ask for it (#777).
+        # setup-ruby picks the newest 4.1 preview until 4.1.0 is out, then 4.1.x.
         os: [ubuntu-latest, macos-latest]
         ruby: ["3.4"]
         include:
           - os: ubuntu-latest
             ruby: "4.0"
+          - os: ubuntu-latest
+            ruby: "4.1"
     steps:
       - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1
@@ -82,7 +86,7 @@ jobs:
     name: test (ruby 3.4, prism 2)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    # Ruby 3.4 ships Prism 1. This job pins Prism 2, so the Prism 2 tests in
+    # The default Gemfile pins Prism 1. This job pins Prism 2, so the Prism 2 tests in
     # test/prism_errors_test.rb run. MUTINEER_REQUIRE_PRISM_ERRORS turns their
     # skip into a failure, so the job cannot pass without them (#392, #400).
     env:
@@ -124,7 +128,7 @@ jobs:
         with:
           ruby-version: "3.4"
           # The Rails fixture app has its OWN isolated bundle (Rails must never
-          # touch the gem's zero-dep bundle), so cache against that Gemfile.
+          # touch the gem's Rails-free bundle), so cache against that Gemfile.
           bundler-cache: true
           working-directory: test/fixtures/rails_app
       - name: Dogfood mutineer against a real minimal Rails app
