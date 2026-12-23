@@ -1,18 +1,22 @@
 # STATUS
 
-Updated 2026-12-20.
+Updated 2026-12-23.
 
 ## Last session handoff
 
-- **What this is:** Mutineer 1.13.0 is built and merged into `main`, but it is not released yet.
-- **What we finished:** All six 1.13.0 pull requests are merged: #751, #763, #761, #759, #740 and #766.
-- **What you do next:** Decide if 1.13.0 goes out now, or waits for the two open contributor pull requests (#745 and #767).
+- **What this is:** All the work for Mutineer 1.13.0 is merged into `main`, and the release is in progress.
+- **What we finished:** The last two fixes are merged: the Prism dependency for Ruby 4.1 (#778) and the reload fix (#783).
+- **What you do next:** Approve the `rubygems` publish step, then move the `v1` tag with the command that the run prints.
 
-## Before the 1.13.0 release
-- Run `bundle exec rake fizzy:sample` on a clean, current `main`. The 1.13.0 run did not run it.
-- Review #745 (`--daemon` runs RSpec, from meganemura). Its 16 checks are green.
-- Review #767 (test folder rules for sources outside the project root, from Tips4tripsapp). It shows only 5 checks, so check that the full CI ran.
-- Five issues still have the `v1.13.0` label and are not built: #597, #699, #712, #723 and #724. Move them to a later label.
+## The 1.13.0 release
+- Eight work pull requests are in it: #751, #763, #761, #759, #740, #766, #778 and #783.
+- An agent does steps 1 to 4 of "Releasing" in `AGENTS.md`. A maintainer does steps 5 and 6.
+- #723 and #724 are closed as not planned. #597 and #699 are in `backlog`. #597 needs a decision: build the rule or close it.
+
+## After 1.13.0
+- Review #745 (`--daemon` runs RSpec, from meganemura). It was planned for 1.13.0 and now goes in the next version. It is behind `main`, so it needs a new CI run.
+- Finish #775 (a limit for stuck pool workers, closes #774). It is a draft, and the full CI has not run on it.
+- Review #767 (test folder rules for sources outside the project root, from Tips4tripsapp). It conflicts with `main`.
 
 ## Mutineer 2.0
 - 2.0 is on `integration/v2.0` and is not released. The checklist is #284.
