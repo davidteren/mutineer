@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A bare `exit!` under the output filter now exits with status 1, and `Kernel.exit!` and `Process.exit!` flush buffered output before exiting.**
+  The output filter's `exit!` hook defaulted the status argument to `true` (status 0) instead of Ruby's `false` (status 1), and wrapped only `Kernel#exit!`. The hook now forwards arguments unchanged and wraps `Kernel#exit!`, `Kernel.exit!`, and `Process.exit!`.
+
 ## [1.14.0] - 2026-12-23
 
 ### Added
