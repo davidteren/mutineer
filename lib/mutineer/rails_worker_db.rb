@@ -12,7 +12,7 @@ module Mutineer
   # `daemon_server.rb` under a bundle that has no mutineer). It uses the app's
   # OWN already-booted ActiveRecord and NEVER `require "active_record"`: every
   # method that touches AR first confirms {available?}, so the daemon core stays
-  # framework-agnostic and the gem keeps its zero-runtime-dependency promise.
+  # framework-agnostic and the gem needs no Rails dependency.
   #
   # Isolation model: each parallel worker gets its OWN database so concurrent
   # forks cannot clobber each other's transactional fixtures. {after_fork} runs
@@ -590,7 +590,7 @@ module Mutineer
     end
 
     # The version a `schema.rb` declares in `define(version: ...)`, or nil. Pure
-    # string parse (no AR) so it is unit-testable in the zero-dep suite.
+    # string parse (no AR) so it is unit-testable in the Rails-free suite.
     #
     # @param text [String] the `schema.rb` source.
     # @return [Integer, nil]

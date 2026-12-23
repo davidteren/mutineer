@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Folder sources outside the project root now follow the test folder rules (#707).**
+  `mutineer run` counts the files it leaves out there on the same stderr line as those inside the project.
+
+## [1.13.0] - 2026-12-23
+
 ### Added
 
 - **`mutineer run --capture-only` saves the coverage map and runs no mutant (#739).**
@@ -24,14 +31,22 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
-- **Folder sources outside the project root now follow the test folder rules (#707).**
-  `mutineer run` counts the files it leaves out there on the same stderr line as those inside the project.
+- **Mutineer declares the `prism` gem, so it starts under Bundler on Ruby 4.1 (#777).**
+  Ruby 4.1 gives a bundle Prism only when the bundle asks for it. Mutineer did not, so `bundle exec mutineer` would stop with a load error. The gemspec now has one runtime dependency, `prism >= 1.2.0, < 3`. Ruby 3.4.0 ships Prism 1.2.0, so `gem install mutineer` on Ruby 3.4 and 4.0 needs no other gem. With Bundler, a new or updated `Gemfile.lock` can pick a newer Prism from RubyGems; to stay on Prism 1, add `gem "prism", "~> 1.2"` to your Gemfile. CI now also runs on Ruby 4.1.
+- **`--daemon` runs when the app's bundle has no `prism` gem (#777).**
+  The daemon runs in the app's bundle, which can lack both `mutineer` and `prism`. Building the coverage map loaded Prism there, so on Ruby 4.1 each such run would stop with exit 1. The daemon now builds the map without Prism. It then cannot compare a changed source with the saved map, so it captures every test and prints one line that says why. Add `gem "prism"` to the app's Gemfile to recapture only the affected tests.
 - **Reload no longer scores `error` for a class a stored lambda builds into a `nil` or `false` constant (#714).**
   The guard from #655 raised when the constant of `X ||= Struct.new ...` in a stored lambda was defined. Ruby's `||=` still builds the class when the value is `nil` or `false`, so such a mutant lost its verdict and the error blamed boot code that did not run. The guard now raises only for a truthy value, as `||=` does. A constant with an autoload that has not run still raises: the guard does not read it, so the autoload does not run before the tests.
 - **Reload scores `error`, not a false survivor, when boot code set only the inner constant of a nested `||=` (#715).**
   In `F = ->(early) { Outer ||= (Inner ||= Struct.new ...; return Inner if early; Inner) }`, a boot call with `early` set sets `Inner` only. The guard from #655 checked only `Outer`, so the mutant loaded, the inner `||=` kept the original class, and the mutant could survive by mistake. Each `||=` that holds the mutant now gets its own check. A `||=` in a lambda or block inside a stored lambda stays `unplaceable`: boot code can keep that inner lambda from an earlier call, and the check at the outer store cannot see a test that calls it. A lambda stored inside a stored lambda also gets no check of its own, as each call of the outer lambda runs that store again. In 49,837 Ruby files of installed gems, this marks no method: every file gives the same result as before. The Fizzy sample was not run, so no count from a Rails app was measured.
 - **Reload marks two more return-guard forms `unplaceable` instead of a false survivor (#712).**
-  A method after `if defined?(X) then return else X = true end` (the guard's own `else` defines `X`), or after a `return` anywhere in the branch of `if defined?(X)` that runs once `X` is defined (also in a nested `if`, a `begin ... rescue` group or a block, as it may run), runs only on the first load: a second load returns first. Reload did not mark it, so its mutants could survive by mistake. Now such a method is `unplaceable` under reload (counted, and out of the score). Run the file with `--strategy redefine` or `--test-command` for a verdict. The other forms in #712, such as a method guard or a compound predicate, are still open. In 49,837 Ruby files of installed gems, this marks no method: every file gives the same result as before. The Fizzy sample was not run, so no count from a Rails app was measured.
+  A method after `if defined?(X) then return else X = true end` (the guard's own `else` defines `X`), or after a `return` anywhere in the branch of `if defined?(X)` that runs once `X` is defined (also in a nested `if`, a `begin ... rescue` group or a block, as it may run), runs only on the first load: a second load returns first. Reload did not mark it, so its mutants could survive by mistake. Now such a method is `unplaceable` under reload (counted, and out of the score). Run the file with `--strategy redefine` or `--test-command` for a verdict. The next #712 entry covers the other forms, such as a method guard or a compound predicate. In 49,837 Ruby files of installed gems, this marks no method: every file gives the same result as before. The Fizzy sample was not run, so no count from a Rails app was measured.
+- **Reload gives no verdict for a mutant whose method the second load skipped (#712).**
+  A guard that the file text does not show can skip a method on a second load: a method guard such as `unless method_defined?(:m)`, `unless defined?(X)` when only a required file defines `X`, `H[:k] ||=`, `x.y ||=`, a `const_defined?` call with a computed name, a compound predicate, and `defined?(@x)`. The tests then ran the original method, and the mutant survived by mistake. With `--strategy reload` and `--daemon`, the mutant file now records at run time that it loaded and that the mutated `def` ran. A mutant that would be `killed` or `survived`, but whose `def` never ran, is now `unplaceable` (`no_coverage` when its tests were only a guess, as for a later line of a statement). The report counts it, and the score leaves it out. When Mutineer cannot write or read that record, or a test deletes it, the verdict stays and one warning on stderr gives the count. A score can change, so write a `--baseline` file again if you use one. `--strategy redefine` (for a method it can name) and `--test-command` run these methods. The Fizzy sample was not run, so no count from a Rails app was measured. A method that the second load defines on a new class, while a test uses the old one, can still survive by mistake (#699, #779).
+- **A reload run no longer stops when no temp folder takes the callback-growth log (#479).**
+  Ruby raises another error when no usable temp folder exists than when a folder refuses the file, and Mutineer handled only the second. Both now give the same warning on stderr, and the run goes on without the callback-count check.
+- **The warning about unplaceable, invalid and unpaired mutants now covers mutants that ran and were not placed (#712).**
+  The stderr warning that counts these mutants prints when they are more than one and more than 10% of the mutants the run tried to score. It said that they "were not run". Reload can now run a mutant and then find that it was not placed, so the warning says "were not run or not placed".
 - **Reload counts a `send` with a computed method name as a possible `const_set` (#699).**
   `send(m, :Base, make)` can call `const_set`, but reload did not count it, so a later `class Q < Class.new(Base)` was kept with the first load's parent and a mutant in `Q` could survive by mistake. A `send`, `public_send` or `__send__` with a computed method name, exactly three arguments and a literal constant name second (`send(m, :Base, v)`) now counts as a `const_set` of that name: such a superclass keeps its text (a new class gives a visible "superclass mismatch" `error`), and a builder that reads that constant is built again. A `send` with a splat or a computed second argument, such as the common delegation `public_send(name, *args)`, does not count. The other forms in #699 are still open.
 - **The JSON schema doc describes the kept-builder rules exactly (#735).**
@@ -3142,6 +3157,7 @@ Rails hardening + CI batch (issues #8–#13), all verified Rails-free.
 - `.mutineer.yml` configuration (CLI > config > default precedence).
 - Byte-correct source handling for multibyte (UTF-8) sources.
 
+[1.13.0]: https://github.com/davidteren/mutineer/releases/tag/v1.13.0
 [1.12.0]: https://github.com/davidteren/mutineer/releases/tag/v1.12.0
 [1.11.0]: https://github.com/davidteren/mutineer/releases/tag/v1.11.0
 [1.10.0]: https://github.com/davidteren/mutineer/releases/tag/v1.10.0
