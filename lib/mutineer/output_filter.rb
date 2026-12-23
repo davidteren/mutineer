@@ -417,6 +417,8 @@ module Mutineer
           # Nothing new can be emitted before a newline, so a long line is not
           # rescanned on every read.
           flush_pending(io, pending, flush: false) if chunk.include?("\n")
+        rescue Errno::EINTR # a signal cut the read short; read again
+          next
         end
       end
       open.each { |io| flush_pending(io, pending, flush: true) }
@@ -442,6 +444,8 @@ module Mutineer
           break if chunk.nil?
 
           pending[io] << chunk.b
+        rescue Errno::EINTR # a signal cut the read short; read again
+          next
         end
         flush_pending(io, pending, flush: true)
       end

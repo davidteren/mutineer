@@ -51,9 +51,9 @@ This comparison covers Mutant 0.17.1, checked on 26 October 2026. See [Mutant's 
 | Cost | MIT, free for every use; mutant charges private or commercial apps |
 | Dependencies | One runtime gem: `prism` |
 | GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors. A full scan (`since: none`) also fails on score drops |
-| Rails isolation | With `--daemon` (Minitest), each parallel worker gets its own test database, including MySQL 8 |
+| Rails isolation | With `--daemon`, each parallel worker gets its own test database: SQLite, PostgreSQL, or MySQL 8 with Minitest, and PostgreSQL with RSpec |
 | Ruby | Requires 3.4+; older apps use serial `--test-command` |
-| RSpec | No `--daemon`; Rails runs are serial |
+| RSpec | `--daemon` is tested on PostgreSQL only, and not tested on other databases; `--rails` without `--daemon` is serial |
 | Mutant's strengths | Most mature tool; supports more frameworks |
 
 ## Does Mutineer fit my app?
@@ -65,10 +65,10 @@ Check whether the Mutineer gem (https://github.com/davidteren/mutineer) suits th
 
 1. Ruby: read .ruby-version, Gemfile and Gemfile.lock. Mutineer needs Ruby 3.4 or later. On an older Ruby it can still run with --test-command, but serially and with no coverage narrowing.
 2. OS for CI and development: Linux or macOS is required (it forks). Windows is not supported.
-3. Test framework: Minitest or RSpec. Inspect the test files and Gemfile; paths such as test/**/*_test.rb, test/**/test_*.rb and spec/**/*_spec.rb are examples. Both work. With RSpec: no --daemon, so Rails runs are serial. A spec whose first failure is an Active Record connection or lock error scores errored, on the same classes as Minitest.
+3. Test framework: Minitest or RSpec. Inspect the test files and Gemfile; paths such as test/**/*_test.rb, test/**/test_*.rb and spec/**/*_spec.rb are examples. Both work. With RSpec, --daemon is tested on postgresql only; without it, Rails runs are serial. A spec whose first failure is an Active Record connection or lock error scores errored, on the same classes as Minitest.
 4. Rails: is it a Rails app (config/application.rb)? Note the Rails version. If config/database.yml has several databases, note that an app with more than one database runs one worker, unless shared_databases in .mutineer.yml lists each database the tests never use (Rails 7.1 or later).
 5. Test database adapter (config/database.yml, test env):
-   - sqlite3 with a file path, postgresql, or mysql2/trilogy on MySQL 8.0: parallel runs work with --daemon (Minitest only).
+   - sqlite3 with a file path, postgresql, or mysql2/trilogy on MySQL 8.0: parallel runs work with --daemon (RSpec: postgresql only).
    - sqlite3 :memory:: serial only.
    - MySQL older than 8.0: --daemon refuses to run.
    - MariaDB or MySQL 9+: not tested; runs with a warning.
@@ -78,7 +78,7 @@ Check whether the Mutineer gem (https://github.com/davidteren/mutineer) suits th
 
 Then output:
 - Verdict: FIT, FIT WITH LIMITS (list them), or NO FIT (give the reason).
-- A first command, e.g. RAILS_ENV=test bundle exec mutineer run app/models/<small_file>.rb --rails --dry-run (a dry run needs no --test; a real run needs a test found by convention, a `tests:` map entry or --test; add --daemon for Minitest with a supported database).
+- A first command, e.g. RAILS_ENV=test bundle exec mutineer run app/models/<small_file>.rb --rails --dry-run (a dry run needs no --test; a real run needs a test found by convention, a `tests:` map entry or --test; add --daemon for Minitest with a supported database, or for RSpec on PostgreSQL).
 - Next steps: add gem "mutineer", group: :test, require: false; run mutineer init --rails; fix or ignore one file's survivors; save a full --format json baseline on main with --no-since --no-fail-fast, and with only:, baseline: and fail_fast unset in .mutineer.yml; commit it only if the run exits 0, summary.score is not null and no_verdict is empty; keep only: and baseline: unset for the PR gate too, and pass the saved report as the Action's baseline input; add the GitHub Action so pull requests are checked on changed lines, and run a full scan (since: none) on any pull request that changes tests.
 Do not guess. Mark anything you could not verify as UNKNOWN.
 ```

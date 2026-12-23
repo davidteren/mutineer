@@ -64,15 +64,33 @@ module ChildWait
   end
 
   # @return [Boolean] whether `pid` still runs. A zombie waiting for init to
-  # reap it counts as gone.
+  # reap it counts as gone, and so does one reaped before `ps` looks: `ps` then
+  # prints nothing.
   def process_alive?(pid)
     Process.kill(0, pid)
-    !`ps -o stat= -p #{pid}`.strip.start_with?("Z")
+    !`ps -o stat= -p #{pid}`.strip.match?(/\A(Z|\z)/)
   rescue Errno::ESRCH
     false
   end
 end
 Minitest::Test.include(ChildWait)
+
+# A read end whose first read a signal cuts short (`Errno::EINTR`).
+module InterruptedRead
+  # @param io [IO]
+  # @return [IO] `io`
+  def interrupt_first_read(io)
+    cut = false
+    io.define_singleton_method(:read_nonblock) do |*args, **opts|
+      next super(*args, **opts) if cut
+
+      cut = true
+      raise Errno::EINTR
+    end
+    io
+  end
+end
+Minitest::Test.include(InterruptedRead)
 
 # Runs a block as Ruby runs with LANG and LC_ALL unset: Encoding.default_external
 # is US-ASCII, so a plain File.read tags non-ASCII bytes as invalid (#303).

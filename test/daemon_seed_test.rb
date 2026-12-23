@@ -45,6 +45,29 @@ class DaemonSeedTest < Minitest::Test
     end
   end
 
+  # A seed that the boot file sets reaches the RSpec mutant fork, as in process.
+  def test_daemon_rspec_run_keeps_a_seed_the_boot_file_set
+    Dir.mktmpdir("mutineer-daemon-rspec-seed") do |dir|
+      log = File.join(dir, "seed")
+      boot = File.join(dir, "boot.rb")
+      spec = File.join(dir, "subject_spec.rb")
+      File.write(boot, "require \"rspec/core\"\nRSpec.configure { |config| config.seed = 77 }\n")
+      File.write(spec, "RSpec.describe('s') { it('r') { File.write(#{log.inspect}, RSpec.configuration.seed.to_s) } }\n")
+      pid = fork do
+        Mutineer::ChildStdout.silence
+        ENV.delete("SPEC_OPTS")
+        Mutineer::DaemonServer.send(:boot!, { "project_root" => dir, "framework" => "rspec", "boot" => boot })
+        status = Mutineer::DaemonServer.send(:run_tests, [spec])
+        Mutineer::OutputFilter.uninstall
+        exit!(status)
+      rescue Exception # rubocop:disable Lint/RescueException
+        exit!(2)
+      end
+      assert_equal 0, wait_child(pid).exitstatus
+      assert_equal "77", File.read(log)
+    end
+  end
+
   private
 
   def run_stop_fixture(first, marker)

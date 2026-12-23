@@ -7,7 +7,7 @@ module Mutineer
   #   error        - the child crashed (unhandled exception), or a Minitest
   #                  run's first failure was a database connection or lock
   #                  error (#296): exit status 2.
-  #   timeout      - the parent SIGKILLed a child that overran its wall clock.
+  #   timeout      - the parent stopped a child that overran its wall clock.
   #   skipped      - the mutated source failed to re-parse (invalid); no fork.
   #   no_coverage  - no test exercises the mutated line; not run, not scored.
   #                  Also a mutant on a later line of a multi-line statement
