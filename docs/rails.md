@@ -172,6 +172,7 @@ Details: [Rails parallel tests, Spring, Bootsnap, and Redis](https://github.com/
 
 `--daemon` gives each worker its own test database.
 It works with Minitest on a SQLite file, PostgreSQL, or MySQL 8 (`mysql2` or `trilogy`).
+RSpec with `--daemon` is tested on PostgreSQL only.
 MariaDB and MySQL 9 or later are not tested: `--daemon` prints a warning and runs.
 If Mutineer cannot read the server version, it prints a warning and runs.
 On MySQL older than 8.0 (such as 5.7), `--daemon` stops the run before it copies any database.

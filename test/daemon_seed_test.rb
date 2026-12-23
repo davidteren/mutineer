@@ -53,19 +53,19 @@ class DaemonSeedTest < Minitest::Test
       spec = File.join(dir, "subject_spec.rb")
       File.write(boot, "require \"rspec/core\"\nRSpec.configure { |config| config.seed = 77 }\n")
       File.write(spec, "RSpec.describe('s') { it('r') { File.write(#{log.inspect}, RSpec.configuration.seed.to_s) } }\n")
-      Mutineer::DaemonServer.send(:prepare_rspec!)
-      load boot
       pid = fork do
         Mutineer::ChildStdout.silence
         ENV.delete("SPEC_OPTS")
-        Mutineer::DaemonServer.instance_variable_set(:@framework, "rspec")
-        exit!(Mutineer::DaemonServer.send(:run_tests, [spec]))
+        Mutineer::DaemonServer.send(:boot!, { "project_root" => dir, "framework" => "rspec", "boot" => boot })
+        status = Mutineer::DaemonServer.send(:run_tests, [spec])
+        Mutineer::OutputFilter.uninstall
+        exit!(status)
+      rescue Exception # rubocop:disable Lint/RescueException
+        exit!(2)
       end
       assert_equal 0, wait_child(pid).exitstatus
       assert_equal "77", File.read(log)
     end
-  ensure
-    ::RSpec.reset if defined?(::RSpec.reset)
   end
 
   private
