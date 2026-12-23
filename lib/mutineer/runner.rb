@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "pathname"
 require "rbconfig"
 require_relative "parser"
@@ -615,23 +616,25 @@ module Mutineer
       candidate = JobPlan.stored_block_candidate?(kind, source_file, mutation, subject, source, coverage_map)
       sentinel = kind == :maybe || candidate ? ReachProbe.sentinel : nil
       reach_key = sentinel && ReachProbe.reach_key
-      # The reload text is built once, before the fork, so the parent checks
-      # the text that the child loads. It is the same text the daemon loads: a
-      # hook-block def placed (#297), a live superclass kept (#492, #512, #503). Under
-      # redefine the child builds the def text itself
-      # ({Isolation.apply_surgical}), from the same values.
-      unless strategy == "redefine"
-        reload_code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source, reach_path: sentinel&.path,
-                                                                                        reach_key: reach_key)
-      end
-      # No conclusive probe in that text means no evidence, so the verdict
-      # stays. A candidate is never a hook-block def.
-      probed = candidate && ReachProbe.conclusive?(
-        reload_code || Isolation.mutated_def(mutation, subject, source, reach_path: sentinel.path,
-                                                                        reach_key: reach_key), reach_key
-      )
-
       begin
+        # The reload text is built once, before the fork, so the parent checks
+        # the text that the child loads. It is the same text the daemon loads: a
+        # hook-block def placed (#297), a live superclass kept (#492, #512, #503). Under
+        # redefine the child builds the def text itself
+        # ({Isolation.apply_surgical}), from the same values.
+        unless strategy == "redefine"
+          placement = JobPlan.placement_record(subject, coverage_map&.cache_dir)
+          reload_code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source, reach_path: sentinel&.path,
+                                                                                          reach_key: reach_key,
+                                                                                          placement_path: placement)
+        end
+        # No conclusive probe in that text means no evidence, so the verdict
+        # stays. A candidate is never a hook-block def.
+        probed = candidate && ReachProbe.conclusive?(
+          reload_code || Isolation.mutated_def(mutation, subject, source, reach_path: sentinel.path,
+                                                                          reach_key: reach_key), reach_key
+        )
+
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         result = Isolation.run(timeout: timeout, channel: matrix) do |channel|
           # Forking inherits the parent's live DB connection; sharing one socket
@@ -664,9 +667,13 @@ module Mutineer
         result = JobPlan.load_verdict(result, source_file, mutation, subject, source, coverage_map)
         reached = ReachProbe.reached?(sentinel)
         result = JobPlan.selection_verdict(kind, result, reached: reached)
-        JobPlan.stored_block_verdict(result, candidate: candidate, probed: probed, reached: reached).with(seconds: seconds)
+        result = JobPlan.stored_block_verdict(result, candidate: candidate, probed: probed, reached: reached)
+        # Last: a mutant whose def the load skipped has no verdict (#712).
+        result = JobPlan.placement_verdict(kind, result, subject, placement) unless strategy == "redefine"
+        result.with(seconds: seconds)
       ensure
         ReachProbe.close_sentinel(sentinel)
+        FileUtils.rm_f(placement) if placement
       end
     end
 

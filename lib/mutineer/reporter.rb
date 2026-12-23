@@ -29,8 +29,8 @@ module Mutineer
     # workflow, so one bad mutant never fails the gate on its own, at any size.
     BROKEN_FLOOR = 1
 
-    # Share of the mutants a run tried to score that may go unrun (unplaceable,
-    # skipped invalid, or unpaired) before stderr warns. A warning only: it
+    # Share of the mutants a run tried to score that may go unrun or unplaced
+    # (unplaceable, skipped invalid, or unpaired) before stderr warns. A warning only: it
     # never changes the exit code. {BROKEN_FLOOR} also applies, so one unrun
     # mutant never warns. `--fail-fast` leaves unpaired mutants out of this share.
     # Measured on Fizzy at f220e4832 (#349): unplaceable plus skipped invalid were
@@ -152,6 +152,7 @@ module Mutineer
         out.print rendered
       end
 
+      warn_unknown_placement(err)
       warn_unrun_share(err)
       return warn_errors_without_gate(err) unless threshold&.positive?
 
@@ -184,6 +185,24 @@ module Mutineer
                "#{(BROKEN_SHARE_LIMIT * 100).round}% of those attempted (no_verdict[] in --format json)."
     end
 
+    # Warns once when scored reload mutants have no placement record (#712):
+    # their tests may have run the original method. Every format; the exit code
+    # does not change.
+    #
+    # @api private
+    # @param err [IO] error stream.
+    # @return [void]
+    def warn_unknown_placement(err)
+      count = @agg.placement_unknown_count
+      return unless count.positive?
+
+      err.puts "[mutineer] Mutineer could not check that #{count} of the #{@agg.covered_count} scored mutants were in " \
+               "place when their tests ran, so a survived mutant may be one that was never in place. The check needs a " \
+               "mutineer-placement file in the cache folder or the temp folder: check that Mutineer can write and read one there " \
+               "and that no test deletes it. --test-command verifies these mutants. This " \
+               "warning does not change the exit code."
+    end
+
     # Warns when the unrun mutants (unplaceable plus skipped invalid) are more
     # than {UNRUN_SHARE_LIMIT} of the mutants the run tried to score, and more
     # than {BROKEN_FLOOR}. Every format, with or without --threshold; the exit
@@ -203,7 +222,7 @@ module Mutineer
       parts << "#{@agg.skipped_invalid_count} skipped (invalid)" if @agg.skipped_invalid_count.positive?
       parts << "#{unpaired_mutant_count} in sources with no paired test" if include_unpaired
       pct = (unrun * 100.0 / tried).round(1)
-      message = +"[mutineer] #{unrun} of the #{tried} mutants mutineer tried to score were not run " \
+      message = +"[mutineer] #{unrun} of the #{tried} mutants mutineer tried to score were not run or not placed " \
                  "(#{parts.join(', ')}; #{pct}%, limit #{(UNRUN_SHARE_LIMIT * 100).round}%). " \
                  "The score leaves them out. This warning does not change the exit code."
       if @agg.unplaceable_count.positive?

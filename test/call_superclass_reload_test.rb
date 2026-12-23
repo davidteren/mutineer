@@ -598,6 +598,35 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_equal ["killed"], reload.fetch("GuardSix#six?").uniq
   end
 
+  # The subjects of placement_guards.rb that a second load skips.
+  PLACEMENT_GUARDED = ["#hash_over_ten?", "#slot_over_ten?", "PlacementCompoundGuard#over_ten?",
+                       "PlacementComputedGuard#over_ten?", "PlacementDefShapes#and_over_ten?",
+                       "PlacementDefShapes#command_over_ten?", "PlacementDefShapes#modifier_over_ten?",
+                       "PlacementIvarGuard#over_ten?", "PlacementMethodGuard#over_ten?", "PlacementRequireGuard#over_ten?"].freeze
+
+  # #712, R8 repro becomes fixture: the guards that the text rules cannot
+  # read. The mutant load never runs the def, so reload marks the mutant
+  # `unplaceable` after its run, and the report counts it. A fresh process
+  # kills each one. A local variable `||=` runs again on each load, so that
+  # mutant keeps the verdict of the fresh process.
+  def test_reload_marks_a_def_the_mutant_load_never_runs_unplaceable
+    doc, count = reload_json_report("placement_guards.rb", "placement_guards_test.rb")
+    assert_equal PLACEMENT_GUARDED, doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
+    assert_equal count, doc["summary"]["unplaceable"]
+    assert_operator count, :>=, PLACEMENT_GUARDED.size
+    assert_equal 0, doc["summary"]["survived"]
+    fresh = run_strategy("reload", sources: %w[placement_guards.rb], test: "placement_guards_test.rb",
+                                   test_command: "#{RbConfig.ruby} %{files}")
+    assert_equal ["killed"], fresh.values.flatten.uniq
+    reload = run_strategy("reload", sources: %w[placement_guards.rb], test: "placement_guards_test.rb")
+    assert_equal fresh.fetch("PlacementLocalGuard#over_ten?"), reload.fetch("PlacementLocalGuard#over_ten?")
+    redefine = run_strategy("redefine", sources: %w[placement_guards.rb], test: "placement_guards_test.rb")
+    assert_equal %w[killed unplaceable], redefine.values.flatten.uniq.sort
+    doc, count = reload_json_report("placement_return_guard.rb", "placement_return_guard_test.rb")
+    assert_equal %w[PlacementReturnGuard#over_ten?], doc["unplaceable"].map { |entry| entry["subject"] }.uniq
+    assert_equal count, doc["summary"]["unplaceable"]
+  end
+
   # @return [Array(Hash, Integer)] the JSON report of a reload run of one
   #   source, and the number of its `unplaceable` results.
   def reload_json_report(source, test)

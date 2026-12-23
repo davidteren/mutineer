@@ -237,19 +237,25 @@ module Mutineer
       # inside the project, and each run makes a new one.
       CALLBACK_LOG = %r{(?:\A|/)mutineer-callback-growth\d{8}-[^/]*\.log\z}
 
+      # The placement record of a reload mutant (JobPlan.placement_record). It
+      # is in the cache folder, and a run at the same time can have one.
+      PLACEMENT_RECORD = %r{(?:\A|/)mutineer-placement\d{8}-[^/]*\.log\z}
+
       # True for a path in a place where Mutineer keeps its own state, which
       # the tests of a project do not read: the `.mutineer` folder of the
       # project root, `.mutineer.yml` in the project root (Config's file
       # name), a file-swap lock or backup beside a source
       # (FileSwap::LOCK_DIR_NAME, FileSwap::BACKUP_SUFFIX), a mutant temp
-      # file ({MUTANT_TEMP}), and the callback-growth log ({CALLBACK_LOG}).
+      # file ({MUTANT_TEMP}), the callback-growth log ({CALLBACK_LOG}), and a
+      # placement record ({PLACEMENT_RECORD}).
       #
       # @api private
       # @param rel [String] path relative to the project root.
       # @return [Boolean]
       def own_path?(rel)
         rel == ".mutineer.yml" || rel.start_with?(".mutineer/") || "/#{rel}".include?("/.mutineer/file-swap-locks/") ||
-          rel.end_with?(".mutineer-backup") || rel.match?(MUTANT_TEMP) || rel.match?(CALLBACK_LOG)
+          rel.end_with?(".mutineer-backup") || rel.match?(MUTANT_TEMP) || rel.match?(CALLBACK_LOG) ||
+          rel.match?(PLACEMENT_RECORD)
       end
 
       # The files this run writes or reads for itself, relative to the project
