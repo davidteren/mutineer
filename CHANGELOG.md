@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - **Folder sources outside the project root now follow the test folder rules (#707).**
-  `mutineer run` counts the files it leaves out there on the same stderr line as those inside the project.
+  `mutineer run` counts the files it leaves out there on the same stderr line as those inside the project. When the path from the project root to the folder goes through a folder named `app` or `lib`, only the `--test` rules apply.
 
 ## [1.13.0] - 2026-12-23
 

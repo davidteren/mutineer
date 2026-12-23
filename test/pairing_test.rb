@@ -1127,6 +1127,23 @@ class PairingTest < Minitest::Test
     end
   end
 
+  # Below an outside `lib`, `test` is a namespace, as inside the project. A test
+  # folder that the list names is still left out.
+  def test_external_folder_inside_lib_keeps_its_test_namespace
+    with_tree("project/app.rb", "gem/lib/cmd/app/a.rb", "gem/lib/cmd/test/b.rb") do |dir|
+      root = File.join(dir, "project")
+      both = %w[app/a.rb test/b.rb].map { |f| File.join(dir, "gem/lib/cmd", f) }
+      ["../gem/lib", "../gem/lib/cmd"].each do |source|
+        out = []
+        assert_equal both, Mutineer::Pairing.expand_sources([source], project_root: root, left_out: out), source
+        assert_empty out
+        got = Mutineer::Pairing.expand_sources([source], project_root: root, left_out: out, tests: ["../gem/lib/cmd/test"])
+        assert_equal both.take(1), got, source
+        assert_equal both.drop(1), out, source
+      end
+    end
+  end
+
   # A typed file keeps its spelling even when the folder lists it by absolute path.
   def test_external_file_under_home_is_not_counted_as_left_out
     with_tree("project/app.rb", "other/lib/o.rb", "other/test/o_test.rb") do |dir|

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "pathname"
 require "set"
 require_relative "project_path"
 
@@ -85,6 +86,8 @@ module Mutineer
             unless below
               external_roots = [abs, real].uniq
               external_folders = test_list_folders(tests, root, external_roots)
+              # The typed folder can be `../gem/lib` or sit inside one.
+              in_code = Pathname(abs).relative_path_from(root).each_filename.to_a.intersect?(%w[app lib])
             end
           end
           listed.sort_by(&:b).filter_map do |f|
@@ -95,7 +98,8 @@ module Mutineer
             skip = if below
                      test_folder_path?(path, root, below: below, test_folders: folders)
                    else
-                     test_folder_path?(root_relative(full, external_roots), abs, test_folders: external_folders)
+                     test_folder_path?(root_relative(full, external_roots), abs,
+                                       test_folders: external_folders, in_code: in_code)
                    end
             next path unless skip
 
@@ -159,7 +163,7 @@ module Mutineer
     #
     # @param abs [String] expanded absolute path.
     # @param roots [Array<String>] the root as typed and as its real path.
-    # @param folders [Set<String>] project-relative folder paths, added to.
+    # @param folders [Set<String>] folder paths relative to `roots`, added to.
     # @return [void]
     def add_path_test_folders(abs, roots, folders)
       exists = File.exist?(abs)
@@ -187,7 +191,7 @@ module Mutineer
     # @param pattern [String] the project-relative glob.
     # @param root [String] expanded project root.
     # @param roots [Array<String>] the root as typed and as its real path.
-    # @param folders [Set<String>] project-relative folder paths, added to.
+    # @param folders [Set<String>] folder paths relative to `roots`, added to.
     # @return [void]
     def add_glob_test_folders(pattern, root, roots, folders)
       parts = pattern.split("/")
@@ -578,25 +582,26 @@ module Mutineer
       pack_tests(source_rel, root, prefer)
     end
 
-    # Whether a project-relative path is inside a test folder: a `test` or
+    # Whether a path below `root` is inside a test folder: a `test` or
     # `spec` folder that sits beside an `app` or `lib` folder, as in a project
     # root, a pack, an engine or a gem (#554). A `test` folder inside an `app`
     # or `lib` folder is a namespace, not a test folder
     # (`lib/rails/commands/test/` beside `lib/rails/commands/app/`). Folders at
     # or above `below` do not count, so a test folder the user typed keeps its files.
     #
-    # @param rel [String] project-relative path of a file.
-    # @param root [String] expanded project root.
-    # @param below [String] project-relative folder the search starts under.
-    # @param test_folders [Enumerable<String>] project-relative folders that the test list marks as test folders (#599).
+    # @param rel [String] path of a file, relative to `root`.
+    # @param root [String] expanded project root, or a typed folder outside it (#707).
+    # @param below [String] folder the search starts under, relative to `root`.
+    # @param test_folders [Enumerable<String>] folders, relative to `root`, that the test list marks as test folders (#599).
+    # @param in_code [Boolean] `root` is an `app` or `lib` folder, or inside one.
     # @return [Boolean]
-    def test_folder_path?(rel, root, below: "", test_folders: [])
+    def test_folder_path?(rel, root, below: "", test_folders: [], in_code: false)
       segments = rel.split("/")
       first = below.split("/").reject { |s| s.empty? || s == "." }.size
       (first...(segments.size - 1)).any? do |i|
         next true if test_folders.include?(segments[0..i].join("/"))
 
-        %w[test spec].include?(segments[i]) && !segments[0...i].intersect?(%w[app lib]) &&
+        !in_code && %w[test spec].include?(segments[i]) && !segments[0...i].intersect?(%w[app lib]) &&
           %w[app lib].any? { |dir| File.directory?(File.join(root, *segments[0...i], dir)) }
       end
     end
