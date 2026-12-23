@@ -227,11 +227,23 @@ class IsolationTest < Minitest::Test
                  Mutineer::Isolation.nesting_keywords(["OuterNS", "Mid::Deep"])
   end
 
+  # Checks only the child each run started: a child another test left behind
+  # is not a fault in Isolation.
   def test_no_zombies_left_behind
-    Mutineer::Isolation.run { 0 }
-    # If the child were not reaped, waitpid(-1) would return it; ECHILD means
-    # there are no unreaped children.
-    assert_raises(Errno::ECHILD) { Process.wait(-1, Process::WNOHANG) }
+    { "a normal end" => [10, -> { 0 }], "a timeout" => [2, -> { sleep }] }.each do |ending, (timeout, body)|
+      IO.pipe do |rd, wr|
+        result = Mutineer::Isolation.run(timeout: timeout) do
+          wr.syswrite(Process.pid.to_s)
+          body.call
+        end
+        wr.close
+        pid = Integer(rd.read)
+
+        assert_equal ending == "a timeout", result.timeout?
+        # An unreaped child is still ours, so waitpid would find it.
+        assert_raises(Errno::ECHILD, "child left after #{ending}") { Process.waitpid(pid, Process::WNOHANG) }
+      end
+    end
   end
 
   def test_apply_whole_file_loads_by_absolute_path
