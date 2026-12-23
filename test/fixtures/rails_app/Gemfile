@@ -11,6 +11,9 @@ source "https://rubygems.org"
 # Mutineer's boot mode and per-fork DB reconnect target.
 gem "rails", "~> 7.1"
 gem "sqlite3", "~> 1.7"
+# For spec/, the --framework rspec --daemon tests.
+gem "rspec-core", "3.13.7"
+gem "rspec-expectations", "3.13.6"
 
 # Not installed by a normal `bundle install`. The Postgres daemon job sets
 # BUNDLE_WITH=postgres. The gem itself does not depend on it.

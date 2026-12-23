@@ -135,7 +135,7 @@ For Minitest with one database (SQLite file, PostgreSQL, or MySQL 8), `--daemon`
 RAILS_ENV=test bundle exec mutineer run app/models --rails --daemon
 ```
 
-RSpec with `--rails` runs serially. See the [support matrix](https://github.com/davidteren/mutineer#is-it-production-ready).
+RSpec with `--rails` runs serially unless you add `--daemon`, which is tested on PostgreSQL only. On another database, run RSpec with `--rails` and no `--daemon`. See the [support matrix](https://github.com/davidteren/mutineer#is-it-production-ready).
 
 ## 6. Make a baseline
 

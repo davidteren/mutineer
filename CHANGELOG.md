@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- **`--daemon` runs RSpec, so an RSpec suite on PostgreSQL runs in parallel.**
+  `--daemon` used to stop with `--daemon supports only --framework minitest`. Each mutant fork now runs its specs with the in-process RSpec runner, under `--rails` on its own worker database.
+  The daemon installs the RSpec seed hooks before the boot file, as the in-process run does, so a seed the suite sets is kept.
+  CI tests it on PostgreSQL only. RSpec with `--daemon` on a SQLite file, MySQL 8, or more than one database is not tested ([#744](https://github.com/davidteren/mutineer/issues/744)).
+
 ## [1.13.0] - 2026-12-23
 
 ### Added
