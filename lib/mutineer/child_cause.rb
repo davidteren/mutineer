@@ -138,6 +138,8 @@ module Mutineer
         break if chunk.nil? || chunk == :wait_readable
 
         buffer << chunk
+      rescue Errno::EINTR # a signal cut the read short; read again
+        next
       end
       last = buffer.lines("\n").reverse.find { |l| l.end_with?("\n") }
       last && Redaction.utf8(last.chomp("\n").force_encoding(Encoding::UTF_8))

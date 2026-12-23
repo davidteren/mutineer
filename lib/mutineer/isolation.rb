@@ -192,6 +192,8 @@ module Mutineer
         return false if chunk.nil?
 
         buffer << chunk
+      rescue Errno::EINTR # a signal cut the read short; read again
+        next
       end
     end
 

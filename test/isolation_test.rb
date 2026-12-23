@@ -166,6 +166,17 @@ class IsolationTest < Minitest::Test
     assert_predicate result, :timeout?
   end
 
+  def test_drain_reads_again_after_a_signal
+    rd, wr = IO.pipe
+    wr.write("payload")
+    wr.close
+    buffer = +""
+    refute Mutineer::Isolation.drain(interrupt_first_read(rd), buffer), "end of file"
+    assert_equal "payload", buffer
+  ensure
+    rd&.close
+  end
+
   # #784: a SIGKILL to the parent runs no cleanup there, so the child's own
   # watchdog must end its process group: the test and what the test started.
   def test_child_group_dies_when_the_parent_is_killed

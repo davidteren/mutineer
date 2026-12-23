@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format is based on
   A test that forks a process and does not wait for it left that process holding the worker's result pipe, so the run waited until the process ended. Now the run goes on as soon as the worker ends, the mutant keeps its verdict, and one line on stderr says that a test left a process running. Mutineer does not stop that process. When SIGINT or SIGTERM stops an in-process run while mutants run, Mutineer now stops its workers and the test process of each one. Before, a test process could run on alone, with no time limit. A worker that hangs outside the test run, where `--timeout` does not apply, is now stopped 60 seconds after `--timeout`: its mutant scores `timeout`, a line on stderr names the method, and the other results stay. With `--matrix`, that mutant gets an empty, incomplete `kills` row. `--daemon` and `--test-command` do not use this pool and do not change.
 - **A test process of an in-process run ends when Mutineer is killed (#784).**
   A SIGKILL to Mutineer and its workers left a mutant that never ends running alone, with its test database open. The test process now checks that the worker that started it is still there, and ends itself and what the test started when it is not. Test processes under `--daemon`, coverage capture and the clean check already did this.
+- **A signal that arrives while Mutineer reads from a child process no longer ends the run.**
+  Rarely, such a read failed with `Errno::EINTR`. In an in-process run that error stopped Mutineer. In the other reads it dropped the cause of an errored mutant, or the rest of the output. Mutineer now reads again.
 
 ## [1.13.0] - 2026-12-23
 
