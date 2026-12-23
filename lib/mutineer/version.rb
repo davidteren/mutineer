@@ -2,5 +2,5 @@
 
 module Mutineer
   # Current Mutineer release version.
-  VERSION = "1.13.0"
+  VERSION = "1.14.0"
 end

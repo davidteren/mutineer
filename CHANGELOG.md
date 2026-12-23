@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-23
+
 ### Added
 
 - **`--daemon` runs RSpec, so an RSpec suite on PostgreSQL runs in parallel.**
@@ -3170,6 +3172,7 @@ Rails hardening + CI batch (issues #8–#13), all verified Rails-free.
 - `.mutineer.yml` configuration (CLI > config > default precedence).
 - Byte-correct source handling for multibyte (UTF-8) sources.
 
+[1.14.0]: https://github.com/davidteren/mutineer/releases/tag/v1.14.0
 [1.13.0]: https://github.com/davidteren/mutineer/releases/tag/v1.13.0
 [1.12.0]: https://github.com/davidteren/mutineer/releases/tag/v1.12.0
 [1.11.0]: https://github.com/davidteren/mutineer/releases/tag/v1.11.0
