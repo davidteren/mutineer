@@ -12,6 +12,7 @@ require_relative "redaction"
 require_relative "child_cause"
 require_relative "output_filter"
 require_relative "reach_probe"
+require_relative "orphan_guard"
 
 module Mutineer
   # Fork-based isolation for running one mutant. The block runs in a child
@@ -63,6 +64,7 @@ module Mutineer
       wr&.sync = true
       cause_rd, cause_wr = IO.pipe
       cause_wr.sync = true
+      parent = Process.pid
       pid = fork do
         child = Process.pid
         rd&.close
@@ -71,6 +73,8 @@ module Mutineer
         # Own process group so a timeout kill can reap grandchildren (match
         # daemon/external backends). Best-effort: if setpgid fails, kill the pid.
         Process.setpgid(0, 0) rescue nil # rubocop:disable Style/RescueModifier
+        # A SIGKILL to the parent runs no cleanup there, so the child watches it (#784).
+        OrphanGuard.start(parent)
         code = 0
         begin
           ChildStdout.silence

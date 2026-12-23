@@ -166,6 +166,30 @@ class IsolationTest < Minitest::Test
     assert_predicate result, :timeout?
   end
 
+  # #784: a SIGKILL to the parent runs no cleanup there, so the child's own
+  # watchdog must end its process group: the test and what the test started.
+  def test_child_group_dies_when_the_parent_is_killed
+    rd, wr = IO.pipe
+    parent = fork do
+      rd.close
+      Mutineer::Isolation.run(timeout: 60) do
+        helper = Process.spawn("sleep", "60")
+        wr.puts("#{Process.pid} #{helper}")
+        sleep
+      end
+    end
+    wr.close
+    group = rd.gets.split.map(&:to_i)
+    Process.kill(:KILL, parent)
+    Process.wait(parent)
+    # EOF: every process that held the pipe, the child and its helper, has ended.
+    assert rd.wait_readable(Mutineer::OrphanGuard::POLL * 10), "processes #{group} outlived the killed parent"
+    assert_nil rd.gets
+  ensure
+    group&.each { |pid| Process.kill(:KILL, pid) rescue nil } # rubocop:disable Style/RescueModifier
+    rd&.close
+  end
+
   # Signal death (SIGSEGV/SIGKILL from the child itself, not our timeout) decodes
   # to error, NOT timeout — timeout is a parent-side deadline fact, not signaled?.
   def test_signal_death_is_error_not_timeout
