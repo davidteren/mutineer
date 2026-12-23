@@ -1,6 +1,6 @@
 # Rails setup
 
-Use `--rails` to boot Rails once. Add `--daemon` (Minitest) for parallel workers with separate databases; an app with more than one database runs one worker.
+Use `--rails` to boot Rails once. Add `--daemon` (Minitest, or RSpec on PostgreSQL) for parallel workers with separate databases; an app with more than one database runs one worker.
 For Ruby older than 3.4, use `--test-command`.
 Start with one model, then follow the [Rails rollout guide](rails.md) to a CI gate.
 
@@ -159,7 +159,7 @@ Loading the schema removes copied rows from tables it defines.
 | Missing file or `structure.sql` | Leaves the copy unchanged. |
 | `schema_dump: false` | Leaves the copy unchanged unless `SCHEMA` is set. |
 
-Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minitest.
+Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minitest. With RSpec, **PostgreSQL** is supported and tested; the others are not tested ([#744](https://github.com/davidteren/mutineer/issues/744)).
 
 | Database | Worker provisioning and cleanup |
 | --- | --- |
@@ -202,7 +202,7 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 #### Extra load paths
 
 Mutineer 1.10.0 and later put the directories you name on `$LOAD_PATH` before the boot file, the sources and the tests.
-This works in-process and under `--daemon`, which runs Minitest only; with RSpec, use `--rails -I DIR` without `--daemon`. In Mutineer 1.11.0 and later, `--test-command` gets the directories in `RUBYLIB` ([#535](https://github.com/davidteren/mutineer/issues/535)). It skips an entry that is not a directory, or that has the path separator in its path, with a warning; 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)).
+This works in-process and under `--daemon`. In Mutineer 1.11.0 and later, `--test-command` gets the directories in `RUBYLIB` ([#535](https://github.com/davidteren/mutineer/issues/535)). It skips an entry that is not a directory, or that has the path separator in its path, with a warning; 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)).
 Use it for a test helper outside the test folder, such as `test/support`:
 
 ```yaml
@@ -404,4 +404,4 @@ A verdict that can be wrong is marked.
 
 Each `error` verdict leaves the score's denominator, so the score stays honest, but real kills can drop out of it.
 
-For Ruby ≥ 3.4 with Minitest and a supported database, use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. RSpec and other serial-only setups use `--rails` without `--daemon`.
+For Ruby ≥ 3.4 with Minitest and a supported database, or RSpec with one PostgreSQL database, use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. Other setups use `--rails` without `--daemon`.

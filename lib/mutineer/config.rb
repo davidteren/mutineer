@@ -309,8 +309,8 @@ module Mutineer
     # Mutineer 2.0 makes the daemon the default under --rails for Minitest, so a
     # run that would change says so now. The CLI calls this after test pairing,
     # which can still switch the framework to rspec. The runs that 2.0 keeps on this path
-    # stay quiet: RSpec, --test-command, --matrix and --fail-fast cannot use the
-    # daemon, a --dry-run runs no tests, and a written `daemon` value (true or
+    # stay quiet: RSpec keeps the daemon opt-in, --test-command, --matrix and
+    # --fail-fast cannot use the daemon, a --dry-run runs no tests, and a written `daemon` value (true or
     # false) is the user's choice.
     #
     # @api private
