@@ -860,7 +860,7 @@ class RunnerTest < Minitest::Test
       assert_same scoped_jobs, pool_jobs
       assert_equal 1, pool_jobs.size
       assert_equal "SinceReuseCalculator#add", pool_label
-      assert_operator pool_deadline, :>, 90, "the pool deadline must leave --timeout to Isolation (#774)"
+      assert_equal 150, pool_deadline, "the pool deadline must leave --timeout to Isolation (#774)"
     end
   end
 
@@ -1532,7 +1532,8 @@ class RunnerTest < Minitest::Test
   def test_unreported_row_marks_an_error_without_a_row_incomplete
     row = Mutineer::Runner.unreported_row(Mutineer::Result.error("worker crashed: boom")).kills
     assert_equal [[], [], false], [row.killed_by, row.ran, row.complete]
-    refute_nil Mutineer::Runner.unreported_row(Mutineer::Result.timeout).kills, "a stopped worker sent no row (#774)"
+    row = Mutineer::Runner.unreported_row(Mutineer::Result.timeout).kills
+    assert_equal [[], [], false], [row.killed_by, row.ran, row.complete], "a stopped worker sent no row (#774)"
     assert_nil Mutineer::Runner.unreported_row(Mutineer::Result.no_coverage).kills
     kept = Mutineer::Kills.new(killed_by: [], ran: [], complete: true)
     assert_same kept, Mutineer::Runner.unreported_row(Mutineer::Result.survived.with(kills: kept)).kills

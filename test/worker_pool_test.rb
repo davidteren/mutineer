@@ -295,11 +295,7 @@ class WorkerPoolTest < Minitest::Test
   def logged(path) = File.readlines(path).map(&:to_i)
 
   def alive(path)
-    logged(path).select do |pid|
-      Process.kill(0, pid)
-    rescue Errno::ESRCH
-      false
-    end
+    logged(path).select { |pid| process_alive?(pid) }
   end
 
   # Init reaps a process whose worker was killed, so it can be a zombie for a

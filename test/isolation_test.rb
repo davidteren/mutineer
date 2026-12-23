@@ -182,9 +182,11 @@ class IsolationTest < Minitest::Test
     group = rd.gets.split.map(&:to_i)
     Process.kill(:KILL, parent)
     Process.wait(parent)
-    # EOF: every process that held the pipe, the child and its helper, has ended.
-    assert rd.wait_readable(Mutineer::OrphanGuard::POLL * 10), "processes #{group} outlived the killed parent"
-    assert_nil rd.gets
+    gone = 50.times.any? do
+      sleep 0.1
+      group.none? { |pid| process_alive?(pid) }
+    end
+    assert gone, "processes #{group} outlived the killed parent"
   ensure
     group&.each { |pid| Process.kill(:KILL, pid) rescue nil } # rubocop:disable Style/RescueModifier
     rd&.close
