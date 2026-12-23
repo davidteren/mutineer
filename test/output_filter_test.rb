@@ -251,6 +251,61 @@ class OutputFilterTest < Minitest::Test
     assert_includes err, "plain [REDACTED] end"
   end
 
+  def test_exit_bang_preserves_native_exit_status
+    cases = {
+      "exit!" => [-> { exit! }, 1],
+      "Kernel.exit!" => [-> { Kernel.exit! }, 1],
+      "Process.exit!" => [-> { Process.exit! }, 1],
+      "exit!(0)" => [-> { exit!(0) }, 0],
+      "exit!(true)" => [-> { exit!(true) }, 0],
+      "exit!(false)" => [-> { exit!(false) }, 1],
+      "exit!(2)" => [-> { exit!(2) }, 2],
+      "Kernel.exit!(0)" => [-> { Kernel.exit!(0) }, 0],
+      "Kernel.exit!(2)" => [-> { Kernel.exit!(2) }, 2],
+      "Process.exit!(0)" => [-> { Process.exit!(0) }, 0],
+      "Process.exit!(2)" => [-> { Process.exit!(2) }, 2]
+    }
+    actual = cases.transform_values do |action, _|
+      status = nil
+      captured do
+        Mutineer::OutputFilter.install
+        pid = fork { action.call }
+        _, status = Process.waitpid2(pid)
+      end
+      status.exitstatus
+    end
+
+    assert_equal cases.transform_values(&:last), actual
+  end
+
+  def test_all_exit_bang_forms_flush_buffered_redacted_stdio
+    ENV["DATABASE_URL"] = "postgres://u:s3cret@h/db"
+    forms = {
+      "exit!(0)" => -> { exit!(0) },
+      "Kernel.exit!(0)" => -> { Kernel.exit!(0) },
+      "Process.exit!(0)" => -> { Process.exit!(0) }
+    }
+    results = forms.transform_values do |action|
+      status = nil
+      out, err = captured do
+        Mutineer::OutputFilter.install
+        pid = fork do
+          STDOUT.print "child-out s3cret tail"
+          STDERR.print "child-err s3cret tail"
+          action.call
+        end
+        _, status = Process.waitpid2(pid)
+      end
+      [status.exitstatus, out, err]
+    end
+
+    expected = forms.transform_values { [0, "child-out [REDACTED] tail", "child-err [REDACTED] tail"] }
+    assert_equal expected, results
+    results.each do |label, (_code, out, err)|
+      refute_includes out + err, "s3cret", label
+    end
+  end
+
   # The report is larger than a pipe buffer and the reader waits longer than
   # the old shutdown kill. Every byte still arrives.
   def test_uninstall_writes_a_report_a_slow_reader_has_not_taken
