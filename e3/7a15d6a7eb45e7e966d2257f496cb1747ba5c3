@@ -1,0 +1,19 @@
+lib/mutineer/worker_pool.rb
+  s_f6a3fb870e7b93::t_39da7e77b2515c 160-163,171,173-177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e37a15d6a7eb45e7e966d2257f496cb1747ba5c3",
+  "prompts": {},
+  "sessions": {
+    "s_f6a3fb870e7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "365c2828-40bd-49bb-9c64-97af4cd74914",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
