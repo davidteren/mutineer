@@ -157,10 +157,10 @@ module Mutineer
 
     # Stops and reaps workers, and closes their pipes. SIGTERM first: it raises in
     # the worker, so {Isolation.run} can kill the test process, which leads its
-    # own group. A worker that does not end in time is killed with its children.
-    # Only pids this pool forked and has not reaped are signalled, and the
-    # children they have at that moment. A second interrupt does not cut the stop
-    # short or make it longer: it is raised at the end.
+    # own group. A worker that does not end in time is killed, and its test
+    # process then ends itself ({OrphanGuard}). Only pids this pool forked and has
+    # not reaped are signalled. A second interrupt does not cut the stop short or
+    # make it longer: it is raised at the end.
     #
     # @param workers [Hash{Integer => Array}] entries of `running`; emptied.
     # @return [void]
@@ -168,27 +168,13 @@ module Mutineer
       Isolation.uninterrupted do
         workers.each_value { |_, rd| rd.close unless rd.closed? }
         signal_workers(workers, :TERM)
-        kill_with_children(workers) if workers.any?
-      end
-    end
+        next if workers.empty?
 
-    # Kills workers that did not end on SIGTERM, and their children when those can
-    # be listed.
-    #
-    # @param workers [Hash{Integer => Array}] reaped workers are removed.
-    # @return [void]
-    def kill_with_children(workers)
-      names = workers.keys.join(", ")
-      # A stopped worker starts no child and reaps none, so no listed pid can
-      # pass to another process before it is signalled.
-      workers.each_key { |pid| Process.kill(:STOP, pid) }
-      children = children_of(workers.keys)
-      # Only signals them: they are not ours to reap.
-      children&.each { |pid| Isolation.kill_child(pid) }
-      signal_workers(workers, :KILL)
-      warn "[mutineer] worker #{names} did not end on SIGTERM and got SIGKILL." \
-           "#{' A test process it started may still be running.' unless children}"
-      warn "[mutineer] worker #{workers.keys.join(', ')} is still running after SIGKILL." if workers.any?
+        names = workers.keys.join(", ")
+        signal_workers(workers, :KILL)
+        warn "[mutineer] worker #{names} did not end on SIGTERM and got SIGKILL."
+        warn "[mutineer] worker #{workers.keys.join(', ')} is still running after SIGKILL." if workers.any?
+      end
     end
 
     # Signals the workers, then reaps them for up to {STOP_GRACE} seconds.
@@ -205,31 +191,6 @@ module Mutineer
 
         sleep Isolation::POLL_INTERVAL
       end
-    end
-
-    # The running children of `parents`, read from /proc, or from `ps` where there
-    # is no /proc (macOS). Slim Linux images have no `ps`.
-    #
-    # @param parents [Array<Integer>]
-    # @return [Array<Integer>, nil] nil when neither can be read.
-    def children_of(parents)
-      rows = if File.exist?("/proc/self/stat")
-               Dir.glob("/proc/[0-9]*/stat").filter_map do |path|
-                 # "pid (command) state ppid ..."; the command can hold any byte.
-                 [path[/\d+/].to_i, File.binread(path)[/.*\) \S (\d+)/m, 1].to_i]
-               rescue SystemCallError
-                 nil # it ended meanwhile
-               end
-             else
-               # Its own group, so a terminal Ctrl-C does not end it.
-               lines = IO.popen(%w[ps -A -o pid= -o ppid=], pgroup: true, &:readlines)
-               return unless $?.success?
-
-               lines.map { |line| line.split.map(&:to_i) }
-             end
-      rows.filter_map { |pid, ppid| pid if parents.include?(ppid) }
-    rescue SystemCallError
-      nil
     end
 
     # Reaps the worker if it has exited. An interrupt can land between a reap and

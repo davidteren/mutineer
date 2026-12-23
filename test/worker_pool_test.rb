@@ -198,26 +198,9 @@ class WorkerPoolTest < Minitest::Test
       end
       assert_predicate results[0], :timeout?
       assert_includes err, "did not end on SIGTERM and got SIGKILL."
-      refute_includes err, "may still be running"
       assert_equal 2, logged(pids).size
       assert_gone pids
     end
-  end
-
-  # #774: a failed `ps` is not "no children": the user must hear that a test
-  # process may be left.
-  def test_children_are_unknown_when_ps_fails
-    path = ENV.fetch("PATH")
-    skip "children come from /proc here" if File.exist?("/proc/self/stat")
-
-    pool = Mutineer::WorkerPool.new(1)
-    Dir.mktmpdir do |dir|
-      File.write(File.join(dir, "ps"), "#!/bin/sh\nexit 1\n", perm: 0o755)
-      ENV["PATH"] = "#{dir}:#{path}"
-      assert_nil pool.send(:children_of, [Process.pid])
-    end
-  ensure
-    ENV["PATH"] = path
   end
 
   # #774: an impatient second Ctrl-C must not leave the workers it finds.
