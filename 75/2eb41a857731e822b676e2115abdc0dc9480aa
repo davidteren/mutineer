@@ -1,0 +1,71 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_f6a3fb870e7b93::t_a00dfd95e537e1 21,25-26
+CHANGELOG.md
+  s_f6a3fb870e7b93::t_ce02f74568083d 9-15,43-49,3160
+STATUS.md
+  s_f6a3fb870e7b93::t_3c00958665080f 3-4,7-24
+docs/cli.md
+  s_f6a3fb870e7b93::t_73902a415aed87 288-289
+docs/json-schema.md
+  s_f6a3fb870e7b93::t_d7f67ecf0b6292 49,69,71,82,135,186,339-348,350-351,366,593
+lib/mutineer/coverage_map.rb
+  s_f6a3fb870e7b93::t_d5b65e1fccaf39 129
+lib/mutineer/coverage_map/work_tree_check.rb
+  s_f6a3fb870e7b93::t_bbd4ea2fe80b7a 240-243,249-250,257-258
+lib/mutineer/daemon_backend.rb
+  s_f6a3fb870e7b93::t_4aafd67588d312 3,688-690,692-693,722-724,727
+lib/mutineer/job_plan.rb
+  s_f6a3fb870e7b93::t_f60477869af113 4,6,383,391,394,406-529,605,951-952
+lib/mutineer/reload_guards.rb
+  s_f6a3fb870e7b93::t_02fc30dc3f1eaa 338-370
+lib/mutineer/reporter.rb
+  s_f6a3fb870e7b93::t_c5418a5e30d895 32-33,155,188-205,225
+lib/mutineer/result.rb
+  s_f6a3fb870e7b93::t_6d5037e0bb2ab3 17-18,25-26,44-47,69-73,90-91,94-97,102,114,116,249-250,257-261
+lib/mutineer/runner.rb
+  s_f6a3fb870e7b93::t_24bc20a2a4b99c 3,620-637,670-673,676
+lib/mutineer/subject.rb
+  s_f6a3fb870e7b93::t_62e6242d9306ba 85-86
+lib/mutineer/version.rb
+  s_f6a3fb870e7b93::t_fc09ac32758a8c 5
+test/call_superclass_reload_test.rb
+  s_f6a3fb870e7b93::t_2be6271ae1fe75 601-629
+test/coverage_map_work_tree_test.rb
+  s_f6a3fb870e7b93::t_8423c63a8423ba 598
+test/daemon_backend_contract_test.rb
+  s_f6a3fb870e7b93::t_6e13a5c82c393c 967-1024
+test/fixtures/placement_guards.rb
+  s_f6a3fb870e7b93::t_9c28df2285df38 1-73
+test/fixtures/placement_guards_dep.rb
+  s_f6a3fb870e7b93::t_cb9d104fee6284 1-5
+test/fixtures/placement_guards_registry.rb
+  s_f6a3fb870e7b93::t_40e41a52f5ea2c 1-12
+test/fixtures/placement_guards_test.rb
+  s_f6a3fb870e7b93::t_1f4058c92768c1 1-20
+test/fixtures/placement_return_guard.rb
+  s_f6a3fb870e7b93::t_4a5ca2b08bdaf5 1-10
+test/fixtures/placement_return_guard_test.rb
+  s_f6a3fb870e7b93::t_bb1a8135021a35 1-12
+test/placement_probe_test.rb
+  s_f6a3fb870e7b93::t_52105276ff61b9 1-269
+test/reporter_test.rb
+  s_f6a3fb870e7b93::t_523a275b8d7a20 571-584,587
+test/runner_test.rb
+  s_f6a3fb870e7b93::t_08ea575fedb02a 285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "752eb41a857731e822b676e2115abdc0dc9480aa",
+  "prompts": {},
+  "sessions": {
+    "s_f6a3fb870e7b93": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "365c2828-40bd-49bb-9c64-97af4cd74914",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
