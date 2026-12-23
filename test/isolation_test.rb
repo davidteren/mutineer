@@ -241,7 +241,7 @@ class IsolationTest < Minitest::Test
         # One line, not up to EOF: a child left alive holds the pipe open.
         pid = Integer(rd.gets)
 
-        assert_equal hang, result.timeout?
+        assert_predicate result, hang ? :timeout? : :survived?
         # An unreaped child is still ours, so waitpid would find it.
         assert_raises(Errno::ECHILD, "child left after #{hang ? 'a timeout' : 'a normal end'}") do
           Process.waitpid(pid, Process::WNOHANG)
