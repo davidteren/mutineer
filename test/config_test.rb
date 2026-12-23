@@ -104,6 +104,8 @@ class ConfigTest < Minitest::Test
   end
 
   def test_parse_positive_int_accepts_integers_and_integer_strings
+    assert_equal 1, Config.parse(:jobs, 1)
+    assert_equal 1, Config.parse(:jobs, "1")
     assert_equal 4, Config.parse(:jobs, 4)
     assert_equal 4, Config.parse(:jobs, "4")
   end
@@ -222,6 +224,7 @@ class ConfigTest < Minitest::Test
 
   def test_parse_bool_accepts_only_true_and_false
     assert_equal true, Config.parse(:rails, true)
+    assert_equal false, Config.parse(:rails, false)
     assert_equal false, Config.parse(:rails, "false")
     assert_equal true, Config.parse(:rails, "true")
     ["yes", "1", 1, nil, "TRUE"].each do |bad|
@@ -230,6 +233,8 @@ class ConfigTest < Minitest::Test
   end
 
   def test_parse_enum_normalizes_strategy_aliases_and_rejects_unknown_values
+    assert_equal "reload", Config.parse(:strategy, "reload")
+    assert_equal "redefine", Config.parse(:strategy, "redefine")
     assert_equal "reload", Config.parse(:strategy, "7a")
     assert_equal "redefine", Config.parse(:strategy, "7b")
     assert_equal "json", Config.parse(:format, "json")
@@ -451,7 +456,10 @@ class ConfigTest < Minitest::Test
 
   def test_from_file_keeps_an_empty_require_or_ignore
     with_config("require: []\nignore:\n") do |path|
-      assert_equal({ require_paths: [], ignore: [], ignore_reasons: {} }, Config.from_file(path))
+      out, err = capture_io { @hash = Config.from_file(path) }
+      assert_empty out
+      assert_empty err
+      assert_equal({ require_paths: [], ignore: [], ignore_reasons: {} }, @hash)
     end
   end
 
@@ -862,6 +870,7 @@ class ConfigTest < Minitest::Test
     refute_includes rails_notice(base.merge(test_command: "bin/rails test %{files}")), RAILS_2_0_NOTICE
     refute_includes rails_notice(base.merge(matrix: true)), RAILS_2_0_NOTICE
     refute_includes rails_notice(base.merge(fail_fast: true)), RAILS_2_0_NOTICE
+    refute_includes rails_notice(base.merge(dry_run: true)), RAILS_2_0_NOTICE
     refute_includes rails_notice({ tests: ["test/a_test.rb"] }), RAILS_2_0_NOTICE
   end
 
@@ -878,6 +887,146 @@ class ConfigTest < Minitest::Test
     refute_includes err, "Use --daemon"
     _, err = capture_io { Config.resolve({ rails: true, daemon: false, jobs: 4 }, {}) }
     assert_includes err, "Use --daemon"
+  end
+
+  def test_config_new_sets_documented_defaults
+    cfg = Config.new
+    assert_equal [], cfg.sources
+    assert_equal [], cfg.tests
+    assert_equal 0.0, cfg.threshold
+    assert_equal false, cfg.dry_run
+    assert_equal false, cfg.capture_only
+    assert_equal ".mutineer", cfg.cache_dir
+    assert_equal Mutineer::FsPath.read(Dir.pwd), cfg.project_root
+    assert_equal ["lib"], cfg.load_paths
+    assert_equal Etc.nprocessors, cfg.jobs
+    assert_equal "human", cfg.format
+    assert_equal "reload", cfg.strategy
+    assert_equal [], cfg.require_paths
+    assert_equal false, cfg.rails
+    assert_equal false, cfg.verbose
+    assert_equal [], cfg.ignore
+    assert_equal({}, cfg.ignore_reasons)
+    assert_equal 0.0, cfg.baseline_epsilon
+    assert_equal false, cfg.fail_fast
+    assert_equal false, cfg.daemon
+    assert_equal false, cfg.matrix
+    assert_equal false, cfg.allow_empty
+    assert_equal [], cfg.shared_databases
+    assert_equal [], cfg.unpaired_sources
+    assert_equal({}, cfg.tests_by_source)
+    assert_equal [], cfg.test_map
+    assert_equal false, cfg.since_paired_tests
+    assert_equal [], cfg.extra_load_paths
+    assert_equal "/tmp/custom-root", Config.new(project_root: "/tmp/custom-root").project_root
+  end
+
+  def test_origin_and_parse_reject_unknown_options
+    assert_equal "ignore", Config.new.origin(:ignore)
+    assert_raises(ArgumentError) { Config.new.origin(:nonexistent_option) }
+    assert_raises(ArgumentError) { Config.parse(:nonexistent_option, 1) }
+  end
+
+  def test_from_file_warns_and_ignores_non_mapping_yaml
+    with_config("- arithmetic\n- comparison\n") do |path|
+      hash = nil
+      _, err = capture_io { hash = Config.from_file(path) }
+      assert_equal({}, hash)
+      assert_includes err, "expected a YAML mapping"
+    end
+  end
+
+  def test_resolve_rails_defaults_boot_and_stays_quiet_when_jobs_is_one
+    cfg = nil
+    _, err = capture_io { cfg = Config.resolve({ rails: true, jobs: 1 }, {}) }
+    assert_equal "config/environment", cfg.boot
+    assert_equal "redefine", cfg.strategy
+    assert_equal 1, cfg.jobs
+    assert_empty err
+
+    custom = nil
+    capture_io { custom = Config.resolve({ rails: true, boot: "config/custom" }, {}) }
+    assert_equal "config/custom", custom.boot
+  end
+
+  def test_detect_framework_accepts_nil_or_a_single_path
+    assert_equal "minitest", Config.detect_framework(nil)
+    assert_equal "rspec", Config.detect_framework("spec/models/user_spec.rb")
+    assert_equal "minitest", Config.detect_framework("test/models/user_test.rb")
+  end
+
+  def test_parse_test_map_reports_entry_numbers_missing_keys_and_non_string_patterns
+    err = assert_raises(Mutineer::ConfigError) { Config.parse(:test_map, "plain") }
+    assert_match(/\A\.mutineer\.yml: tests must be a list/, err.message)
+
+    with_config("tests:\n  - tests: a_test.rb\n") do |path|
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_equal ".mutineer.yml: tests entry 1 is missing sources", err.message
+    end
+
+    yaml = <<~YAML
+      tests:
+        - sources: lib/a.rb
+          tests: test/a_test.rb
+        - sources: lib/b.rb
+    YAML
+    with_config(yaml) do |path|
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_equal ".mutineer.yml: tests entry 2 is missing tests", err.message
+    end
+
+    with_config("tests:\n  - sources: [42]\n    tests: test/a_test.rb\n") do |path|
+      err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+      assert_includes err.message, ".mutineer.yml: tests entry 1 sources pattern must be a string"
+    end
+  end
+
+  def test_ignore_list_deduplicates_skips_blanks_accepts_single_mapping_and_warns_on_invalid_entries
+    parsed = nil
+    _, err = capture_io { parsed = Config.parse(:ignore, true) }
+    assert_equal({ ids: [], reasons: {} }, parsed)
+    assert_includes err, "ignore in .mutineer.yml must be a list"
+
+    yaml = <<~YAML
+      ignore:
+        - ""
+        - abc123def456
+        - abc123def456
+        - id: def456abc123
+        - id: 112233445566
+          reason: "   "
+    YAML
+    with_config(yaml) do |path|
+      hash = nil
+      _, err = capture_io { hash = Config.from_file(path) }
+      assert_empty err
+      assert_equal %w[abc123def456 def456abc123 112233445566], hash[:ignore]
+      assert_equal({}, hash[:ignore_reasons])
+    end
+
+    with_config("ignore:\n  id: abc123def456\n  reason: equivalent\n") do |path|
+      hash = nil
+      _, err = capture_io { hash = Config.from_file(path) }
+      assert_empty err
+      assert_equal ["abc123def456"], hash[:ignore]
+      assert_equal({ "abc123def456" => "equivalent" }, hash[:ignore_reasons])
+    end
+
+    bad_yaml = <<~YAML
+      ignore:
+        - true
+        - id: abc123def456
+          reason: 123
+        - 998877665544
+    YAML
+    with_config(bad_yaml) do |path|
+      hash = nil
+      _, err = capture_io { hash = Config.from_file(path) }
+      assert_includes err, "ignore entry 1 in .mutineer.yml is not an id or a mapping"
+      assert_includes err, "ignore entry 2 in .mutineer.yml reason must be text"
+      assert_equal ["998877665544"], hash[:ignore]
+      assert_equal({}, hash[:ignore_reasons])
+    end
   end
 
   private
