@@ -10,12 +10,12 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--framework minitest\|rspec` | Test framework | `rspec` if most tests end in `_spec.rb`; otherwise `minitest` |
 | `--operators LIST` | Comma-separated operator names | Tier-1 (default) set; see `mutineer --list-operators`. The Tier-3 names `macro_removal` and `macro_option_removal` run with `--test-command`, or with `--daemon --strategy full_reload` on Minitest |
 | `--only NAME` | Mutate one subject, such as `Calculator#add` | All subjects |
-| `--since REF` / `--no-since` | Mutate lines changed since git `REF` | Off |
+| `--since REF` / `--no-since` | Mutate lines changed since git `REF`. With a reused coverage map, and in the together check of a fresh capture, the clean check runs only the tests of the sources that hold a mutant, when a test covers them, and not with `--only` ([clean check](#clean-check-since)) | Off |
 | `--[no-]since-paired-tests` | With `--since`, an in-process or `--daemon` run uses only the tests paired with the sources that have a mutant on a changed line. Every source still loads. `--test`, `--test-command`, `--baseline`, `--coverage-from` on an in-process `--rails` or `--boot` run, and `--dry-run` keep the full test list. See [Tests of the changed sources](#tests-of-the-changed-sources) | On for a `--since` run with no `--threshold` above 0 and no `--baseline` |
 | `--threshold FLOAT` | Exit 1 below this score (0 to 100); exit 3 for an incomplete run. See the README [options table](https://github.com/davidteren/mutineer#options) | `0` (off) |
-| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. | None |
+| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. A merged kill matrix from `matrix merge` exits 2. | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
-| `--jobs N` | Parallel workers | One per CPU; `1` under `--test-command`, `--fail-fast`, or an in-process `--rails` run |
+| `--jobs N` | Parallel workers | One per CPU; `1` under `--test-command`, `--fail-fast`, or an in-process `--rails` run. Under `--fail-fast`, a written `--jobs` (or `jobs:`) above 1 has no effect, and Mutineer prints one line that says so (not under `--dry-run`) |
 | `--rails` | Boot `config/environment` once; reconnect Active Record per fork. Minitest uses the daemon; `--no-daemon`, RSpec, `--matrix` and `--coverage-from` stay in-process with one worker | Off |
 | `--boot FILE` | Require this file once before the sources, then fork. An app entry point, or a gem's `lib/<name>.rb` | None |
 | `--[no-]daemon` | Boot once; separate worker test databases. Minitest only; requires `--rails` or `--boot`. When Mutineer refuses to copy the test database (SQLite in memory, a role without CREATEDB, an unsupported adapter or MySQL version), a default daemon falls back to one daemon worker on the test database, with one warning; a written `--daemon` exits 3. A held run lock and any other setup failure exit 3 (the default daemon's message names `--no-daemon`, except for a held lock) | On for Minitest `--rails`, else off |
@@ -82,6 +82,7 @@ Other commands:
 
 - `mutineer init [--rails] [--force]`
 - `mutineer triage REPORT.json --reason TEXT (--id ID ... | --all)`. Prints one `ignore:` entry per survivor, and one per id in that survivor's `copies`. An id from `copies` selects that whole group. It writes nothing.
+- `mutineer matrix merge REPORT.json...`: merge the `--format json` reports of `--matrix` runs over different sources into one kill matrix, with the kill counts, blind tests and redundant tests that one `--matrix` run over all those mutants would report. It prints JSON on stdout and writes no file. The reports must come from runs of the same code and tests; Mutineer cannot check that yet ([#732](https://github.com/davidteren/mutineer/issues/732)). A report whose matrix has no rows adds nothing. It exits 2 for no report, a report that is missing, unreadable or not JSON, a mutant in two reports or twice in one, a report without a `matrix` block, a merged report, a schema before `1.5` or not `1.x`, a `summary.id_format` other than `2`, and a malformed matrix. See [Merged kill matrix](https://davidteren.github.io/mutineer/json-schema.html#merged-matrix).
 - `mutineer migrate <source...> [--dry-run] [--operators LIST]`: rewrite `ignore:` ids from Mutineer 1.3.0 through 1.x (format 2). For an id written before 1.3.0, run `mutineer migrate` on the last 1.x release first. `--dry-run` lists each change and every entry that matches no mutant, writes nothing, and exits 1 when any entry matches nothing. It exits 3 when a source cannot be read. `run` warns about those entries for its own sources and operators, lists them in `summary.unmatched_ignores`, and still exits 0. `--only` skips that warning. It still warns about a format-2 id that hits a mutant of the run, and lists only those ids, so an empty list does not mean every entry matched. See [Mutant ids](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids).
 - `mutineer config cache_dir|baseline [run options]`: print the value `run` would use with these options and `.mutineer.yml`. An unset baseline prints nothing. It writes nothing. The GitHub Action uses it.
 
@@ -210,6 +211,9 @@ since the run that saved it:
 - a file under a `load_path` directory, Ruby or not, except the run's sources and tests (their own checks apply), a `.git` folder or file, Mutineer's own files, and the files in a folder reached through a symlink, which the cache does not enter, or the order of those
   directories (1.11.0, [#548](https://github.com/davidteren/mutineer/issues/548));
 - the test seed;
+- a Mutineer upgrade that changes what a capture records. Not every upgrade does. The fix for
+  [#673](https://github.com/davidteren/mutineer/issues/673) does: a map saved before it may come from the base test
+  database, not a worker database. The run prints no line for this recapture. `--coverage-from` also refuses a capture saved before it;
 - the strategy of an in-process `--rails` or `--boot` run: `redefine` loads the class of every source before the
   capture and `reload` does not, so their maps differ (1.11.0, [#596](https://github.com/davidteren/mutineer/issues/596));
 - any other file below the project root that git lists: a tracked file that differs from the commit, or an
@@ -282,11 +286,31 @@ longer needed. A run with `--baseline` does not narrow, so it uses the full-run 
 
 Before the mutants run, Mutineer checks that the unchanged tests pass:
 
+<a id="clean-check-since"></a>Under `--since`, "the test files that cover a source line" below means the test files that cover a
+line of a source that holds a mutant of the run (#594). On a reused map (a cache hit, a partial recapture, or
+`--coverage-from`), a red test outside that set does not stop the run, because no mutant runs it. A test
+that is captured still runs alone, and a failure still stops the run: every test on a fresh capture, a test
+whose last capture failed, and each test a partial recapture runs again (a new or edited test file, or a
+test of a changed source). When no test covers any of those sources, the set is the same as without
+`--since` (#718). A run with `--only`, or without `--since`, keeps the wider set (#719, #722). When the
+narrowed set fails together (not by a timeout), the wider set runs together too, as before #594. If the wider set passes,
+the run goes on with a warning: a mutant that runs several of the narrowed files together can count as
+killed by mistake. Otherwise the failure stops the run. If the wider set times out, the stop message
+names the failure and the timeout. With `--daemon`, when the map build fails (for example, the `.mutineer`
+folder is read-only), every mutant runs every `--test` file the run kept. The daemon first runs all of them
+together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
+run that check, the run stops with exit 1. A daemon that fails to boot with an error, or dies during the
+build, still falls back with no check, so a red test can count as a kill there (#733). A boot timeout stops
+the run. A test file that was
+captured again in the run ran alone, so the count of files left out does not include it.
+
 - **Fresh capture.** Every test file runs alone. A failure stops the run. The test files that cover a
-  source line then run together. Mutineer prints how many files the together check left out.
+  source line then run together. Mutineer prints how many files the together check left out. Under
+  `--since`, the together check takes only the tests of the sources that hold a mutant.
 - **Cache hit.** Only the test files that cover a source line run, alone and then together. A mutant runs
   only those files, so a red test outside them cannot change a result. Mutineer prints how many files it
-  did not check. A test file whose last capture failed is captured again, which also runs it. When no test
+  did not check. Under `--since`, only the tests of the sources that hold a mutant run. A test file whose
+  last capture failed is captured again, which also runs it. When no test
   covers any source line, every test file runs. In a standalone run, a line that ran only while the sources
   loaded does not put every test file in this set (#426). The conventionally paired test for that source
   still covers the line. A test that a `tests:` map entry adds for that source covers the line too, when a conventionally paired test is in the run. `--test` turns the map off. When none of the run's tests are
@@ -294,6 +318,7 @@ Before the mutants run, Mutineer checks that the unchanged tests pass:
   runs after the sources load covers that test, as on a boot or daemon run.
 - **`--coverage-from`** (in-process `--rails` or `--boot` runs only; other runs ignore it). As on a cache hit: only the test files that cover a source line run, alone and then
   together, so a red test outside them does not stop the run. Mutineer prints how many files it did not check.
+  Under `--since`, only the tests of the sources that hold a mutant run.
   The capture's test list must equal this run's, so `since_paired_tests` does not narrow a run with
   `--coverage-from`. A capture saved by a narrowed run does not fit a later full `--coverage-from` run (#552).
   A capture from a Mutineer older than 1.11.0, or one whose project files changed since, is refused with a

@@ -166,17 +166,24 @@ superclass with no method in its block reloads as usual. So does a plain local w
 `class Q < (base = Struct.new(:a))`: the local is set to the live superclass (#512). A superclass that
 sets a local in another way (`||=`, multiple assignment, a write deeper in the expression), or that is a
 bare variable read such as `class Q < base`, keeps its text and still errors on reload when it builds a new
-class (#527). A superclass call also keeps its text when it reads a local variable (other than a parameter of
-a block inside it), uses an instance, class or global variable, reads a constant that the same file builds
-again with a value reload does not keep, or calls a method that the same file defines (with any receiver;
-the `Struct.new`, `Data.define` or `Class.new` call itself does not count), such as
-`class Row < Class.new(base)` or `class Point < point_base`, also through `send(:point_base)` or
-`method(:point_base).call`, or a `send` or `method` call with a computed name in a file that defines a method (#533). A constant whose value holds only data,
-such as `FIELDS = %i[a b].freeze`, does not count; a local variable counts even when it holds only
-literals. When that call builds a new class, every mutant of the file that loads scores `error` with
+class (#527). A superclass call also keeps its text in each of these cases:
+
+- it reads a local variable, other than a parameter of a block inside it, such as `class Row < Class.new(base)`;
+- it uses an instance, class or global variable;
+- it reads a constant that the same file builds again with a value that reload does not keep, or writes
+  with `const_set`. When a `const_set` name is computed, every constant counts, with the same core
+  constant exemption as for a kept builder (see the list below). The builder's own `Struct` or `Class`
+  counts when that `const_set` may write that name;
+- it calls a method that the same file defines, with any receiver, such as `class Point < point_base`, also
+  through `send(:point_base)` or `method(:point_base).call`. A `send` or `method` call with a computed
+  name counts in a file that defines a method (#533). The `Struct.new`, `Data.define` or `Class.new`
+  call itself does not count.
+
+A constant whose value holds only data, such as `FIELDS = %i[a b].freeze`, does not count. A local variable counts even when it holds only literals. When that
+call builds a new class, every mutant of the file that loads scores `error` with
 `superclass mismatch` (#527), instead of keeping a stale parent and giving false survivors. Run that file
-with `--strategy redefine`, or assign the class to a constant with a literal builder
-(`Fields = Struct.new(:v)`), which reload keeps. A superclass that reaches a rebuilt class through another
+with `--strategy redefine`, or assign the class to a constant with a builder whose arguments are
+literals or constants (`Fields = Struct.new(:v)`), which reload keeps (#575). A superclass that reaches a rebuilt class through another
 file or a registry keeps the old parent, so a mutant in that class can survive falsely (#574).
 
 Under `--strategy reload` and `--daemon`, a method is `unplaceable` for one of these causes. Each row is
@@ -185,33 +192,66 @@ explained below.
 | Under `--strategy reload` and `--daemon`, a method is `unplaceable` when it is | Why reload cannot place it | What runs it |
 |---|---|---|
 | in the block of a class statement's superclass call, such as `class X < Struct.new(:a) do ... end` (#492) | Reload keeps the live superclass, so that block does not run again (#576). Redefine has no named owner for it. | `--test-command` |
-| in the value of a constant set with `\|\|=`, or in code under `unless defined?(X)` or `if !defined?(X)` that defines `X` (#529) | The first load set the constant, so a second load skips the code. Other guards are not marked (#573). | `--strategy redefine`, `--test-command` |
-| in the block of `X = Struct.new(...) do`, `Data.define(...) do` or `Class.new do` with literal arguments, when the block has a statement that reload does not run twice (#528) | Reload keeps the class. It runs the block again only when the block has no parameter and each statement is a method definition on the class or `self` other than a hook such as `method_added` or `inherited`, a constant assignment whose value is a literal builder or reads nothing of the class and builds no new object, `attr_reader`, `attr_writer`, `attr_accessor`, a visibility call, or a `class`, `module` or `class << self` statement with such a body. One other statement, such as `alias_method`, `include` or `delegate`, keeps the whole block from running again (#576). | `--strategy redefine`, `--test-command` |
+| in the value of a constant set with `\|\|=` (#529) | The first load set the constant, so a second load skips the code. | `--strategy redefine`, `--test-command` |
+| in the value of an instance, class or global variable set with `\|\|=`, such as `@row \|\|= begin def x; end end`, inside a method body too (#573) | Reload cannot know if code set the variable before the mutant load. When it did, the load skips the code. Redefine also cannot place a method in a builder with no name, such as `@row \|\|= Struct.new(:v) do ... end`. | `--strategy redefine` (a method it can name), `--test-command` |
+| in code that a guard skips once `X` is defined, when that code defines `X` (#529, #573). The guard is `unless defined?(X)`, `if !defined?(X)`, the `else` branch of `if defined?(X)` (a ternary too), `defined?(X) \|\| ...`, `!defined?(X) && ...`, or the same forms with `const_defined?(:X)` or `const_defined?("A::X")`. The code defines `X` with a class, module or constant write, or with `const_set(:X, ...)` | The first load defined `X`, so a second load skips the code. | `--strategy redefine`, `--test-command` |
+| in or after a top-level statement that runs a `return` once `X` is defined, such as `return if defined?(X)`, `defined?(X) and return` or `!defined?(X) or return`, when a later statement of the file defines `X` (#573). A method in the other branch of that statement counts too | The first load defined `X`, so a second load stops at the `return`. | `--strategy redefine`, `--test-command` |
+| in the block of `X = Struct.new(...) do`, `Data.define(...) do`, `Class.new do` or `Module.new do` that reload keeps (see below), when the block has a statement that reload does not run twice (#528) | Reload keeps the class. It runs the block again only when the block has no parameter and each statement is a method definition on the class or `self` other than a hook such as `method_added` or `inherited`, a constant assignment whose value is a builder with literal arguments only or reads nothing of the class and builds no new object, `attr_reader`, `attr_writer`, `attr_accessor`, a visibility call, or a `class`, `module` or `class << self` statement with such a body. One other statement, such as `alias_method`, `include` or `delegate`, keeps the whole block from running again (#576). | `--strategy redefine`, `--test-command` |
 | a method that calls `skip_callback` or a `skip_*_action` when the file calls such a method outside every method, or that gives a skip that runs at load its filter or condition (#543) | The reload drops a conditional skip that the first load already applied, so the mutated call would not reach Rails (#578). | `--strategy redefine`, `--test-command` |
 | a method that calls `define_callbacks` or `define_model_callbacks` (#504) | Reload skips a chain the class already has, with the options the call gives. | `--strategy redefine`, `--test-command` |
 | some methods in a concern's `included` or `prepended` block (#256, #297) | The block runs only when a class first includes the concern. See the list below. | `--test-command` |
 
-Reload keeps the class of a constant that a literal class builder sets, such as
-`Point = Struct.new(:x) do ... end` (#503, #528). It no longer builds a new class on each mutant load, so a
+Reload keeps the class of a constant that a class builder sets, such as
+`Point = Struct.new(:x) do ... end` (#503, #528) or `AppError = Class.new(StandardError)` (#575). It no longer builds a new class on each mutant load, so a
 subclass, an instance and a constant in another file still point at the class the mutant reaches, and a class
 statement of the same file that inherits from it (`class Row < Point`) reopens with the same parent. Reload
 keeps such a value only when all of these hold, and otherwise leaves the text as written, so the file builds
-the class again on each load (#575):
+the class again on each load (#699):
 
-- the value is `Struct.new`, `Data.define` or `Class.new` with literal arguments only (symbols, strings,
-  numbers, `true`, `false`, `nil` and keyword pairs of those), with or without a block. A constant, a
-  variable or a call in an argument (`Class.new(Fields)`, `Class.new(StandardError)`), a builder method of
-  the file (`Point = build_point`), and `Module.new` are left as written;
+- the value is `Struct.new`, `Data.define`, `Class.new` or `Module.new`, with or without a block, and each
+  argument is a literal (symbols, strings, numbers, `true`, `false`, `nil` and keyword pairs of those), a
+  constant (`Class.new(StandardError)`, `Class.new(A::B)`), or a splat of a constant
+  (`Struct.new(*FIELDS)`) (#575). A variable or a call in an argument (`Class.new(base)`,
+  `Struct.new(*fields)`) and a builder method of the file (`Point = build_point`) are left as written;
+- no argument names a constant that the file builds again: a constant whose value this rule does not keep,
+  a constant that `const_set` writes, or a constant whose builder reads such a constant, along the whole chain
+  (`Base = make_base; Row = Class.new(Base)` leaves `Row` as written). Each part of a path counts
+  (`Class.new(NS::Error)` reads `NS`). A `const_set` with a computed name may write any constant. Then
+  a builder that reads a constant is not kept, other than a core constant such as `StandardError` read as
+  `::StandardError`, `Object::StandardError`, `::Object::StandardError` or a bare name outside a class or
+  module body (inside one, the body's own `const_set` may write that name). A read through another
+  parent, such as `IO::EOFError`, is not exempt. No core constant counts as safe when that `const_set` may
+  write into `Object`: it has no receiver or `self` outside a class or module body (a top-level
+  `class Object` body, a `class ::Object` body, a `class_eval`, `module_eval`, `class_exec`, `module_exec`,
+  `instance_eval` or `instance_exec` block on `Object` or on a value that is not a constant, and the body
+  of a `def` on such a receiver count as outside), or its receiver is `Object` or not a constant
+  (`klass.const_set`). A `Struct.new`, `Data.define` or `Class.new` with literal arguments only is still
+  kept, as before #575. Any other builder is left as written when that `const_set` may write the
+  builder's own name: into `Object`, into the builder's namespace, or into a namespace it cannot name.
+  A receiverless `const_set` in a builder block writes into the new class, which may have any name but
+  `Object`, so then a builder written into any named namespace is left as written. A constant with a data literal
+  value (`FIELDS = %i[a b].freeze`), a constant that a `class` or `module` statement opens, and a constant
+  from another file name the same object on each load, so they do not count (#575). An argument that
+  names a constant the file changes or uses in another way than as a builder argument (`FIELDS << :c`)
+  counts;
+- the builder's receiver is the core class: a file that opens or rebuilds a constant named `Struct`,
+  `Class`, `Module` or `Data` (`module Struct` in another body) keeps no builder that calls it. A
+  top-level `class Struct`, or a `class ::Struct` anywhere, reopens the core class itself and does not count;
+- it is not a `Class.new(Parent)` whose `inherited` hook the file can change: when the file defines an
+  `inherited` method, or opens the class `Parent` with a body that runs a statement other than a method
+  definition (`@children = []`), the child is left as written, because a kept child
+  would skip the hook on each load;
 - the assignment is a plain `=` of a bare name (`Point = ...`) or of a path (`Billing::Point = ...`) with
   no parent (`::Point = ...`), or a parent that is a constant path or `self`;
 - the file assigns that name only once, with any kind of assignment. A kept first assignment would get the
   value of the last one;
 - no assignment of that name is in code that can run again, at any depth: a lambda, a block other than the
-  block of a `Struct.new`, `Data.define` or `Class.new` call (or such a block that its own `redo`
+  block of a `Struct.new`, `Data.define`, `Class.new` or `Module.new` call (or such a block that its own `redo`
   restarts, not a `redo` inside a def, block, lambda or loop in it, other than in a block's or lambda's
   parameter default, a def's receiver, or a `for` collection or index, #643), the condition or body of a
   `while` or `until` loop, the index or body of a `for` loop, or the body and rescue of a
-  `begin` or a `rescue` modifier whose own rescue has a `retry` (not its `else` or `ensure`). Such code can
+  `begin` or a `rescue` modifier whose own rescue has a `retry` (not its `else` or `ensure`), or the
+  parameters or body of a def, not its receiver (#664). Such code can
   run after the load, once on each call, or more than once in one load, and builds a new class each time,
   so a kept class would make each run after the first return the first class (#614). A block that runs
   once while the file loads, such as `tap`, counts too (#622);
@@ -236,14 +276,17 @@ the class again on each load (#575):
   `error`, because that change would be lost (#585). A constant that another file assigns again in such a
   class is not checked (#585). When a class statement of
   the same file inherits from a constant that this rule does not keep, every mutant of the file that loads
-  scores `error` with `superclass mismatch` (#527, #575).
+  scores `error` with `superclass mismatch` (#527, #699). Run such a file with `--strategy redefine` or
+  `--test-command`.
 
 When the builder has a block, reload runs that block again on the kept class, so a mutant of a method in it
 gets a real verdict. It does that only when the block is safe to run twice: it has no block parameter
 (`|k|`, `_1` or `it`), and each statement is a method definition on the class or `self` (not
 `def Other.m`) other than a hook Ruby calls while a class body runs (`method_added`, `inherited`, `included` and similar); `attr_reader`, `attr_writer`,
 `attr_accessor`, `private`, `public`, `protected`, `private_class_method` or `public_class_method` with
-literal or method-definition arguments; a constant assignment whose value is such a builder or reads
+literal or method-definition arguments; a constant assignment whose value is such a builder with literal
+arguments only (a builder with a constant argument may name a class the file builds again, so its block
+stays as written, and its methods are `unplaceable`, #699) or reads
 nothing of the class (no `self`, no call without a receiver, no instance or class variable, and no `new` or class
 builder call, so a second run gives the same value); or a `class`, `module` or `class << self`
 statement with such a body. Any other statement can read the state the first run left: `alias_method`
@@ -289,19 +332,33 @@ mutant text there never runs. A `||=` inside a `->` lambda that the file stores 
 that names none of its stored lambdas anywhere else (`FACTORY = -> { Cell ||= Struct.new(:x) do ... end }`), in a statement whose value nothing
 reads, does not run while the file loads, so its methods reload as usual (#615), when the file's code
 outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a visibility method,
-`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. A call of the lambda from another file or from
-boot code is not seen: that call sets the constant first, so the mutated class
-is never built, and a mutant there can score a false `survived`. Use `--strategy redefine` or
-`--test-command` for an app that calls such a lambda at boot. Names match by their last part, so `defined?(A::Cell)` matches a write of
+`private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. When another file or
+boot code called the lambda before the mutant loads, the constant is already set and the mutated class
+is never built. The mutant text checks this where it stores the lambda, so such a mutant scores `error`
+with a message that names the constant and the lambda and says to run the file with `--strategy redefine`
+or `--test-command` (#655). Like the #585 `error`, it is listed in `no_verdict` and left out of the score.
+With a positive `--threshold`, the run exits 1 when more than one mutant has no verdict and they are more
+than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). When no mutant was killed or survived,
+one such `error` is enough to exit 1. The check sees the constant only at
+the scope of the lambda store, so a `||=` under a `class`, `module` or `class << x` statement in the
+lambda, or one whose target has a parent that is not a constant (`m::Cell ||=`), stays `unplaceable`, as
+does a store under a `rescue` clause, a `rescue` modifier or an `ensure`, which could swallow the check. Names match by their last part, so `defined?(A::Cell)` matches a write of
 `B::Cell`; that fails closed, to a counted `unplaceable`. A guard whose statements do not define the tested
 name (`unless defined?(Rails)`) runs again on each load, and its methods reload as usual, as does the
-`else` branch of a guard. Other guards, such as `return if defined?(Cell)` at the top of a file, are not
-marked, so a mutant there can still survive falsely (#573). `--strategy redefine` runs these methods.
+branch that runs once the name is defined. Any other guard is not marked, so a mutant there can still
+survive falsely. The known forms are `unless defined?(X)` that defines `X` only through `require`,
+`H[:k] ||=` and `x.y ||=`, a `const_defined?` call whose name is not a literal, a method guard such as
+`unless method_defined?(:m)` or `respond_to?`, a compound predicate such as `unless defined?(X) && y`,
+`defined?(@x)`, and a local variable `||=` (#712). `--strategy redefine` runs these methods.
+In 48,153 Ruby files of installed gems, outside a method body, 392 method guards hold at most 717
+methods and 140 compound predicates hold at most 333 methods (both branches counted). A computed
+`const_defined?`, `defined?(@x)` and a local variable `||=` guard no method there. The `require`,
+`H[:k] ||=` and `x.y ||=` forms were not counted. Mutineer's `lib/` has none of the counted forms.
 
-One constant shape can still give a false survivor. A constant whose value is not a literal builder, such
-as `Config = Class.new(Base) do ... end`, `Row = Struct.new(*FIELDS)` or `Helpers = Module.new do ... end`,
-is built again on each load, so a subclass, an includer or an instance in another file keeps the old one
-(#575).
+One constant shape can still give a false survivor. A constant whose value reload does not keep, such as
+`Config = Class.new(base) do ... end` or `Row = Struct.new(*build_fields)`, is built again on each load, so a
+subclass, an includer or an instance in another file keeps the old one (#699). Run such a file with
+`--strategy redefine` or `--test-command`.
 
 Under `--strategy reload`, ActiveSupport runs a concern's `included` or `prepended` block only when a class first
 includes or prepends the concern, so loading the file again does not reach a class that already has it (#256).
@@ -354,6 +411,8 @@ A `define_method` or `define_singleton_method` whose line ran at load counts too
 stores (#435). `each` with an empty array can count the line without running
 its block. When that `each` shares the line with `define_method`, the call can still be `ran_at_load` (#588).
 Code that runs only sometimes, such as the body of `x if c`, does not (#589).
+A mutant that replaces a whole conditional statement that ran at load, such as removing all of `x if c`, follows the rule above like any other statement, under both strategies (#589).
+A mutant inside a conditional branch of a method that ran at load, such as `x` in `x if c`, still does not (#589).
 
 Each `ran_at_load[]` entry also has `tested` (boolean, new in schema `2.0`, #286). It is `true` when the run scored
 the mutant `survived` with its tests and a load rule then moved it: the line rule above, or the block rule of #493
@@ -568,11 +627,12 @@ still stops the run, even in a suite that also has a parallel class. The databas
 queued tests follows the queue order, not the order the threads finish (#347).
 
 Each redundant test is judged on its own. Two redundant tests can be the only killers of one mutant, so
-delete them one at a time and re-run after each. Every answer covers this run's mutants only.
+delete them one at a time and re-run after each. Every answer covers this run's mutants only. To get the
+answers for several runs over different sources, merge their reports (see "Merged kill matrix" below).
 
 ### `baseline` (object, only with `--baseline`)
 
-The delta versus the prior `--format json` report, matched by `id`. A dropped repeat of an edit names the same mutant: a stored survivor also matches through an id in its own `copies` list, and through an id that this run lists in `copies` on a current mutant (#566). Such a link counts only when the stored `diff` equals the current one, its `@@` line included, so a line shift above the edit reads as a new survivor. A baseline whose `summary.id_format` is not `3` exits 2 (2.0, #508):
+The delta versus the prior `--format json` report, matched by `id`. A merged kill matrix (see below) is refused with exit 2: it lists no survivors. A dropped repeat of an edit names the same mutant: a stored survivor also matches through an id in its own `copies` list, and through an id that this run lists in `copies` on a current mutant (#566). Such a link counts only when the stored `diff` equals the current one, its `@@` line included, so a line shift above the edit reads as a new survivor. A baseline whose `summary.id_format` is not `3` exits 2 (2.0, #508):
 
 | Key | Type | Meaning |
 |-----|------|---------|
@@ -652,3 +712,61 @@ report carries, so a consumer that joins by id does not treat a missing key as t
 `mutants[].copies` lists the ids for a candidate this document prints. The count also includes a
 repeat of an ignored mutant, which has no row here. A finished run lists that id on `ignored[].copies`.
 A candidate that did not re-parse has no row, and its repeats are not in the count.
+
+## Merged kill matrix (`mutineer matrix merge`)
+
+Added in schema `1.13` (#690). `mutineer matrix merge REPORT.json...` reads the `--format json` reports of
+`--matrix` runs over different sources, such as CI jobs that each mutate part of the project, and prints
+one document on stdout. It writes no file.
+
+```jsonc
+{
+  "schema_version": "1.13",
+  "merged_matrix": true,
+  "summary": { "id_format": 2 },
+  "matrix": { /* complete, tests[], mutants[], blind[], redundant[], as in `matrix` above */ }
+}
+```
+
+These four keys are the whole document. `merged_matrix` is `true` only in a merged document. `summary`
+holds only `id_format`: the document has no run totals, no score and no survivor lists, so read those in each
+run's own report.
+
+`matrix` has the keys, sort orders and meanings of a run's `matrix` block, over the mutants of every
+report. It gives the tests, kill counts, killers, `blind[]`, `redundant[]` and `complete` that one
+`--matrix` run over all those mutants would give:
+
+- `tests[]` lists each test once, by `file` and `id`. When the reports name one test differently (an RSpec
+  example worded from its matcher, say), the merge keeps the name that sorts first.
+- `mutants[]` holds every report's rows. `killed_by` holds indexes into the merged `tests[]`, and `kills`
+  and `redundant[]` are worked out again from those rows. A test that is redundant in one report can be the
+  only killer of a mutant in another, and then it is not redundant.
+- `blind[]` lists the tests that are blind in at least one report and kill no mutant in any report.
+- `complete` is `true` only when every row is complete. Kills in an incomplete row still count.
+
+For the same reports, the output is the same bytes in any argument order.
+
+The reports must come from runs of the same code and the same tests. A report does not record its commit,
+so Mutineer cannot check this yet ([#732](https://github.com/davidteren/mutineer/issues/732)): merging
+reports from different code gives a matrix that matches no run.
+
+A report whose matrix has no rows comes from a run in which no mutant ran, such as a `--since` run whose
+diff touches none of its sources. A run writes such a matrix with empty lists and `complete` set to `true`.
+It adds nothing: the output is the same bytes as without it. Merging only such reports gives that same
+empty matrix.
+
+`matrix merge` exits 0 on success. It exits 2, writes nothing on stdout, and names the problem when:
+
+- no report is given, or a report is missing, cannot be read or is not JSON.
+- a mutant `id` is in two reports, or twice in one. The message names the id and the two files, or the
+  one file that lists it twice.
+- a report has no `matrix` block (run it with `--matrix --format json`).
+- a report is itself a merged document. Merge the reports it came from instead.
+- a report's `schema_version` is older than `1.5` or is not `1.x`, or its `summary.id_format` is not `2`.
+- a report's matrix is malformed: a field has the wrong type, a `killed_by` index is outside `tests[]` or
+  names one killer twice, a test is listed twice in `tests[]`, or a `blind[]` or `redundant[]` entry is not
+  in `tests[]`.
+- a report's matrix does not follow from its rows: `complete` is `true` while a row is incomplete, or
+  `false` while no row is, or `tests[]` lists a test although `mutants[]` has no rows.
+
+`--baseline` and `mutineer triage` refuse a merged document with exit 2: it lists no survivors.

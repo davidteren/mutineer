@@ -170,7 +170,8 @@ RAILS_ENV=test bundle exec mutineer run \
 | Shared boot | Boots once, then forks per mutant. |
 | Mutant run | Stops at the first failing test, as the in-process run does. |
 | Coverage | Runs only covering tests. Uncovered lines receive `no_coverage`, keeping scores comparable with in-process `--rails`. If coverage is unavailable, each mutant runs the full test set and the score is not comparable. |
-| Worker databases | Separate databases prevent fixture interference. On a SQLite primary with Rails 7.1 or later, each worker copies every SQLite file database that `shared_databases` does not list, so an app whose test databases are all SQLite files runs in parallel. On Postgres and MySQL, an extra database forces one worker, unless `shared_databases` lists it (Rails 7.1 or later, [More than one database](#more-than-one-database)). A connection that is not in `config/database.yml` also forces one worker; on a SQLite primary, an inline SQLite connection to a file, or a `file:` name for a file, stops the run (a written `--daemon`; the default daemon takes the one-worker fallback) when registered at boot. Initial copies include rows written during boot by initializers or `require:` files. |
+| Worker databases | Separate databases prevent fixture interference. On a SQLite primary with Rails 7.1 or later, each worker copies every SQLite file database that `shared_databases` does not list, so an app whose test databases are all SQLite files runs in parallel. On Postgres and MySQL, an extra database forces one worker, unless `shared_databases` lists it (Rails 7.1 or later, [More than one database](#more-than-one-database)). A connection that is not in `config/database.yml` also forces one worker; on a SQLite primary, an inline SQLite connection to a file, or a `file:` name for a file, stops the run (a written `--daemon`; the default daemon takes the one-worker fallback) when registered at boot. Initial copies include rows written during boot by initializers or `require:` files. In a worker, the primary's entry in `ActiveRecord::Base.configurations` names the worker database, so a `connects_to` that names the primary stays on the worker database. When the primary has no declared Rails `HashConfig`, or the declared one has other settings than the connection (such as a `schema_search_path`), the worker connects from a copy of the connection's settings, and a later `connects_to` moves it back to the base database ([#695](https://github.com/davidteren/mutineer/issues/695)). When more than one worker runs, Mutineer prints one warning for this case and keeps the worker count. If the app calls `connects_to`, pass `--jobs 1`. A reading role on a replica config is not routed on SQLite ([#694](https://github.com/davidteren/mutineer/issues/694)) or on PostgreSQL and MySQL ([#628](https://github.com/davidteren/mutineer/issues/628)). |
+| Workers without their own database | With `--boot` and no `--rails` in an app that has ActiveRecord, or with `--rails` in an app with no ActiveRecord, Mutineer gives the workers no database of their own. The default daemon of a `--rails` run then runs one worker and says so ([#640](https://github.com/davidteren/mutineer/issues/640)). It also runs one worker when Mutineer refuses to set up the worker databases. A written `--daemon` keeps its worker count in an app with no ActiveRecord, and so does `--boot` without `--rails` in an app that has it; when more than one worker runs, Mutineer prints a warning. If the tests write to a shared database or store, pass `--jobs 1` (or `--rails` for a Rails app): a verdict can be wrong otherwise. A `--boot` run in an app with no ActiveRecord at boot prints no warning, also when only the test helper loads ActiveRecord ([#702](https://github.com/davidteren/mutineer/issues/702)). A `--boot` run whose first daemon fails to boot keeps its worker count and prints no warning ([#696](https://github.com/davidteren/mutineer/issues/696)). |
 | Load paths | Does not pass `RUBYOPT` or `RUBYLIB` to the app, so a `-I` path set there is missing. Set `load_path:` or `-I DIR` instead; see [Extra load paths](#extra-load-paths). When you set `RUBYLIB`, or a `RUBYOPT` with `-I`, a mutant that errors on a missing file says so in the JSON report's `no_verdict[].details`. The coverage build and the clean check add the same note to their message when they fail that way. So does the first `coverage skipped for <file>` warning for a test file that could not load a file ([#537](https://github.com/davidteren/mutineer/issues/537)). `--verbose` adds the full message and the first backtrace frame. |
 | Backend choice | Requires `--rails` or `--boot`. Cannot combine with `--test-command`. |
 
@@ -462,6 +463,7 @@ When Bundler prints `RubyVersionMismatch`, Mutineer reports that cause instead o
 | Test selection | Runs the full `--test` set for every mutant, without coverage narrowing. |
 | Parallelism | Runs serially by default and forces `--jobs` to 1; a wrapper can reset `PARALLEL_WORKERS` to re-enable Rails test workers. |
 | Strategy | Supports only `reload`. Rejects `--strategy redefine` and `--strategy full_reload`. |
+| Time limit | Three times the clean run, at least 30 and at most 300 seconds for each mutant. Ignores `--timeout`. In a container, see [In a Docker container](#in-a-docker-container). |
 | Smoke check | Aborts before mutation if the unmutated suite fails. |
 | Load paths | Gets the `load_path` directories in `RUBYLIB`, and not your own `RUBYOPT` or `RUBYLIB`. When the clean run cannot load a file, the smoke check names the file. With a `load_path`, or a load variable of yours, it also names the likely cause: a wrapper that unsets `RUBYLIB`, a Ruby that the command starts in a container, or a load variable that Mutineer did not pass. |
 | Score comparison | Uncovered mutants count as survivors. Do not compare with in-process scores. Mutineer prints this warning every run. |
@@ -478,6 +480,44 @@ When Bundler prints `RubyVersionMismatch`, Mutineer reports that cause instead o
 | SimpleCov gate message, all tests passing, and fewer summary lines than the clean run (at the start of a line, when the clean run's summary started one) | `error`, with the reason "printed 1 summary line where the clean run printed 2" ([#516](https://github.com/davidteren/mutineer/issues/516)). The gate stopped a chain of suites, and a suite that did not run could kill the mutant. Turn the coverage gate off for mutation runs. |
 | SimpleCov without a recognised summary, or with `print_error_status = false` | The coverage gate's exit scores `error`. |
 | Clean run prints no summary | Warns once, then counts every exit 1 as a kill. |
+
+#### In a Docker container
+
+Mutineer can run on the host while the tests run in a container that mounts the project folder.
+Example wrapper for a running Compose service named `app`, whose working directory is the project folder.
+Save it as `bin/mutineer-docker-test`:
+
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(pwd -P)"
+exec docker compose exec -T \
+  -e RAILS_ENV=test -e PARALLEL_WORKERS=1 -e DISABLE_SPRING=1 -e DISABLE_BOOTSNAP_COMPILE_CACHE=1 \
+  app timeout -s KILL 25 bundle exec rspec --order defined "${@#"$root"/}"
+```
+
+Make it executable, then run Mutineer on the host, from the project folder:
+
+```sh
+chmod +x bin/mutineer-docker-test
+mutineer run app/models/order.rb \
+  --test spec/models/order_spec.rb \
+  --test-command "bin/mutineer-docker-test %{files}"
+```
+
+| Part of the wrapper | Reason |
+| --- | --- |
+| `"${@#"$root"/}"` | `%{files}` expands to absolute host paths. This removes the project folder from each one, so the container finds the file. |
+| `-e NAME=value` | `docker compose exec` does not pass the host's environment, so the variables that Mutineer sets for the command do not reach the container. `RUBYLIB` with the `load_path` directories does not reach it either: pass `-I` inside the wrapper ([#580](https://github.com/davidteren/mutineer/issues/580)). |
+| `timeout -s KILL 25` | At its time limit, Mutineer kills the `docker` client on the host. The tests in the container keep running, next to those of the next mutant. |
+
+Mutineer's time limit for a mutant is three times the clean run, but at least 30 and at most 300 seconds.
+The `25` in the wrapper is an example: set it above the time of the clean run and below that limit.
+When the clean run takes 300 seconds or more, no value fits, so give `--test` fewer files.
+A mutant that `timeout` stops scores `error`, not `timeout`. Both stay out of the score.
+
+For Minitest, replace `bundle exec rspec --order defined` with `bundle exec rails test`, and add `-e SEED` to the wrapper.
+Then put `SEED=1` before the `mutineer` command. `-e SEED` passes that value to the container.
 
 #### Known limits of reading test output ([#549](https://github.com/davidteren/mutineer/issues/549))
 

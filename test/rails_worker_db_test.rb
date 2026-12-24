@@ -833,9 +833,14 @@ class RailsWorkerDbTest < Minitest::Test
     base.define_singleton_method(:connection_db_config) { config.new("primary") }
     Object.const_set(:ActiveRecord, Module.new.tap { |m| m.const_set(:Base, base) })
 
-    Mutineer::RailsWorkerDb.stub(:current_adapter, "postgresql") do
-      assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary", "copied" => %w[primary] },
-                   Mutineer::RailsWorkerDb.database_names)
+    db = Mutineer::RailsWorkerDb
+    db.stub(:current_adapter, "postgresql") do
+      db.stub(:routing_config_hash, {}) do
+        db.stub(:declared_primary_config, Object.new) do
+          assert_equal({ "names" => %w[primary cable legacy], "primary" => "primary", "copied" => %w[primary],
+                         "hash_route" => false }, db.database_names)
+        end
+      end
     end
   ensure
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
@@ -863,12 +868,17 @@ class RailsWorkerDbTest < Minitest::Test
     ar.define_singleton_method(:version) { version }
     Object.const_set(:ActiveRecord, ar)
 
-    Mutineer::RailsWorkerDb.stub(:current_adapter, "sqlite3") do
-      assert_equal({ "names" => %w[primary cable scratch], "primary" => "primary", "copied" => %w[primary cable] },
-                   Mutineer::RailsWorkerDb.database_names)
-      # Rails 7.0 keeps the conservative one-worker policy.
-      version = Gem::Version.new("7.0.8")
-      assert_equal %w[primary], Mutineer::RailsWorkerDb.database_names["copied"]
+    db = Mutineer::RailsWorkerDb
+    db.stub(:current_adapter, "sqlite3") do
+      db.stub(:routing_config_hash, {}) do
+        db.stub(:declared_primary_config, Object.new) do
+          assert_equal({ "names" => %w[primary cable scratch], "primary" => "primary", "copied" => %w[primary cable],
+                         "hash_route" => false }, db.database_names)
+          # Rails 7.0 keeps the conservative one-worker policy.
+          version = Gem::Version.new("7.0.8")
+          assert_equal %w[primary], db.database_names["copied"]
+        end
+      end
     end
   ensure
     Object.send(:remove_const, :ActiveRecord) if Object.const_defined?(:ActiveRecord)
@@ -1227,6 +1237,17 @@ class RailsWorkerDbTest < Minitest::Test
     Object.const_set(:ActiveRecord, saved) if saved
   end
 
+  # #695: the tool warns when the workers connect from a hash, so the report
+  # says which route {connect} takes.
+  def test_database_names_reports_the_hash_route
+    with_fake_pools do |fake, db|
+      assert_equal false, db.database_names["hash_route"], "a declared primary"
+      inline = fake.pool("primary", "storage/other.sqlite3", "ActiveRecord::Base", connected: true, declared: false).db_config
+      ActiveRecord::Base.define_singleton_method(:connection_db_config) { inline }
+      assert_equal true, db.database_names["hash_route"], "an inline hash"
+    end
+  end
+
   # The tripwire reads the live pools: a connected pool on a shared database
   # is a use, under its own name, as a replica in the same `connects_to`, or
   # as another config on the same database file. An idle pool is not.
@@ -1389,6 +1410,21 @@ class RailsWorkerDbTest < Minitest::Test
 
       assert_equal [{ adapter: "sqlite3", database: "storage/other-1.sqlite3" }], calls
       assert_equal %w[storage/test.sqlite3 storage/cable.sqlite3 storage/queue.sqlite3], fake.configs.map(&:database)
+    end
+  end
+
+  # A declared config with another setting than the active connection (here
+  # a schema_search_path) would drop that setting: connect from the hash.
+  def test_connect_uses_the_hash_when_the_declared_config_has_other_settings
+    with_fake_pools do |fake, db|
+      primary = fake.configs.first
+      primary.define_singleton_method(:configuration_hash) do
+        { adapter: "sqlite3", database: database, schema_search_path: "other" }
+      end
+      calls = connect_worker(db, "storage/test-1.sqlite3")
+
+      assert_equal [{ adapter: "sqlite3", database: "storage/test-1.sqlite3" }], calls
+      assert_equal "storage/test.sqlite3", primary.database
     end
   end
 

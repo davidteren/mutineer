@@ -461,30 +461,28 @@ module Mutineer
     # Point `ActiveRecord::Base` at one worker database, in a fork. Postgres
     # and MySQL only connect: the slot was copied at {provision}.
     #
-    # The test config of the primary's database is changed in place
-    # (`_database=`), as Rails does for its own parallel tests, and the pool
-    # is built from that object. A `connects_to` in the primary class that
-    # runs later in this fork (a class a test loads, or a mutated file)
-    # resolves to the same object, so it keeps the worker database (#621).
-    # Only the fork's copy of the config changes: the daemon keeps the base name.
+    # The test config of the primary's database ({declared_primary_config}) is
+    # changed in place (`_database=`), as Rails does for its own parallel
+    # tests, and the pool is built from that object. A `connects_to` in the
+    # primary class that runs later in this fork (a class a test loads, or a
+    # mutated file) resolves to the same object, so it keeps the worker
+    # database (#621, #673). Only the fork's copy of the config changes: the
+    # daemon keeps the base name. A replica config is not changed (#694).
     #
-    # A primary that no test config declares (an inline hash or URL), or a
-    # config class that is not a HashConfig, connects from a new hash.
+    # A primary that no test config declares (an inline hash or URL), one whose
+    # declared config has other settings, or a config class that is not a
+    # HashConfig, connects from a new hash.
     # shortcut: a later `connects_to` then leaves the worker database, and the
-    # mutant scores `error` in a parallel run, #627.
+    # mutant scores `error` in a parallel run, #627, #695. The tool warns
+    # before the run ({database_names}, "hash_route").
     #
     # @param slot [Integer] the worker slot index.
     # @return [void]
     def self.connect(slot)
       config = worker_db_config(slot)
       @routed_config = config
-      base = database_key(primary_db_config)
-      # Read the name here: no pool exists between the two calls at the end.
-      name = primary_database_name
-      declared = test_configs.select do |c|
-        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base
-      end
-      target = declared.find { |c| c.name == name } || declared.first
+      # Read the target here: no pool exists between the two calls at the end.
+      target = declared_primary_config(config.except(:database, :url))
       # A later reload can move ActiveRecord::Base onto another config.
       # Reconnect uses this name, not the name after the reload.
       @routed_config_name = target&.name
@@ -498,6 +496,25 @@ module Mutineer
       ActiveRecord::Base.remove_connection
       ActiveRecord::Base.establish_connection(target)
       nil
+    end
+
+    # The primary's declared config that {connect} points at a worker
+    # database: a Rails `HashConfig` (a URL config is one too), not a replica,
+    # for the active database, whose settings apart from the database equal
+    # `settings`. A config that lacks a setting the connection has (a
+    # `schema_search_path`, a `username`) would drop it. nil for an inline
+    # hash, an app's own config class, or other settings (#695).
+    #
+    # @param settings [Hash{Symbol => Object}] the active connection's settings, without `:database` and `:url`.
+    # @return [ActiveRecord::DatabaseConfigurations::HashConfig, nil]
+    def self.declared_primary_config(settings)
+      base = database_key(primary_db_config)
+      name = primary_database_name
+      declared = test_configs.select do |c|
+        c.is_a?(ActiveRecord::DatabaseConfigurations::HashConfig) && !c.replica? && database_key(c) == base &&
+          c.configuration_hash.transform_keys(&:to_sym).except(:database, :url) == settings
+      end
+      declared.find { |c| c.name == name } || declared.first
     end
 
     # After a full reload, connect the config of the first route again when a
@@ -568,7 +585,9 @@ module Mutineer
     # No rescue: a failure must reach the tool, which then keeps one worker.
     #
     # @return [Hash{String => Object}] "names" (Array<String>), "primary"
-    #   (String), and "copied" (Array<String>).
+    #   (String), "copied" (Array<String>), and "hash_route" (Boolean): true
+    #   when the primary has no {declared_primary_config}, so a `connects_to`
+    #   can move a worker back to the base database, and the tool warns (#695).
     def self.database_names
       configs = test_configs.reject(&:replica?)
       primary = primary_database_name
@@ -577,7 +596,8 @@ module Mutineer
       # A file in `shared_databases` is listed here too; the tool takes those
       # names out, and the workers keep it on its base file.
       copied |= configs.select { |c| sqlite_file_config?(c) }.map(&:name) if copies_every_sqlite_file?
-      { "names" => configs.map(&:name), "primary" => primary, "copied" => copied }
+      hash_route = declared_primary_config(routing_config_hash.except(:database, :url)).nil?
+      { "names" => configs.map(&:name), "primary" => primary, "copied" => copied, "hash_route" => hash_route }
     end
 
     # True when each worker copies every SQLite file database, not only the
@@ -724,6 +744,13 @@ module Mutineer
     # @return [Boolean]
     def self.private_database?(config)
       sqlite_adapter?(config.adapter.to_s) && sqlite_lock_base(config).nil?
+    end
+
+    # The test config names that are not replicas: the databases a worker copies.
+    #
+    # @return [Array<String>]
+    def self.writable_config_names
+      test_configs.reject(&:replica?).map(&:name)
     end
 
     # The config name each worker copies: the one `ActiveRecord::Base` uses.
@@ -1150,7 +1177,7 @@ module Mutineer
     # tests connect every registered writing pool, so a pool registered for a
     # shared database shows up here after any test.
     #
-    # Only names in {database_names} count: the tool warned about any other
+    # Only names in {writable_config_names} count: the tool warned about any other
     # name, and no worker shares a database that does not exist.
     #
     # No rescue: a failed check must raise (scored `error`), never read as clean.
@@ -1162,7 +1189,7 @@ module Mutineer
     def self.touched_shared_databases(shared)
       return [] if shared.empty? || !available?
 
-      shared &= database_names["names"]
+      shared &= writable_config_names
       copied = Array(@routing&.first).map { |file| database_file_identity(file) }
       configs = test_configs.select { |config| shared.include?(config.name) && config.database }
       configs.reject! { |config| sqlite_file_config?(config) && copied.include?(database_file_identity(sqlite_file(config))) }

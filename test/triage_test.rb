@@ -66,6 +66,19 @@ class TriageTest < Minitest::Test
     end
   end
 
+  # A merged kill matrix lists no survivors, so there is nothing to triage.
+  def test_a_merged_kill_matrix_exits_two
+    Dir.mktmpdir("mutineer-triage") do |dir|
+      File.write(File.join(dir, "merged.json"),
+                 JSON.generate("schema_version" => "1.13", "merged_matrix" => true,
+                               "summary" => { "id_format" => 2 }, "matrix" => {}))
+      out, err, status = mutineer("triage", "merged.json", "--all", "--reason", "x", chdir: dir)
+      assert_equal 2, status.exitstatus
+      assert_includes err, "is a merged kill matrix"
+      assert_empty out
+    end
+  end
+
   # A report that exists but cannot be read is a usage error, not a crash.
   def test_an_unreadable_report_exits_two
     Dir.mktmpdir("mutineer-triage") do |dir|

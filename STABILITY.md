@@ -11,10 +11,10 @@ The latest published version is on [RubyGems](https://rubygems.org/gems/mutineer
 
 | Contract | Version field today | A minor release keeps |
 | --- | --- | --- |
-| Commands | `run`, `init`, `triage`, `migrate` | the command and its meaning |
+| Commands | `run`, `init`, `triage`, `migrate`, `matrix merge` | the command and its meaning |
 | CLI flags | the flags in `mutineer --help` | the flag and its meaning |
 | Exit codes | `0`, `1`, `2`, and `3` | which result uses which code |
-| JSON schema | `schema_version` `2.0` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`; 1.11.0 reports `1.12`) | existing keys and their meaning |
+| JSON schema | `schema_version` `2.0` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`; 1.11.0 reports `1.12`; 1.12.0 reports `1.13`) | existing keys and their meaning |
 | Mutant ids | `summary.id_format` `3` (published 1.8.0 reports `2`) | the same id for the same mutant |
 | Config keys | the `.mutineer.yml` keys below | the key and what a value means |
 | Action inputs | the `action.yml` inputs below | the input and its meaning |
@@ -108,6 +108,13 @@ These inputs exist on the GitHub Action in 1.8.0:
 `operators`, `framework`, `strategy`, `jobs`, `rails`, `format`, `output`,
 `extra-args`, `working-directory`, `use-bundler`, `version`.
 
+The `@v1` Action runs only mutineer 1.x.
+Without `use-bundler`, a blank `version` input installs the newest 1.x gem.
+With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
+A 2.x gem stops the step with exit 2: from the `version` input, from the
+Gemfile with `use-bundler`, or already installed on a self-hosted runner
+(issue #693). Mutineer 2.0 uses the `@v2` Action.
+
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory or a glob. In 2.0 the CLI expands a glob at every level.
 Mutineer 1.8.2 and earlier reject a directory or a glob in the Action test input.
@@ -179,7 +186,7 @@ Issue #284 is the gate for the 2.0 release.
 - **JSON `schema_version` 2.0.** Documented only.
   No run warns about this bump.
   The schema page already says a breaking change bumps the major version.
-  1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`.
+  1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`; 1.12.0 adds the merged kill matrix of `mutineer matrix merge` as `1.13`.
 - **`--baseline` fails an incomplete run.** Documented only.
   In 1.x a `--baseline` run with no `--threshold` exits 0 when most mutants errored.
   In 2.0 it exits 3.
@@ -207,7 +214,8 @@ Issue #284 is the gate for the 2.0 release.
   In 2.0 a Minitest `--rails` run with no `daemon` value uses the daemon, `reload`, and one worker per processor.
   It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`, `--coverage-from`, a written `--strategy redefine` with no written daemon, and `--dry-run` (a Rails dry-run with `--strategy full_reload` still uses the daemon path).
   A written `--daemon` or `daemon: true` is applied first for a Minitest run: it keeps the daemon, forces `reload` when the strategy was `redefine`, and keeps the requested `jobs` value (effective workers may still be one under database constraints or `--fail-fast`). `--matrix --daemon` exits 2. RSpec with a written `--daemon` exits 2 (daemon is Minitest only).
-  One daemon worker: an app with a database no worker copies, or with no ActiveRecord, runs one worker and stays on the daemon.
+  One daemon worker: an app with a database no worker copies runs one worker and stays on the daemon.
+  So does an app with no ActiveRecord under the default daemon, and the run says so. A written `--daemon` keeps its worker count there and warns.
   The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3.
   Stop: another run that holds the lock stops the run with exit 3, and the run never falls back.
   A written `--timeout` has no effect on the daemon, whose limit is 60 seconds for each mutant (#639).

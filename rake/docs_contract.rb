@@ -26,7 +26,8 @@ module DocsContract
     "`matrix` (object, only with `--matrix`)" => "matrix",
     "`baseline` (object, only with `--baseline`)" => "baseline",
     "Exit codes" => "exit-codes",
-    "Dry-run JSON (`--dry-run --format json`)" => "dry-run-json"
+    "Dry-run JSON (`--dry-run --format json`)" => "dry-run-json",
+    "Merged kill matrix (`mutineer matrix merge`)" => "merged-matrix"
   }.freeze
 
   # Table aria-labels the Playwright suite already asserts.
@@ -57,7 +58,8 @@ module DocsContract
     "matrix" => "matrix",
     "baseline" => "baseline",
     "exit-codes" => "Exit codes",
-    "dry-run-json" => "Dry-run JSON"
+    "dry-run-json" => "Dry-run JSON",
+    "merged-matrix" => "Merged kill matrix"
   }.freeze
 
   MARKED = %w[
