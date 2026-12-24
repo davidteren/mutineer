@@ -1,0 +1,21 @@
+STABILITY.md
+  s_3025ed3e57b064::t_3435b6f2847d09 111-113
+docs/ci.md
+  s_3025ed3e57b064::t_a5ec8ddf5fbcc0 233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7db841a11b5a0ab3c68b5941146f1b342eaf9cd8",
+  "prompts": {},
+  "sessions": {
+    "s_3025ed3e57b064": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "54901527-4192-4b4b-bf9e-1c86eea143dc",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
