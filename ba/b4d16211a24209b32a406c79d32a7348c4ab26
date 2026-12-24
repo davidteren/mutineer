@@ -1,0 +1,31 @@
+test/action_harness_test.rb
+  s_f2f3cc653d2b1e::t_461d9e45b48795 86
+test/fixtures/action_harness.sh
+  s_f2f3cc653d2b1e::t_acf6f9db244048 82,613-615,617,619,621
+action.yml
+  s_2eeeeb76571295::t_a1fe536e0d5039 176-177,267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bab4d16211a24209b32a406c79d32a7348c4ab26",
+  "prompts": {},
+  "sessions": {
+    "s_2eeeeb76571295": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b397673e-71a8-4c1b-b0f0-05cacda881db",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    },
+    "s_f2f3cc653d2b1e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2938eb52-909a-4351-a182-2c6aa85aea60",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
