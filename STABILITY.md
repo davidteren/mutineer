@@ -148,6 +148,10 @@ Where it prints no warning, the item says documented only.
   No run warns about this bump.
   The schema page already says a breaking change bumps the major version.
   1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`; 1.12.0 adds the merged kill matrix of `mutineer matrix merge` as `1.13`; 1.13.0 adds `summary.narrowed_clean_failed` as `1.14`.
+- **`--baseline` refuses `--fail-fast`.** 1.15.0 warns.
+  In 1.x a `--baseline` run under `--fail-fast` stops at the first survivor. It can exit 0 with a new survivor that it did not reach.
+  In 2.0 that run exits 2 before it starts, also with `--dry-run`.
+  Turn fail-fast off in the job that uses the baseline: remove `--fail-fast`, or pass `--no-fail-fast` when `.mutineer.yml` sets `fail_fast`.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns.
   Today `--rails` without `--daemon` is serial and uses `redefine`.
   A Minitest `--rails` run with no `daemon` value prints a notice.

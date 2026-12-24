@@ -508,6 +508,7 @@ module Mutineer
       validate!(config)
       Config.warn_rails_default_change(config)
       warn_fail_fast_jobs(config)
+      warn_baseline_fail_fast(config)
 
       config.dry_run ? dry_run(config) : execute(config)
     rescue ArgumentError => e
@@ -580,6 +581,21 @@ module Mutineer
 
       warn "[mutineer] #{config.origin(:jobs)} has no effect: #{config.origin(:fail_fast)} stops at the first " \
            "survivor and runs one worker. Remove one of the two."
+    end
+
+    # Mutineer 2.0 exits 2 for `--baseline` with fail-fast, also in a dry run,
+    # so 1.x says so. A capture-only run turns fail-fast off before this check.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.warn_baseline_fail_fast(config)
+      return unless config.baseline && config.fail_fast
+
+      warn "mutineer: #{config.origin(:baseline)} is combined with #{config.origin(:fail_fast)}. A fail-fast run " \
+           "stops at the first survivor, so it can miss a new survivor, and #{BECOMES_ERROR_IN_2_0}. Turn fail-fast " \
+           "off in the job that uses the baseline: remove --fail-fast, or pass --no-fail-fast when the config file " \
+           "sets fail_fast."
     end
 
     # Flag validation: every flag/usage failure exits 2, consistent with the

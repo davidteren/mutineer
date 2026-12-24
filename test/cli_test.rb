@@ -4121,6 +4121,33 @@ class CliTest < Minitest::Test
     end
   end
 
+  # 2.0 exits 2 for this pair before the run starts, also in a dry run.
+  def test_baseline_with_fail_fast_warns_that_2_0_refuses_it
+    with_project do |proj|
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb"]
+      _, err, status = mutineer(*args, "--fail-fast", "--format", "json", "--output", "base.json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+
+      _, err, status = mutineer(*args, "--baseline", "base.json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+
+      _, err, status = mutineer(*args, "--baseline", "base.json", "--fail-fast", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
+      assert_includes err, "mutineer: --baseline is combined with --fail-fast."
+
+      File.write(File.join(proj, ".mutineer.yml"), "fail_fast: true\n")
+      _, err, status = mutineer(*args, "--baseline", "base.json", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
+      assert_includes err, "--baseline is combined with fail_fast in .mutineer.yml."
+      _, err, = mutineer(*args, "--baseline", "base.json", "--dry-run", "--no-fail-fast", chdir: proj)
+      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+    end
+  end
+
   # --- #494 Packwerk pairing --------------------------------------------------
 
   def with_packs_project
