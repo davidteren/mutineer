@@ -206,6 +206,11 @@ class DocsContractTest < Minitest::Test
     word.capitalize
   end
 
+  # The --rails notice sends a run with a written `timeout` to this section.
+  def test_stability_2_0_changes_name_the_timeout_setting
+    assert_includes File.read("STABILITY.md")[/^## 2\.0 changes\n(.*?)(?=^## )/m, 1], "`timeout`"
+  end
+
   def test_json_schema_links_to_the_stability_contract
     html = DocsContract.json_schema_html
     assert_includes html, "https://github.com/davidteren/mutineer/blob/main/STABILITY.md"

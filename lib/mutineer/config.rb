@@ -233,10 +233,11 @@ module Mutineer
     # @param defer_operators [Boolean] keep an empty operator list for a CLI override.
     # @return [Hash{Symbol => Object}]
     def self.from_file(path, defer_operators: false)
-      raw = YAML.safe_load(File.read(path)) || {}
+      raw = YAML.safe_load(File.read(path))
+      raw = {} if raw.nil? # an empty file
       name = File.basename(path)
       unless raw.is_a?(Hash)
-        warn "mutineer: #{name} ignored: expected a YAML mapping of keys to values"
+        warn "mutineer: #{name} ignored: expected a YAML mapping of keys to values, and #{BECOMES_ERROR_IN_2_0}"
         return {}
       end
 
@@ -310,18 +311,26 @@ module Mutineer
     # run that would change says so now. The CLI calls this after test pairing,
     # which can still switch the framework to rspec. The runs that 2.0 keeps on this path
     # stay quiet: RSpec keeps the daemon opt-in, --test-command, --matrix and
-    # --fail-fast cannot use the daemon, a --dry-run runs no tests, and a written `daemon` value (true or
-    # false) is the user's choice.
+    # --coverage-from cannot use the daemon, a written `redefine` strategy stays
+    # in-process, a --dry-run runs no tests, and a written `daemon` value (true or
+    # false) is the user's choice. --fail-fast gets the notice: 2.0 runs it in the
+    # daemon with one worker. A written `timeout` adds one sentence: the
+    # daemon times each mutant itself.
     #
     # @api private
     # @param config [Mutineer::Config] the resolved config.
     # @return [void]
     def self.warn_rails_default_change(config)
       return unless config.rails && !config.explicit?(:daemon) && config.framework == "minitest"
-      return if config.test_command || config.matrix || config.fail_fast || config.dry_run
+      return if config.test_command || config.matrix || config.coverage_from || config.dry_run
+      return if config.explicit?(:strategy) && config.strategy == "redefine"
 
+      if config.explicit?(:timeout)
+        timeout = " This run sets #{config.origin(:timeout)}: the daemon times each mutant itself. For what 2.0 does " \
+                  "with that value, read \"2.0 changes\" in https://github.com/davidteren/mutineer/blob/main/STABILITY.md"
+      end
       warn "[mutineer] in Mutineer 2.0, --rails uses --daemon by default: parallel workers (unless " \
-           "--jobs 1) and the reload strategy. Pass --no-daemon (or daemon: false) to keep this run as it is."
+           "--jobs 1 or --fail-fast) and the reload strategy. Pass --no-daemon (or daemon: false) to keep this run as it is.#{timeout}"
     end
 
     # Pick rspec when a MAJORITY of the given test files end with _spec.rb;

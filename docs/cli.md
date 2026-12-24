@@ -345,13 +345,15 @@ captured again in the run ran alone, so the count of files left out does not inc
   reason (exit 2; see the coverage cache section above, #595).
 - **`--test-command`.** No coverage map is built. The clean run runs every `--test` file.
 
-Add `.mutineer/` and any in-project `--cache-dir` directory to `.gitignore`:
+Add the contents of `.mutineer/` and any in-project `--cache-dir` directory to `.gitignore`, but keep the baseline:
 
 ```gitignore
-.mutineer/
+.mutineer/*
+!.mutineer/baseline.json
 ```
 
-Keep `.mutineer/` ignored: `--test-command` writes locks there beside each source file.
+Keep the rest of `.mutineer/` ignored: `--test-command` writes locks there beside each source file.
+If your `.gitignore` has a `.mutineer/` line, replace it: git cannot re-include a file when its folder is ignored.
 
 ### Tests of the changed sources
 
