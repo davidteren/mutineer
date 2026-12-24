@@ -1,0 +1,23 @@
+STABILITY.md
+  s_3025ed3e57b064::t_7db23d72d7b78c 138-139
+lib/mutineer/cli.rb
+  s_3025ed3e57b064::t_cc0e4d6d383578 1361-1362,1373-1376,1383,1396
+test/cli_test.rb
+  s_3025ed3e57b064::t_1647ffab0a1051 2545,2548-2552,2562,2573
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2737d8848a87fbf9c2d12c1625abcbda32e8bc9b",
+  "prompts": {},
+  "sessions": {
+    "s_3025ed3e57b064": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "54901527-4192-4b4b-bf9e-1c86eea143dc",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
