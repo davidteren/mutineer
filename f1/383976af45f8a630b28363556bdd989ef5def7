@@ -1,0 +1,33 @@
+STABILITY.md
+  s_3025ed3e57b064::t_6f191d3ffdd83d 117
+docs/cli.md
+  s_3025ed3e57b064::t_1f1e3dce3f3a02 302
+docs/json-schema.md
+  s_3025ed3e57b064::t_979bf65e0ab07b 340,342
+docs/rails-setup.md
+  s_3025ed3e57b064::t_439c280a5cdd8f 173
+lib/mutineer/cli.rb
+  s_3025ed3e57b064::t_c931ada0c6c90e 597-598
+lib/mutineer/daemon_backend.rb
+  s_3025ed3e57b064::t_64396789a47164 292
+lib/mutineer/rails_worker_db.rb
+  s_3025ed3e57b064::t_d512b483dfdd35 470
+test/cli_test.rb
+  s_3025ed3e57b064::t_c077419ff37591 5165,5169-5172,5196-5204,5206-5207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1383976af45f8a630b28363556bdd989ef5def7",
+  "prompts": {},
+  "sessions": {
+    "s_3025ed3e57b064": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "54901527-4192-4b4b-bf9e-1c86eea143dc",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
