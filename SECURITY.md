@@ -22,6 +22,6 @@ Open a report here:
 
 <https://github.com/davidteren/mutineer/security/advisories/new>
 
-If that page does not accept a report, enable private vulnerability reporting
-in the repository security settings.
-Then use the same page.
+If that page does not accept a report, send the report by email to the address
+in [`docs/.well-known/security.txt`](docs/.well-known/security.txt).
+Do not put the details in a public issue.
