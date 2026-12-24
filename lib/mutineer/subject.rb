@@ -42,6 +42,8 @@ module Mutineer
   # ({Project.guard_return_offset}); and for a def in the value of an
   # instance, class or global variable `||=`. The first load set the constant
   # or the variable, so the second load skips that code (#529, #573).
+  # It is `:kept_builder`, not true, when the builder constant is the only
+  # cause: `full_reload` runs the builder again as written, so it places that def.
   # `calls_define_callbacks` is true for a def that calls `define_callbacks`
   # or `define_model_callbacks` anywhere in its body (a nested def or block
   # too), or calls another such def of the same file by name or through
@@ -107,7 +109,8 @@ module Mutineer
     # a `defined?` or `const_defined?` guard, #529, #573), a def that calls `define_callbacks`
     # ({#calls_define_callbacks}, #504), or a def that feeds a skip the file runs
     # while it loads ({#makes_load_time_skip}, #543). `full_reload` builds a new
-    # class, so those defs run once with the mutant. A def behind a guard on a
+    # class, so those defs run once with the mutant, and so does a def in a kept
+    # builder block: only `reload` keeps that class. A def behind a guard on a
     # constant the reload does not remove ({#not_reloaded}) stays unplaceable.
     # A macro edit is placeable only under `full_reload`, and there the same
     # {#not_reloaded} rule decides: the class body runs once (#397).
@@ -120,7 +123,7 @@ module Mutineer
       return not_reloaded == true if strategy == "full_reload"
       return owner_unknown == true if strategy == "redefine"
 
-      (hook_block == true && reload_hook_call.nil?) || in_superclass_block == true || not_reloaded == true ||
+      (hook_block == true && reload_hook_call.nil?) || in_superclass_block == true || !!not_reloaded ||
         calls_define_callbacks == true || makes_load_time_skip == true
     end
 

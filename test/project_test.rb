@@ -2325,6 +2325,26 @@ class ProjectTest < Minitest::Test
     end
   end
 
+  # Full reload runs a kept builder again, but not the code behind a guard, a
+  # `||=` or a file-level `return`. So the kept builder must not hide those.
+  def test_discover_marks_a_def_only_a_kept_builder_blocks_as_kept_builder
+    builder = "Loud = Class.new(StandardError) do\n  def one?; end\n  alias_method :two?, :one?\nend\n"
+    rows = {
+      builder => :kept_builder,
+      "unless defined?(Loud)\n#{builder}end\n" => true,
+      "return if defined?(Loud)\n#{builder}" => true,
+      "Loud = Class.new(StandardError) do\n  alias_method :two?, :to_s\n  In ||= Class.new do\n    def one?; end\n  end\nend\n" => true
+    }
+    rows.each do |source, cause|
+      with_source(source) do |path|
+        subject = Mutineer::Project.discover([path]).find { |s| s.name == :one? }
+        assert_equal cause, subject.not_reloaded, source
+        assert subject.unplaceable?("reload"), source
+        assert_equal cause == true, subject.unplaceable?("full_reload"), source
+      end
+    end
+  end
+
   def test_discover_marks_a_macro_in_a_guarded_class_not_reloaded
     source = <<~RUBY
       unless defined?(Card)

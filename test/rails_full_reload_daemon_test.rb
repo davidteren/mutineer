@@ -85,6 +85,39 @@ class RailsFullReloadDaemonTest < Minitest::Test
     assert full.results.all?(&:killed?), full.results.map(&:status).tally.inspect
   end
 
+  # The block has an `alias_method`, so a reload does not run it again on the
+  # class it keeps. Full reload builds a new class from the mutated file.
+  def test_full_reload_kills_a_def_in_a_kept_builder_block
+    source = ["app/models/builder_note.rb"]
+    test = ["test/models/builder_note_test.rb"]
+    reloaded = full = nil
+    capture_subprocess_io do
+      reloaded, = run_app(source, test, strategy: "reload")
+      full, = run_app(source, test)
+    end
+
+    refute_empty reloaded.results
+    assert reloaded.results.all?(&:unplaceable?), reloaded.results.map(&:status).tally.inspect
+    assert_equal reloaded.results.size, full.results.size
+    assert full.results.all?(&:killed?), full.results.map(&:status).tally.inspect
+  end
+
+  # #655: the constant outlives the reload, so its `||=` does not build the
+  # mutated class. That is an error with its cause, never a survivor.
+  def test_full_reload_reports_an_error_when_a_stored_lambda_has_built_its_constant
+    full = nil
+    with_env("MUTINEER_EAGER_LOAD" => "1") do
+      capture_subprocess_io do
+        full, = run_app(["app/models/lazy_level.rb"], ["test/models/lazy_level_test.rb"])
+      end
+    end
+
+    refute_empty full.results
+    assert full.results.all?(&:error?), full.results.map(&:status).tally.inspect
+    assert full.results.all? { |result| result.details.to_s.include?("::LazyLevelValue is already set") },
+           full.results.map(&:details).inspect
+  end
+
   def test_full_reload_places_a_superclass_block_def_and_a_load_time_skip
     sources = %w[app/models/superclass_block_note.rb app/models/load_skip_note.rb]
     tests = %w[test/models/superclass_block_note_test.rb test/models/load_skip_note_test.rb]

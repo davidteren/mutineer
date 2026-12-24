@@ -821,7 +821,9 @@ module Mutineer
             # (#297), a live superclass kept (#492, #512, #503).
             code, hook_def =
               if config.full_reload?
-                [ReachProbe.wrap_mutation(mutated, mutation, sentinel&.path, reach_key), nil]
+                # A constant that Rails does not remove skips its stored `||=` here too (#655).
+                wrapped = ReachProbe.wrap_mutation(mutated, mutation, sentinel&.path, reach_key)
+                [JobPlan.guard_built_constant(wrapped, mutation, Parser.parse_string(source).value), nil]
               else
                 JobPlan.reload_code(mutated, mutation, subject, source,
                                     reach_path: sentinel&.path, reach_key: reach_key)

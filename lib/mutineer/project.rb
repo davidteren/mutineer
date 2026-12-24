@@ -1838,7 +1838,7 @@ module Mutineer
       # `=`, `||=` and `&&=` store the class, so each names it; `+=` stores what `+`
       # returns, so its builder is left unnamed. A kept builder constant that
       # reload keeps without running its block again marks each def in its value
-      # {Subject#not_reloaded} (#503, #528); one whose block runs again
+      # {Subject#not_reloaded} as `:kept_builder` (#503, #528); one whose block runs again
       # ({Project.reopened_write?}) does not. So does a constant `||=`: the first
       # load set the constant, so a second load skips the value (#529). A `||=`
       # the load does not run ({Project.deferred_or_writes}) marks nothing (#615).
@@ -1853,8 +1853,9 @@ module Mutineer
            !@after_load.include?(node)
           @not_reloaded = true
         end
+        # Another cause wins: it holds under `full_reload` too.
         if Project.kept_constant_write?(node, @unkept) && !Project.reopened_write?(node, @unkept)
-          @not_reloaded = true
+          @not_reloaded ||= :kept_builder
         end
         call = assigned_value(node.value)
         return super unless builds_class?(call)
@@ -1892,7 +1893,7 @@ module Mutineer
         saved = @not_reloaded
         begin
           node.compact_child_nodes.each do |child|
-            @not_reloaded = saved || child.equal?(skipped)
+            @not_reloaded = child.equal?(skipped) || saved
             visit(child)
           end
         ensure
@@ -1959,7 +1960,7 @@ module Mutineer
           hook_block: @hook_block,
           reload_hook_call: reload_hook_call_for(node),
           in_superclass_block: @in_superclass_block,
-          not_reloaded: @not_reloaded || (!@return_offset.nil? && node.location.start_offset >= @return_offset),
+          not_reloaded: (!@return_offset.nil? && node.location.start_offset >= @return_offset) || @not_reloaded,
           calls_define_callbacks: false, # set by Project.mark_callback_definers!
           makes_load_time_skip: false,   # set by Project.mark_callback_definers!
           name: node.name,

@@ -874,12 +874,13 @@ class DaemonBackendContractTest < Minitest::Test
   # The reload text the daemon payload carries for the first mutant of `only`.
   #
   # @return [String]
-  def payload_code(fixture, only)
+  def payload_code(fixture, only, strategy: "reload", operator: Mutineer::Mutators::Comparison)
     path = File.expand_path("fixtures/#{fixture}", __dir__)
     source = File.binread(path)
     subject = Mutineer::Project.discover([path], only: only).first
-    mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).first
-    config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest")
+    mutation = operator.new.mutations_for(subject, source).first
+    config = Mutineer::Config.new(sources: [path], tests: [], project_root: File.dirname(path), framework: "minitest",
+                                  strategy: strategy, daemon: true)
     sent = []
     client = Object.new
     def client.start = self
@@ -1949,6 +1950,15 @@ class DaemonBackendContractTest < Minitest::Test
       refute_includes code, "ReloadGuards"
       refute sent.first.key?("hook_def")
     end
+  end
+
+  # #655: a constant that outlives the reload skips the `||=`, so the text must
+  # raise as it does under reload. Without the check, the mutant survives.
+  def test_a_full_reload_payload_checks_a_constant_a_stored_lambda_builds
+    code = payload_code("lambda_or_builder.rb", "LambdaOrPoint#value", strategy: "full_reload",
+                        operator: Mutineer::Mutators::Arithmetic)
+    assert_includes code, '(::Mutineer::ReloadGuards.raise_built("LambdaOrPoint", "LAMBDA_OR_FACTORY") ' \
+                          "if defined?(LambdaOrPoint)); LAMBDA_OR_FACTORY = "
   end
 
   def test_full_reload_sends_a_def_that_reload_cannot_place

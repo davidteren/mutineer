@@ -97,7 +97,10 @@ All notable changes to this project are documented here. The format is based on
   On Fizzy the reload adds about 0.5 seconds to each fork, and each
   coverage capture reloads once. A line the reload runs again still has no
   verdict. A def behind a guard the reload does not re-run stays
-  `unplaceable`. There is no in-process mode, no RSpec, and no lazy-load
+  `unplaceable`. A def in a builder block that `reload` keeps, such as
+  `TooLoud = Class.new(StandardError) do` with an `alias_method` in it, runs.
+  A mutant in a constant `||=` inside a stored lambda is an `error` when the
+  constant is already set after the reload (#655). There is no in-process mode, no RSpec, and no lazy-load
   mode. A second database role, such as `reading:`, keeps the shared
   database. See `docs/rails-setup.md`.
 
