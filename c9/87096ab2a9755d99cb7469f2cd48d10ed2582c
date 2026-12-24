@@ -1,0 +1,31 @@
+CHANGELOG.md
+  s_3025ed3e57b064::t_1860f6bd64a440 185,189-191
+STABILITY.md
+  s_3025ed3e57b064::t_d1250c36be12c1 116-118,217-219
+action.yml
+  s_3025ed3e57b064::t_6fa7d9b9ce5bd2 142-145,569-573
+docs/ci.md
+  s_3025ed3e57b064::t_b936453e4af2ad 237
+docs/json-schema.md
+  s_3025ed3e57b064::t_bb1798831d71d4 672-673,676-681,685
+test/action_harness_test.rb
+  s_3025ed3e57b064::t_b2a2898fde9ccb 26-28
+test/fixtures/action_harness.sh
+  s_3025ed3e57b064::t_67ec32a7c52c77 667-670
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c987096ab2a9755d99cb7469f2cd48d10ed2582c",
+  "prompts": {},
+  "sessions": {
+    "s_3025ed3e57b064": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "54901527-4192-4b4b-bf9e-1c86eea143dc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
