@@ -79,7 +79,7 @@ run_step() { # name, then env overrides as KEY=VAL...
     SOURCES="lib/calc.rb" TESTS="" THRESHOLD="90" BASELINE="" BASELINE_EPSILON="" \
     OPERATORS="" FRAMEWORK="" STRATEGY="" JOBS="" RAILS="false" FORMAT="json" \
     OUTPUT="" EXTRA_ARGS="" USE_BUNDLER="false" SINCE="" WORKING_DIRECTORY="." \
-    VERSION="" GEM_HOME="$SCRATCH/no-gems" GEM_PATH="$SCRATCH/no-gems" \
+    MUTINEER_VERSION_INPUT="" GEM_HOME="$SCRATCH/no-gems" GEM_PATH="$SCRATCH/no-gems" \
     RUNNER_TEMP="$out" GITHUB_OUTPUT="$out/gh-output.txt" \
     GITHUB_STEP_SUMMARY="$out/summary.md" GITHUB_BASE_REF="" GITHUB_EVENT_NAME="" \
     STUB_EXIT=1 STUB_WRITE=1 \
@@ -610,13 +610,15 @@ ran_with() { # label, expected pin: the CLI ran, and each call had this pin
 run_pin case23 STUB_VERSION=2.1.0
 ran_with "case23 pins the newest 1.x gem in each call" _1.9.0_
 grep -q '::error::' "$SCRATCH/case23/stdout.txt" && echo "  FAIL: case23 printed an error: $(grep '::error::' "$SCRATCH/case23/stdout.txt")" || echo "  OK: case23 prints no error"
-run_pin case23b STUB_VERSION=2.1.0 VERSION=1.8.0
+# The run step runs the project's tests, so it must not set VERSION for them.
+ruby -ryaml -e 'env = YAML.load_file(ARGV[0]).dig("runs", "steps", 1, "env"); exit(env.key?("MUTINEER_VERSION_INPUT") && !env.key?("VERSION") ? 0 : 1)' -- "$ROOT/action.yml" && echo "  OK: the run step does not set VERSION" || echo "  FAIL: the run step sets VERSION"
+run_pin case23b STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT=1.8.0
 ran_with "case23b pins the version input" _1.8.0_
-run_pin case23g STUB_VERSION=2.1.0 VERSION='>= 1.8'
+run_pin case23g STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT='>= 1.8'
 ran_with "case23g picks the 1.x gem when a range also fits a 2.x gem or a 2.0 prerelease" _1.9.0_
-run_pin case23h STUB_VERSION=2.1.0 VERSION='>= 1.8, < 1.9'
+run_pin case23h STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT='>= 1.8, < 1.9'
 ran_with "case23h reads a comma range" _1.8.0_
-run_pin case23c STUB_VERSION=2.1.0 VERSION=2.1.0
+run_pin case23c STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT=2.1.0
 grep -q "resolved mutineer 2.1.0.*pin a 1.x gem with the 'version' input\.$" "$SCRATCH/case23c/stdout.txt" && echo "  OK: case23c message names only the version input" || echo "  FAIL: case23c message: $(cat "$SCRATCH/case23c/stdout.txt")"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: case23c ran a 2.x gem" || echo "  OK: case23c never runs a 2.x gem"
 run_pin case23d STUB_VERSION=1.8.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"

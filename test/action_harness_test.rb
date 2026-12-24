@@ -83,6 +83,7 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: Gemfile 2.x message gives no uninstall advice"
     assert_includes out, "OK: case23 pins the newest 1.x gem in each call" # #693
     assert_includes out, "OK: case23 prints no error"
+    assert_includes out, "OK: the run step does not set VERSION"
     assert_includes out, "OK: case23b pins the version input"
     assert_includes out, "OK: case23g picks the 1.x gem when a range also fits a 2.x gem or a 2.0 prerelease"
     assert_includes out, "OK: case23h reads a comma range"
