@@ -1,0 +1,21 @@
+lib/mutineer/matrix_merge.rb
+  s_3025ed3e57b064::t_0f740cd8a3d6d3 38,49
+test/matrix_merge_test.rb
+  s_3025ed3e57b064::t_520bd66f702081 313,315-316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96692229b1889e5b936ee7f57e5874834fd7812a",
+  "prompts": {},
+  "sessions": {
+    "s_3025ed3e57b064": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "54901527-4192-4b4b-bf9e-1c86eea143dc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
