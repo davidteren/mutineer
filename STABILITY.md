@@ -172,6 +172,13 @@ Where it prints no warning, the item says documented only.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581).
+- **`since_paired_tests` is on by default.** 1.15.0 warns.
+  In 1.x a `--since` run uses every paired test unless `since_paired_tests` is on.
+  In 2.0 a `--since` run with no `--threshold` and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.
+  It keeps the full test list with `--test`, with `--test-command`, or with a `--coverage-from` capture that the run reuses.
+  A mutant that only another test kills then shows as `survived` or `no_coverage`.
+  Pass `--no-since-paired-tests` (or `since_paired_tests: false`) to keep the 1.x run.
+  Pass `--since-paired-tests` to get the 2.0 run now.
 
 ## Release rhythm
 

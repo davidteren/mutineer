@@ -4068,6 +4068,44 @@ class CliTest < Minitest::Test
     end
   end
 
+  SINCE_2_0_NOTICE = "in Mutineer 2.0, a --since run with no --threshold and no --baseline"
+
+  def test_plain_since_run_prints_the_2_0_paired_tests_notice_once
+    with_since_autopair_project do |proj|
+      args = ["run", "lib", "--since", "HEAD", "--operators", "arithmetic", "--format", "json"]
+      out, err, status = mutineer(*args, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, err.scan(SINCE_2_0_NOTICE).size, err
+      assert_equal false, JSON.parse(out)["summary"]["tests_narrowed"]
+
+      _out, err, status = mutineer(*args, "--no-since-paired-tests", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, SINCE_2_0_NOTICE
+    end
+  end
+
+  def test_no_since_2_0_notice_when_2_0_keeps_the_run_or_the_user_chose
+    notice = lambda do |cli, file = {}|
+      _, err = capture_io do
+        Mutineer::CLI.warn_since_paired_tests_default(Mutineer::Config.resolve(cli, file))
+      end
+      err
+    end
+    since = { since: "HEAD" }
+    assert_includes notice.(since), SINCE_2_0_NOTICE
+    assert_includes notice.(since, { threshold: 0 }), SINCE_2_0_NOTICE
+    assert_includes notice.(since.merge(coverage_from: "cov.json")), SINCE_2_0_NOTICE, "no --boot: the run ignores it"
+
+    assert_empty notice.({})
+    [{ since_paired_tests: true }, { since_paired_tests: false }, { threshold: 80 }, { baseline: "b.json" },
+     { tests: ["test/a_test.rb"] }, { test_command: "ruby %{files}" }, { dry_run: true },
+     { boot: "boot.rb", coverage_from: "cov.json" }].each do |extra|
+      refute_includes notice.(since.merge(extra)), SINCE_2_0_NOTICE, extra.inspect
+    end
+    refute_includes notice.(since, { since_paired_tests: false }), SINCE_2_0_NOTICE
+    refute_includes notice.(since, { baseline: "b.json" }), SINCE_2_0_NOTICE
+  end
+
   BASELINE_GUARD = "[mutineer] --since-paired-tests has no effect when --baseline is given"
 
   # #552 item 3: without --baseline, narrowing drops cart_test.rb and the

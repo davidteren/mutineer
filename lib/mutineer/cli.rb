@@ -636,6 +636,7 @@ module Mutineer
       validate_daemon!(config) if config.daemon
       warn_unused_coverage_from(config)
       warn_unused_since_paired_tests(config)
+      warn_since_paired_tests_default(config)
       warn_unused_dry_run_settings(config)
 
       # A real boot run needs at least one --test file (nothing to select from
@@ -783,6 +784,25 @@ module Mutineer
                elsif config.baseline then "#{config.origin(:baseline)} is given"
                end
       warn "[mutineer] #{config.origin(:since_paired_tests)} has no effect when #{reason}" if reason
+    end
+
+    # Mutineer 2.0 turns `since_paired_tests` on by default, so a `--since` run
+    # that would change says so now. The runs whose full test list 2.0 keeps
+    # stay quiet: a positive `--threshold`, a `--baseline`, and each case that
+    # {warn_unused_since_paired_tests} names. A written value is the user's
+    # choice, and a dry run runs no tests.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.warn_since_paired_tests_default(config)
+      return if !config.since || config.dry_run || config.explicit?(:since_paired_tests)
+      return if config.threshold.to_f.positive? || config.baseline
+      return if config.explicit?(:tests) || config.test_command || JobPlan.coverage_from_reused?(config)
+
+      warn "[mutineer] in Mutineer 2.0, a --since run with no --threshold and no --baseline uses only the tests " \
+           "paired with the changed sources (since_paired_tests becomes the default). Pass --no-since-paired-tests " \
+           "(or since_paired_tests: false) to keep this run as it is, or --since-paired-tests to get the 2.0 run now."
     end
 
     # `--dry-run` prints a candidate list; `--format html` never renders one,
