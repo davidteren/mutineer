@@ -310,10 +310,10 @@ class MatrixMergeTest < Minitest::Test
   end
 
   # OptionParser's own --version knows no version here and exits 1.
-  def test_version_prints_the_version_and_exits_zero
+  def test_version_prints_the_version_and_returns_zero
     out = StringIO.new
-    exit_error = assert_raises(SystemExit) { Mutineer::MatrixMerge.run(["--version"], out: out, err: StringIO.new) }
-    assert_equal 0, exit_error.status
+    code = Mutineer::MatrixMerge.run(["--version"], out: out, err: StringIO.new)
+    assert_equal 0, code
     assert_equal "#{Mutineer::VERSION}\n", out.string
   end
 

@@ -35,19 +35,18 @@ module Mutineer
     # Reads the reports named in argv, prints the merged document on `out`, and
     # returns the process exit code: 0 on success, 2 when an argument or a
     # report is refused, after a message on `err`. `--version` prints the
-    # version on `out` and exits 0, as `mutineer --version` does.
+    # version on `out` and returns 0, as `mutineer --version` does.
     #
     # @param argv [Array<String>] arguments after `matrix merge`.
     # @param out [IO] where the merged JSON goes.
     # @param err [IO] where refusals go.
     # @return [Integer] 0 or 2.
-    # @raise [SystemExit] with status 0, on `--version`.
     def self.run(argv, out: $stdout, err: $stderr)
       OptionParser.new do |o|
         o.banner = USAGE
         o.on("--version") do
           out.puts Mutineer::VERSION
-          exit 0
+          return 0
         end
       end.parse!(argv)
       raise ConfigError, "matrix merge requires at least one report file. #{USAGE}" if argv.empty?
