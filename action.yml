@@ -264,7 +264,8 @@ runs:
           # argument of the form _X.Y.Z_ as "run exactly this version". The
           # requirement is the one of the install step: keep the two in step.
           # A 1.x gem wins over a 2.x gem when a range such as ">= 1.8" fits both.
-          pinned="$(ruby -e 'req = Gem::Requirement.new(*ARGV[0].split(/\s*,\s*/)); spec = Gem::Specification.find_all_by_name("mutineer", req).max_by { |s| [s.version.release < Gem::Version.new("2.0.0") ? 1 : 0, s.version] }; print spec.version if spec' -- "${MUTINEER_VERSION_INPUT:-~> 1.0}" 2>/dev/null || true)"
+          # A 0.x gem does not: then the 2.x gem is selected and the check below stops.
+          pinned="$(ruby -e 'req = Gem::Requirement.new(*ARGV[0].split(/\s*,\s*/)); spec = Gem::Specification.find_all_by_name("mutineer", req).max_by { |s| [s.version.segments[0] == 1 ? 1 : 0, s.version] }; print spec.version if spec' -- "${MUTINEER_VERSION_INPUT:-~> 1.0}" 2>/dev/null || true)"
           # Version 0.0.0 is never installed, so a command that accepts _0.0.0_
           # does not read the pin and would pass it to the CLI as an argument.
           if [ -n "$pinned" ] && [ "$(probe_version mutineer "_${pinned}_")" = "$pinned" ] \

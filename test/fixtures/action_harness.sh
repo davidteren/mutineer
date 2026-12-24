@@ -616,6 +616,15 @@ run_pin case23b STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT=1.8.0
 ran_with "case23b pins the version input" _1.8.0_
 run_pin case23g STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT='>= 1.8'
 ran_with "case23g picks the 1.x gem when a range also fits a 2.x gem or a 2.0 prerelease" _1.9.0_
+# No 1.x gem: a 0.x gem must not hide the 2.x gem that the range selects.
+mkdir -p "$SCRATCH/gems0/specifications"
+for v in 0.11.4 2.1.0; do
+  sed "s/s.version = \"[^\"]*\"/s.version = \"$v\"/" "$SCRATCH/gems/specifications/mutineer-1.8.0.gemspec" > "$SCRATCH/gems0/specifications/mutineer-$v.gemspec"
+done
+run_step case23j STUB_EXIT=0 GEM_HOME="$SCRATCH/gems0" GEM_PATH="$SCRATCH/gems0" STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT='>= 0.11.4'
+grep -q '::error::.*resolved mutineer 2.1.0' "$SCRATCH/case23j/stdout.txt" && [ ! -s "$SCRATCH/stub-args.txt" ] && echo "  OK: case23j stops when a range fits a 0.x and a 2.x gem" || echo "  FAIL: case23j ran a gem: $(cat "$SCRATCH/case23j/stdout.txt")"
+run_step case23k STUB_EXIT=0 GEM_HOME="$SCRATCH/gems0" GEM_PATH="$SCRATCH/gems0" STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT=0.11.4
+ran_with "case23k pins an exact 0.x version" _0.11.4_
 run_pin case23h STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT='>= 1.8, < 1.9'
 ran_with "case23h reads a comma range" _1.8.0_
 run_pin case23c STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT=2.1.0

@@ -40,7 +40,7 @@ class ActionHarnessTest < Minitest::Test
       "case13b" => 2, "case14c" => 2, "case21" => 2, "case21b" => 2, "case21c" => 0,
       "case21d" => 2, "case21e" => 2, "case22d" => 0, "case22e" => 0, "case22" => 2,
       "case23" => 0, "case23b" => 0, "case23c" => 2, "case23d" => 0, "case23e" => 2, "case23f" => 0, "case23g" => 0,
-      "case23h" => 0, "case23i" => 0 }.each do |c, code|
+      "case23h" => 0, "case23i" => 0, "case23j" => 2, "case23k" => 0 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -86,6 +86,8 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: the run step does not set VERSION"
     assert_includes out, "OK: case23b pins the version input"
     assert_includes out, "OK: case23g picks the 1.x gem when a range also fits a 2.x gem or a 2.0 prerelease"
+    assert_includes out, "OK: case23j stops when a range fits a 0.x and a 2.x gem"
+    assert_includes out, "OK: case23k pins an exact 0.x version"
     assert_includes out, "OK: case23h reads a comma range"
     assert_includes out, "OK: case23c message names only the version input"
     assert_includes out, "OK: case23c never runs a 2.x gem"
