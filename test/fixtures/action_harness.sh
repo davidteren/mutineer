@@ -23,10 +23,11 @@ cat > "$SCRATCH/bin/mutineer" <<STUB
 # A first argument _X.Y.Z_ is the RubyGems version pin (#693). By default the
 # stub answers as a RubyGems wrapper: the pinned version, or a failure for a
 # version that is not installed. STUB_IGNORE_PIN: a command that reads no pin.
+# STUB_PIN_FAIL: a wrapper that fails for each pinned version.
 pin=none
 case "\${1:-}" in _*_) pin="\$1"; shift ;; esac
 if [ "\$pin" != "none" ] && [ -z "\${STUB_IGNORE_PIN:-}" ]; then
-  [ "\$pin" = "_0.0.0_" ] && exit 1
+  [ "\$pin" = "_0.0.0_" ] || [ -n "\${STUB_PIN_FAIL:-}" ] && exit 1
   STUB_VERSION="\${pin//_/}"
 fi
 # The action's version-floor check asks for --version before running.
@@ -625,3 +626,5 @@ grep -q 'resolved mutineer 2.1.0.*could not pin an installed 1.x gem' "$SCRATCH/
 run_pin case23f STUB_VERSION=1.9.0 STUB_IGNORE_PIN=1
 ran_with "case23f runs the plain command when the pin is not read" none
 grep -q 'unknown command' "$SCRATCH/case23f/stderr.txt" && echo "  FAIL: case23f gave the pin to the CLI" || echo "  OK: case23f gives the CLI no pin"
+run_pin case23i STUB_VERSION=1.9.0 STUB_PIN_FAIL=1
+ran_with "case23i runs the plain command when the pinned command fails" none

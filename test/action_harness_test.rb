@@ -40,7 +40,7 @@ class ActionHarnessTest < Minitest::Test
       "case13b" => 2, "case14c" => 2, "case21" => 2, "case21b" => 2, "case21c" => 0,
       "case21d" => 2, "case21e" => 2, "case22d" => 0, "case22e" => 0, "case22" => 2,
       "case23" => 0, "case23b" => 0, "case23c" => 2, "case23d" => 0, "case23e" => 2, "case23f" => 0, "case23g" => 0,
-      "case23h" => 0 }.each do |c, code|
+      "case23h" => 0, "case23i" => 0 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -92,6 +92,7 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: case23e says the pin failed"
     assert_includes out, "OK: case23f runs the plain command when the pin is not read"
     assert_includes out, "OK: case23f gives the CLI no pin"
+    assert_includes out, "OK: case23i runs the plain command when the pinned command fails"
     assert_includes out, "OK: glob message names 1.9.0" # #646
     assert_includes out, "OK: case22 preflight sets exit-code=2"
     assert_includes out, "OK: a ~/ test file with a bracket runs on 1.8.0"
