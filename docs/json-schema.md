@@ -337,9 +337,9 @@ boot code called the lambda before the mutant loads, the constant is already set
 is never built. The mutant text checks this where it stores the lambda, so such a mutant scores `error`
 with a message that names the constant and the lambda and says to run the file with `--strategy redefine`
 or `--test-command` (#655). Like the #585 `error`, it is listed in `no_verdict` and left out of the score.
-With a positive `--threshold`, the run exits 1 when more than one mutant has no verdict and they are more
+With a positive `--threshold`, the run exits 3 when more than one mutant has no verdict and they are more
 than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). When no mutant was killed or survived,
-one such `error` is enough to exit 1. The check sees the constant only at
+one such `error` is enough to exit 3. The check sees the constant only at
 the scope of the lambda store, so a `||=` under a `class`, `module` or `class << x` statement in the
 lambda, or one whose target has a parent that is not a constant (`m::Cell ||=`), stays `unplaceable`, as
 does a store under a `rescue` clause, a `rescue` modifier or an `ensure`, which could swallow the check. Names match by their last part, so `defined?(A::Cell)` matches a write of

@@ -5162,11 +5162,14 @@ class CliTest < Minitest::Test
 
   FAIL_FAST_JOBS = "has no effect"
 
-  # Resolves the two layers as the CLI does, then prints the #638 line.
+  # Resolves the two layers as the CLI does, then prints its two jobs lines.
   def fail_fast_jobs_warning(cli, file = {})
     config = nil
     _, resolve_err = capture_io { config = Mutineer::Config.resolve({ sources: ["a.rb"] }.merge(cli), file) }
-    _, err = capture_io { Mutineer::CLI.warn_fail_fast_jobs(config) }
+    _, err = capture_io do
+      Mutineer::CLI.warn_in_process_rails_jobs(config)
+      Mutineer::CLI.warn_fail_fast_jobs(config)
+    end
     resolve_err + err
   end
 
@@ -5190,11 +5193,18 @@ class CliTest < Minitest::Test
     assert_includes err, "--jobs has no effect: fail_fast in .mutineer.yml"
   end
 
-  # --rails without --daemon already forces one worker and says so.
-  def test_rails_without_daemon_prints_only_its_own_forcing_line
+  # An in-process --rails run already runs one worker and says so.
+  def test_in_process_rails_prints_only_its_own_jobs_line
+    err = fail_fast_jobs_warning({ rails: true, daemon: false, jobs: 4, fail_fast: true })
+    assert_equal 1, err.scan(FAIL_FAST_JOBS).size
+    assert_includes err, "--jobs has no effect: this --rails run is in-process (--no-daemon) and runs one worker"
+  end
+
+  # The daemon keeps the written count, so only the --fail-fast line prints.
+  def test_rails_on_the_daemon_prints_the_fail_fast_jobs_line
     err = fail_fast_jobs_warning({ rails: true, jobs: 4, fail_fast: true })
-    assert_equal 1, err.scan("forcing --jobs 1").size
-    refute_includes err, FAIL_FAST_JOBS
+    assert_equal 1, err.scan(FAIL_FAST_JOBS).size
+    assert_includes err, "--jobs has no effect: --fail-fast stops at the first survivor"
   end
 
   # The probe of #638, end to end: one line, and the exit code of the same

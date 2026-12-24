@@ -467,7 +467,7 @@ module Mutineer
     # primary class that runs later in this fork (a class a test loads, or a
     # mutated file) resolves to the same object, so it keeps the worker
     # database (#621, #673). Only the fork's copy of the config changes: the
-    # daemon keeps the base name. A replica config is not changed (#694).
+    # daemon keeps the base name. A replica config is not changed (#628, #694).
     #
     # A primary that no test config declares (an inline hash or URL), one whose
     # declared config has other settings, or a config class that is not a

@@ -594,8 +594,8 @@ module Mutineer
 
     # A written --jobs above 1 has no effect under --fail-fast, which runs one
     # worker (#638). Says so once, naming where each value came from. Runs
-    # after {validate!}, so a run that a check already forced to one worker
-    # (`--test-command`, `--rails` without `--daemon`) gets only that line.
+    # after {validate!}, so a run that is already forced to one worker
+    # (`--test-command`, an in-process `--rails` run) gets only that line.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.

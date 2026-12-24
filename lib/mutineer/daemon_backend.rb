@@ -289,7 +289,7 @@ module Mutineer
 
         warn "[mutineer] this app's primary database has no declared config with the settings of its connection, so a " \
              "`connects_to` in a test can move a worker back to the shared test database (#695). Mutineer keeps " \
-             "#{worker_count} workers. If the app calls connects_to, a verdict can be wrong: pass --jobs 1."
+             "#{worker_count} workers. If the app calls connects_to, a mutant can score `error`: pass --jobs 1."
         return
       end
 
