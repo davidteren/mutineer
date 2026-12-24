@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- **`--baseline` with `--fail-fast` now warns: 2.0 refuses the pair.**
+  A fail-fast run stops at the first survivor, so it can miss a new one. The warning also prints for `fail_fast: true` in `.mutineer.yml` and with `--dry-run`. The run and its exit code do not change. In 2.0 the run exits 2 before it starts.
+- **A run whose mutants are all in sources with no paired test now names 2.0.**
+  The warning "no mutant ran" adds that the run becomes an error in 2.0 (exit 3) without `--allow-empty`. In 1.x the run still exits 0.
+- **The `--rails` notice about the 2.0 daemon default now covers a written `timeout`.**
+  When `--timeout` or `timeout:` is set on a Minitest `--rails` run without the daemon, the notice says that the daemon times each mutant itself. It links to "2.0 changes" in `STABILITY.md`.
+- **A `--since` run says that 2.0 turns `since_paired_tests` on by default.**
+  The notice prints when the run has no `--threshold` above 0, no `--baseline`, no `--test`, and no written `since_paired_tests`. It does not print with `--test-command`, with `--dry-run`, or when the run reuses a `--coverage-from` capture. Pass `--no-since-paired-tests` to keep the run as it is, or `--since-paired-tests` to get the 2.0 run now.
+- **A `.mutineer.yml` that is not a YAML mapping now names 2.0 in its warning.**
+  1.x ignores such a file. In 2.0 it is a config error (exit 2). A file that holds only `false` now gets the warning too; before, it was read as an empty file.
+
+### Fixed
+
+- **The v1 Action runs the 1.x gem that satisfies its `version` input, also beside a 2.x gem (#693).**
+  On a self-hosted runner with a Mutineer 2.x gem installed, the step ran the newest gem and stopped with an error. Without `use-bundler`, the Action now runs the newest installed 1.x gem that satisfies `version`. When it cannot select that gem, a 2.x gem stops the step as before, and the error says what to do. With `use-bundler: "true"`, the version still comes from the Gemfile.
+- **Five docs pages say what 1.x does.**
+  `docs/cli.md` keeps `.mutineer/baseline.json` out of the `.gitignore` example, `docs/ci.md` says what the Action runs when it cannot resolve the PR base, `docs/json-schema.md` describes `token` as the report writes it, `docs/comparison.md` names the RSpec daemon, and `SECURITY.md` gives an email route.
+
 ## [1.14.0] - 2026-12-23
 
 ### Added

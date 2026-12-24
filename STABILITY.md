@@ -135,7 +135,7 @@ Where it prints no warning, the item says documented only.
   Pass `--allow-empty` (or `allow_empty: true`) when an empty run is expected.
   It stops the warning in 1.8.0 and keeps the run a success in 2.0.
   A `--since` run whose changes hold no mutants stays a success.
-- **Exit code 3.** Documented only.
+- **Exit code 3.** Documented only, except for one case that 1.15.0 warns about.
   1.x has no exit 3.
   1.15.0 warns when each mutant is in a source with no paired test and `--allow-empty` is not set.
   2.0 exits 3 for that run.
