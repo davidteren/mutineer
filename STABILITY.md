@@ -105,9 +105,10 @@ These inputs exist on the GitHub Action in 1.8.0:
 The `@v1` Action runs only mutineer 1.x.
 Without `use-bundler`, a blank `version` input installs the newest 1.x gem.
 With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
-A 2.x gem stops the step with exit 2: from the `version` input, from the
-Gemfile with `use-bundler`, or already installed on a self-hosted runner
-(issue #693). Mutineer 2.0 uses the `@v2` Action.
+A 2.x gem from the `version` input, or from the Gemfile with `use-bundler`,
+stops the step with exit 2. Mutineer 2.0 uses the `@v2` Action.
+On a self-hosted runner, a 2.x gem that is already installed does not stop the step when the Action can pin the 1.x gem: without `use-bundler`, the Action runs the newest installed 1.x gem that satisfies the `version` input (issue #693).
+If the Action cannot pin that gem, the step stops and the message says what to do.
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory.

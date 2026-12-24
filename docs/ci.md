@@ -230,7 +230,7 @@ With `use-bundler: "true"`, `Gemfile.lock` picks the gem and `version` is not us
 When the `version` input or `Gemfile.lock` gives 2.0 or later, the step stops with exit 2.
 Use `davidteren/mutineer@v2` for mutineer 2.0 or later.
 When `mutineer --version` gives no version, the step warns that it cannot check, skips the version floors, and runs, so mutineer reports its own error.
-On a self-hosted runner, a 2.x gem that is already installed runs instead of the new 1.x gem and stops the step too (issue #693). Uninstall the 2.x gem, or set `use-bundler: true` with a Gemfile that pins 1.x.
+On a self-hosted runner, a 2.x gem that is already installed does not stop the step when the Action can pin the 1.x gem: without `use-bundler`, the Action runs the newest installed 1.x gem that satisfies the `version` input (issue #693). If the Action cannot pin that gem, the step stops and the message says what to do.
 Bash expands a glob in `test` and in `extra-args`.
 `**` matches one directory level.
 That limit is issue #406 (Action globs match one directory level), planned for 2.0.

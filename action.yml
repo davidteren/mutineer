@@ -116,10 +116,13 @@ inputs:
   version:
     description: >-
       Gem version to install when use-bundler is false (default: the newest
-      1.x gem). The v1 Action runs only mutineer 1.x: when the version input,
-      the Gemfile (with use-bundler) or a gem already on a self-hosted runner
-      gives 2.0 or later, the run stops with exit 2. Use
-      davidteren/mutineer@v2 for mutineer 2.0 or later.
+      1.x gem). The v1 Action runs only mutineer 1.x: when the version input
+      or the Gemfile (with use-bundler) gives 2.0 or later, the run stops with
+      exit 2. Use davidteren/mutineer@v2 for mutineer 2.0 or later. Without
+      use-bundler, a 2.x gem that is already on a self-hosted runner does not
+      stop the run when the Action can pin the 1.x gem: it runs the newest
+      installed 1.x gem that satisfies this input (#693). If it cannot pin
+      that gem, the step stops and the message says what to do.
     required: false
     default: ""
 
@@ -169,6 +172,7 @@ runs:
         OUTPUT: ${{ inputs.output }}
         EXTRA_ARGS: ${{ inputs.extra-args }}
         USE_BUNDLER: ${{ inputs.use-bundler }}
+        VERSION: ${{ inputs.version }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: |
         set -o pipefail
@@ -238,22 +242,43 @@ runs:
         fi
         report_ok() { [ -n "$TMP_REPORT" ] && [ -s "$TMP_REPORT" ]; }
 
+        # Prints the version that `<command> --version` reports, or 0. Only the
+        # last version token counts, so a notice or a name before it cannot
+        # hide a 2.x gem.
+        probe_version() {
+          local out
+          out="$("$@" --version 2>/dev/null || echo 0)"
+          ruby -e 'print(ARGV[0].scan(/\d+(?:\.[0-9A-Za-z]+)+/).last || "0")' -- "$out" 2>/dev/null || echo 0
+        }
+
+        pin_failed=0
         if [ "$USE_BUNDLER" = "true" ]; then
           runner=(bundle exec mutineer)
         else
           runner=(mutineer)
+          pin_failed=1
+          # The plain command runs the newest installed gem, so a 2.x gem left
+          # on a self-hosted runner would run (#693). RubyGems reads a first
+          # argument of the form _X.Y.Z_ as "run exactly this version". The
+          # requirement is the one of the install step: keep the two in step.
+          pinned="$(ruby -e 'req = Gem::Requirement.new(*ARGV[0].split(/\s*,\s*/)); spec = Gem::Specification.find_all_by_name("mutineer", req).max_by(&:version); print spec.version if spec' -- "${VERSION:-~> 1.0}" 2>/dev/null || true)"
+          # Version 0.0.0 is never installed, so a command that accepts _0.0.0_
+          # does not read the pin and would pass it to the CLI as an argument.
+          if [ -n "$pinned" ] && [ "$(probe_version mutineer "_${pinned}_")" = "$pinned" ] \
+             && ! mutineer _0.0.0_ --version >/dev/null 2>&1; then
+            runner=(mutineer "_${pinned}_")
+            pin_failed=0
+          fi
         fi
 
         # The v1 Action runs only mutineer 1.x (#633). A 2.x gem has another
         # contract (exit codes, config, ids), so stop before it runs. The
         # version input or the Gemfile (with use-bundler) can select one.
         # A prerelease of 2.0 counts as 2.0. A 2.x gem left on a self-hosted
-        # runner runs instead of the 1.x install and stops here too (#693).
-        # The floor checks below reuse gem_ver. Only the last version token
-        # counts, so a notice or a name before it cannot hide a 2.x gem. A
-        # probe that gives no version warns: the 1.x check cannot run then.
-        gem_ver="$("${runner[@]}" --version 2>/dev/null || echo 0)"
-        gem_ver="$(ruby -e 'print(ARGV[0].scan(/\d+(?:\.[0-9A-Za-z]+)+/).last || "0")' -- "$gem_ver" 2>/dev/null || echo 0)"
+        # runner stops here only when the pin above failed (#693).
+        # The floor checks below reuse gem_ver. A probe that gives no version
+        # warns: the 1.x check cannot run then.
+        gem_ver="$(probe_version "${runner[@]}")"
         if [ "$gem_ver" = "0" ]; then
           echo "::warning::mutineer: could not read the gem version from 'mutineer --version', so the Action cannot check that it runs mutineer 1.x."
         fi
@@ -261,8 +286,11 @@ runs:
           if [ "$USE_BUNDLER" = "true" ]; then
             pin_hint="pin a 1.x gem in the Gemfile."
           else
-            # The mutineer command runs the newest installed gem (#693).
-            pin_hint="pin a 1.x gem with the 'version' input. On a self-hosted runner, also uninstall the 2.x gem, or set use-bundler: true with a Gemfile that pins 1.x."
+            pin_hint="pin a 1.x gem with the 'version' input."
+            if [ "$pin_failed" = "1" ]; then
+              # The plain command runs the newest installed gem (#693).
+              pin_hint="$pin_hint The Action could not pin an installed 1.x gem on this runner: uninstall the 2.x gem, or set use-bundler: true with a Gemfile that pins 1.x."
+            fi
           fi
           echo "::error::mutineer: resolved mutineer $gem_ver, but the v1 Action runs only mutineer 1.x. Use davidteren/mutineer@v2 for mutineer 2.0 or later, or $pin_hint"
           usage_exit
