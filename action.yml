@@ -570,7 +570,7 @@ runs:
           esac
         done
 
-        echo "::group::mutineer ${args[*]}"
+        echo "::group::${runner[*]} ${args[*]}"
         set +e
         "${runner[@]}" "${args[@]}"
         code=$?
