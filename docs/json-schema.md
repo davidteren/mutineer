@@ -669,17 +669,20 @@ A run where *nothing* was scored and something broke also exits 3.
 
 `--threshold` and `--baseline` are independent gates (the highest code wins: 3 beats 1); usage errors (2)
 exit before the run. Exit 2 means "you invoked me wrong". Exit 3 means the run did not complete, so it
-says nothing about the tests. Exit 1 covers two situations — tests too weak, or a baseline regression —
-which the exit code alone does not tell apart. Tell them apart from the JSON: compare the exact score against your
+says nothing about the tests. Exit 1 covers two situations, tests too weak or a baseline regression,
+which the exit code alone does not tell apart. Tell them apart from the JSON: check `baseline.regressed`, and compare the exact score against your
 threshold. When `summary.killed + summary.survived > 0`, check
 `summary.killed * 100 >= threshold * (summary.killed + summary.survived)`, with decimal or rational
-arithmetic for a fractional threshold (`summary.score` is rounded, and the gate does not use it). Compare
-`summary.no_verdict / summary.attempted` against 10% (or read `baseline.incomplete`), and check `baseline.regressed`. A run that failed only on
-completeness is the one worth retrying rather than blaming on the tests.
+arithmetic for a fractional threshold (`summary.score` is rounded, and the gate does not use it).
+
+An incomplete run under a gate exits 3, not 1, also when its score is too low or its baseline regressed.
+`baseline.incomplete` names that cause. Without a baseline, the run is incomplete when `summary.no_verdict` is
+above 0 and `summary.score` is `null`, or when `summary.no_verdict` is above 1 and above 10% of `summary.attempted`.
+Such a run is worth a retry: do not blame the tests.
 
 ## Dry-run JSON (`--dry-run --format json`)
 
-Additive (schema `1.10`, #362). The dry-run document reports schema `2.0`; it gained no key in `1.11`, `1.12` or `2.0`. It has no `callback_growth`.
+Additive (schema `1.10`, #362). The dry-run document reports schema `2.0`; it gained no key in `1.11`, `1.12`, `1.13` or `2.0`. It has no `callback_growth`.
 `mutineer run … --dry-run --format json` prints a candidate list
 instead of the human breakdown. `--output` writes that document the same way a completed run's
 report does. `--format html` under `--dry-run` stays human and warns that the format is unused.

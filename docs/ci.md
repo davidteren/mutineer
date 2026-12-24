@@ -234,6 +234,7 @@ If a directory is rejected, check that version.
 The `@v2` Action runs only mutineer 2.x.
 An empty `version` installs the newest 2.x gem.
 A 1.x gem, from `version` or from the Gemfile, stops the step with exit 2, and the error names `davidteren/mutineer@v1`.
+On a self-hosted runner, the `mutineer` command runs the newest installed gem, not the `version` input (issue #693): uninstall the other gem, or set `use-bundler: "true"`.
 When the Action cannot read the gem version, it warns and the step runs.
 One case stops instead: a run with a baseline and a `format` other than `json` exits 2, because that check needs a version it can read.
 

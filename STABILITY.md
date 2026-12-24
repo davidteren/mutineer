@@ -113,6 +113,9 @@ Without `use-bundler`, a blank `version` input installs the newest 2.x gem.
 With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
 A 1.x gem, from the `version` input or from the Gemfile with `use-bundler`,
 stops the step with exit 2, and the error names the `@v1` Action to use.
+On a self-hosted runner, the mutineer command runs the newest installed gem,
+not the `version` input (issue #693): uninstall the other gem, or set
+`use-bundler: true`.
 When the Action cannot read the gem version, it warns and the step runs. One
 case stops with exit 2 instead: a baseline with a `format` other than JSON
 (issue #568).
@@ -211,6 +214,9 @@ Issue #284 is the gate for the 2.0 release.
 - **The Action checks that a baseline run reports its completeness.** Documented only.
   In 2.0 a JSON report with a baseline and no boolean `baseline.incomplete` exits 2.
   A baseline with a format other than `json` exits 2 for a gem older than 2.0.0. A 2.0.0 prerelease passes.
+- **The Action major follows the gem major.** 1.12.0 stops.
+  From 1.12.0, the `@v1` Action runs only mutineer 1.x. A 2.x gem stops the step with exit 2 (#633).
+  In 2.0 the `@v2` Action installs the newest 2.x gem when `version` is blank, and a gem below 2.0.0 stops the step with exit 2. A 2.0.0 prerelease passes. Built on `integration/v2.0`.
 - **`--strategy` accepts `full_reload`.** The default daemon strategy stays `reload`. `full_reload` is opt-in, daemon and Minitest only, and reloads the Rails app for each mutant. No config-file key changes.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns. Built on `integration/v2.0`.
   In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.

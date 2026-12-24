@@ -23,8 +23,9 @@ class ActionHarnessTest < Minitest::Test
     %w[bash git jq].each do |tool|
       skip "#{tool} not on PATH" unless system("command -v #{tool} >/dev/null 2>&1")
     end
-    # The Action copies the CLI's glob marks (#646); pass them from the CLI,
-    # so a change there fails the harness until the Action follows.
+    # Section 33 runs one glob for each mark of the CLI (#646). It does not
+    # check the Action's own mark list: the v2 floor stops an older gem before
+    # that list, and #568 removes it. Only the five plain characters are compared.
     marks = (32..126).map(&:chr).grep(Mutineer::Pairing::TEST_GLOB_MARK).join
     out, err, status = Open3.capture3({ "MARKS" => marks }, "bash", HARNESS)
     assert status.success?, "harness exited #{status.exitstatus}\nstdout:\n#{out}\nstderr:\n#{err}"

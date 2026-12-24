@@ -664,8 +664,10 @@ grep 'davidteren/mutineer@v1' "$SCRATCH/case32d/stdout.txt" | grep -q 'in the Ge
 grep -q "'version' input" "$SCRATCH/case32d/stdout.txt" && echo "  FAIL: Gemfile 1.x message names the 'version' input" || echo "  OK: Gemfile 1.x message does not name the 'version' input"
 
 # The CLI of a 2.x gem expands a glob in `test` that bash leaves as typed (#646).
-# MARKS comes from the CLI's Pairing::TEST_GLOB_MARK (the Ruby test sets
-# it), so a change to the CLI's marks fails here until the Action follows.
+# MARKS comes from the CLI's Pairing::TEST_GLOB_MARK (the Ruby test sets it).
+# It does not guard the Action's own mark list: the v2 floor stops an older gem
+# before that list, and #568 removes it. Only the five plain characters below
+# are compared with the CLI's marks.
 echo; echo "== 33: a glob that matched no file runs on 2.x and stops at the v2 floor on 1.x (#646) =="
 rm -rf glob33 && mkdir -p glob33/dir && : > 'glob33/a[b_test.rb' && : > glob33/m1_test.rb
 glob_case() { # label, tests value, gem version, expected exit

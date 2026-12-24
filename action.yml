@@ -139,7 +139,10 @@ inputs:
       Gem version to install when use-bundler is false (default: the newest
       2.x gem). The v2 Action runs only mutineer 2.x: when the version input
       or, with use-bundler, the Gemfile gives a gem below 2.0.0, the run
-      stops with exit 2. Use davidteren/mutineer@v1 for mutineer 1.x.
+      stops with exit 2. Use davidteren/mutineer@v1 for mutineer 1.x. On a
+      self-hosted runner, the mutineer command runs the newest installed gem,
+      not this input (issue #693): uninstall the other gem, or set use-bundler
+      to true.
     required: false
     default: ""
 
@@ -563,9 +566,11 @@ runs:
         # (#646). An existing file is never a glob, as in the CLI, which
         # expands a leading ~ before it checks. A failed --version probe
         # (gem_ver 0) skips the check: the run then shows the CLI's own error.
-        # shortcut: copies the CLI's glob marks (Pairing::TEST_GLOB_MARK; a
-        # test keeps the two equal), because an older gem cannot answer;
-        # delete this check when the version floor reaches 1.9.0 (#646).
+        # No run reaches this error now: the 2.x check above stops an older gem
+        # first. So no test compares these marks with the CLI's
+        # (Pairing::TEST_GLOB_MARK).
+        # shortcut: copies the CLI's glob marks, because an older gem cannot
+        # answer; #568 deletes this check.
         for t in $TESTS; do
           case "$t" in
             *[\*\?\[\{]*)
