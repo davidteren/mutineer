@@ -118,7 +118,7 @@ Mutineer 1.8.2 and earlier reject a directory in the Action test input.
 
 Each item below is a planned break.
 It is not the behaviour of 1.8.0.
-Each item says whether 1.8.0 warns about it.
+Each item says whether a 1.x release warns about it, and names that release.
 Where it prints no warning, the item says documented only.
 
 - **Strict operator names and config keys.** 1.8.0 warns.
@@ -157,7 +157,8 @@ Where it prints no warning, the item says documented only.
   Turn fail-fast off in the job that uses the baseline: remove `--fail-fast`, or pass `--no-fail-fast` when `.mutineer.yml` sets `fail_fast`.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns.
   Today `--rails` without `--daemon` is serial and uses `redefine`.
-  A Minitest `--rails` run with no `daemon` value prints a notice.
+  A Minitest `--rails` run that 2.0 moves to the daemon prints a notice when no `daemon` value is written.
+  A run with `--matrix`, `--coverage-from`, `--dry-run` or a written `redefine` strategy prints none, because 2.0 does not move it.
   Pass `--no-daemon` (or `daemon: false`) to keep the run serial and stop the notice.
   In 2.0, Minitest `--rails` runs in parallel with `reload`.
   RSpec stays serial.
