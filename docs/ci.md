@@ -222,7 +222,7 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | `extra-args` | `""` | Appended flags, such as `--no-daemon` |
 | `working-directory` | `"."` | Project root |
 | `use-bundler` | `"false"` | Run `bundle exec mutineer`; required for `rails: true` |
-| `version` | `""` | Gem version without Bundler; empty uses the newest 1.x gem |
+| `version` | `""` | Gem version without Bundler; empty uses the newest 2.x gem |
 
 The `test` input accepts files and directories.
 A directory needs mutineer 1.9.0 or later.
@@ -230,6 +230,13 @@ An older gem rejects a directory.
 Without Bundler, the `version` input sets the gem version.
 With `use-bundler: "true"`, `Gemfile.lock` sets it.
 If a directory is rejected, check that version.
+
+The `@v2` Action runs only mutineer 2.x.
+An empty `version` installs the newest 2.x gem.
+A 1.x gem, from `version` or from the Gemfile, stops the step with exit 2, and the error names `davidteren/mutineer@v1`.
+When the Action cannot read the gem version, it warns and the step runs.
+One case stops instead: a run with a baseline and a `format` other than `json` exits 2, because that check needs a version it can read.
+
 The Action passes each word of `test` and of `extra-args` to the CLI as typed (2.0, #406).
 The CLI expands a glob in a `--test` value, and `**` matches every directory level.
 In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more or fewer test files.

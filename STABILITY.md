@@ -108,12 +108,14 @@ These inputs exist on the GitHub Action in 1.8.0:
 `operators`, `framework`, `strategy`, `jobs`, `rails`, `format`, `output`,
 `extra-args`, `working-directory`, `use-bundler`, `version`.
 
-The `@v1` Action runs only mutineer 1.x.
-Without `use-bundler`, a blank `version` input installs the newest 1.x gem.
+The `@v2` Action runs only mutineer 2.x.
+Without `use-bundler`, a blank `version` input installs the newest 2.x gem.
 With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
-A 2.x gem stops the step with exit 2: from the `version` input, from the
-Gemfile with `use-bundler`, or already installed on a self-hosted runner
-(issue #693). Mutineer 2.0 uses the `@v2` Action.
+A 1.x gem, from the `version` input or from the Gemfile with `use-bundler`,
+stops the step with exit 2, and the error names `davidteren/mutineer@v1`.
+When the Action cannot read the gem version, it warns and the step runs. One
+case stops with exit 2 instead: a baseline with a `format` other than `json`
+(issue #568).
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory or a glob. In 2.0 the CLI expands a glob at every level.

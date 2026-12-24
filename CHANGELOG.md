@@ -32,10 +32,12 @@ All notable changes to this project are documented here. The format is based on
    1.x baseline exits 2. A baseline made before `migrate` records the mutants
    that the ignore list must hide.
 4. Where an empty run is expected, pass `--allow-empty`. Action users pass
-   `extra-args: --allow-empty`. A `@v1` workflow with a blank `version`
-   input and `use-bundler: false` installs the newest gem, so it gets 2.0
-   too until #633 is fixed: set `version` to stay on 1.x. With
-   `use-bundler: true`, your Gemfile picks the version. New, with no 1.x warning: a run whose
+   `extra-args: --allow-empty`. A `@v1` workflow stays on mutineer 1.x
+   (#633, fixed in 1.12.0). A workflow pinned to an older tag (v1.11.0 or
+   earlier) or to such a commit SHA, with a blank `version` and no
+   `use-bundler`, still installs the newest gem: set `version`, or move to
+   `@v2`. 2.0 needs `@v2`. With `use-bundler: true`, your Gemfile picks the
+   version. New, with no 1.x warning: a run whose
    mutants are all in sources with no paired test exits 3; under `--since`,
    only the mutants on changed lines count.
 5. In CI scripts, handle exit 3. It means the run is not trustworthy. Exit 1
@@ -178,6 +180,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking: the v2 GitHub Action runs only mutineer 2.x (#633, #568).**
+  Without `use-bundler`, a blank `version` installs the newest 2.x gem
+  (`~> 2.0`). A gem below 2.0.0, from the `version` input or from the Gemfile
+  (with `use-bundler: true`), stops the step with exit 2 and an error that
+  names `davidteren/mutineer@v1`. A 2.0 prerelease runs.
 - **Docs name `--strategy full_reload` for a mutant in a block that a class macro of another file stored (#507).**
   A daemon run with that strategy builds the calling class again, so the mutant gets a verdict.
   A mutant on a line that runs only at load stays `ran_at_load` (#669).
