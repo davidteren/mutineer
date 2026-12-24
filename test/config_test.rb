@@ -851,6 +851,17 @@ class ConfigTest < Minitest::Test
     err = rails_notice({ rails: true, tests: ["test/a_test.rb"] })
     assert_equal 1, err.scan(RAILS_2_0_NOTICE).size
     assert_includes err, "--no-daemon"
+    refute_includes err, "STABILITY.md"
+  end
+
+  def test_rails_2_0_notice_points_a_written_timeout_to_the_2_0_changes
+    base = { rails: true, tests: ["test/a_test.rb"] }
+    err = rails_notice(base.merge(timeout: 30))
+    assert_equal 1, err.scan(RAILS_2_0_NOTICE).size
+    assert_includes err, "This run sets --timeout:"
+    assert_includes err, "https://github.com/davidteren/mutineer/blob/main/STABILITY.md"
+    assert_includes rails_notice(base, { timeout: 30 }), "This run sets timeout in .mutineer.yml:"
+    assert_empty rails_notice(base.merge(daemon: true, timeout: 30))
   end
 
   def test_no_rails_2_0_notice_when_the_user_chose_or_cannot_use_the_daemon

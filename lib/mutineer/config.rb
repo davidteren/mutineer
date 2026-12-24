@@ -311,7 +311,8 @@ module Mutineer
     # which can still switch the framework to rspec. The runs that 2.0 keeps on this path
     # stay quiet: RSpec keeps the daemon opt-in, --test-command, --matrix and
     # --fail-fast cannot use the daemon, a --dry-run runs no tests, and a written `daemon` value (true or
-    # false) is the user's choice.
+    # false) is the user's choice. A written `timeout` adds one sentence: the
+    # daemon times each mutant itself.
     #
     # @api private
     # @param config [Mutineer::Config] the resolved config.
@@ -320,8 +321,12 @@ module Mutineer
       return unless config.rails && !config.explicit?(:daemon) && config.framework == "minitest"
       return if config.test_command || config.matrix || config.fail_fast || config.dry_run
 
+      if config.explicit?(:timeout)
+        timeout = " This run sets #{config.origin(:timeout)}: the daemon times each mutant itself. For what 2.0 does " \
+                  "with that value, read \"2.0 changes\" in https://github.com/davidteren/mutineer/blob/main/STABILITY.md"
+      end
       warn "[mutineer] in Mutineer 2.0, --rails uses --daemon by default: parallel workers (unless " \
-           "--jobs 1) and the reload strategy. Pass --no-daemon (or daemon: false) to keep this run as it is."
+           "--jobs 1) and the reload strategy. Pass --no-daemon (or daemon: false) to keep this run as it is.#{timeout}"
     end
 
     # Pick rspec when a MAJORITY of the given test files end with _spec.rb;

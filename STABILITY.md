@@ -159,6 +159,10 @@ Where it prints no warning, the item says documented only.
   Pass `--no-daemon` (or `daemon: false`) to keep the run serial and stop the notice.
   In 2.0, Minitest `--rails` runs in parallel with `reload`.
   RSpec stays serial.
+- **A written `timeout` on a Minitest `--rails` run.** 1.15.0 warns.
+  2.0 runs this run in the daemon, and the daemon times each mutant itself.
+  So a written `timeout` can act in another way than in 1.x.
+  Read this section again in the 2.0 docs before you upgrade.
 - **Provisioning failure moves from exit 1 to exit 3.** Documented only.
   1.8.0 does not warn about that move.
   Today a daemon that fails to boot exits 1.
