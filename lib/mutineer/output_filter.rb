@@ -105,11 +105,14 @@ module Mutineer
     end
 
     # Flushes the copier before exit!. exit! skips at_exit, and a forked
-    # test exits that way.
+    # test exits that way. Kernel#exit!, Kernel.exit!, and Process.exit! are
+    # separate, so all three are wrapped.
     module ExitHook
-      # @param status [Boolean, Integer]
-      # @return [void]
-      def exit!(status = true)
+      # Forwards all arguments unchanged so bare `exit!` keeps Ruby's default
+      # status (`false`, exit code 1).
+      #
+      # @return [void] does not return.
+      def exit!(*)
         OutputFilter.uninstall
         super
       end
@@ -379,12 +382,16 @@ module Mutineer
       @seen_urls = (seen_urls + [value]).freeze
     end
 
+    # Wrap Kernel#exit!, Kernel.exit!, and Process.exit! once per process.
+    #
     # @return [void]
     def hook_exit!
       return if @exit_hooked
 
       @exit_hooked = true
-      Kernel.prepend(ExitHook)
+      [Kernel, Kernel.singleton_class, Process.singleton_class].each do |target|
+        target.prepend(ExitHook)
+      end
     end
 
     # Read both pipes until they close, or until {uninstall} has closed this
