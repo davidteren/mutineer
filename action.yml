@@ -122,7 +122,8 @@ inputs:
       use-bundler, a 2.x gem that is already on a self-hosted runner does not
       stop the run when the Action can pin the 1.x gem: it runs the newest
       installed 1.x gem that satisfies this input (#693). If it cannot pin
-      that gem, the step stops and the message says what to do.
+      that gem, it runs the plain mutineer command, as before 1.15.0. A 2.x
+      gem then stops the step, and the message says what to do.
     required: false
     default: ""
 
