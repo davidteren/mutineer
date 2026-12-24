@@ -127,6 +127,8 @@ Where it prints no warning, the item says documented only.
   The warning names the closest valid name.
   A `.mutineer.yml` warning says that 2.0 makes it an error.
   In 2.0 both become errors.
+  A `.mutineer.yml` that is not a YAML mapping is also a config error in 2.0 (exit 2).
+  1.x warns and uses no setting from that file. 1.15.0 adds the 2.0 phrase to its warning.
 - **Empty full scans fail.** 1.8.0 warns.
   Today a full scan with zero mutants exits 0 and warns on stderr.
   In 2.0 that run fails.

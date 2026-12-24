@@ -233,10 +233,11 @@ module Mutineer
     # @param defer_operators [Boolean] keep an empty operator list for a CLI override.
     # @return [Hash{Symbol => Object}]
     def self.from_file(path, defer_operators: false)
-      raw = YAML.safe_load(File.read(path)) || {}
+      raw = YAML.safe_load(File.read(path))
+      raw = {} if raw.nil? # an empty file
       name = File.basename(path)
       unless raw.is_a?(Hash)
-        warn "mutineer: #{name} ignored: expected a YAML mapping of keys to values"
+        warn "mutineer: #{name} ignored: expected a YAML mapping of keys to values, and #{BECOMES_ERROR_IN_2_0}"
         return {}
       end
 

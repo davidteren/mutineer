@@ -73,6 +73,22 @@ class ConfigTest < Minitest::Test
     end
   end
 
+  # `false` is not a mapping either, so it is not read as an empty file.
+  def test_file_that_is_not_a_mapping_warns_and_names_2_0
+    ["- a\n- b\n", "false\n"].each do |yaml|
+      with_config(yaml) do |path|
+        _, err = capture_io { @hash = Config.from_file(path) }
+        assert_includes err, "expected a YAML mapping"
+        assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+        assert_empty @hash
+      end
+    end
+    with_config("") do |path|
+      assert_silent { @hash = Config.from_file(path) }
+      assert_empty @hash
+    end
+  end
+
   def test_unknown_operator_warning_suggests_a_close_name_and_names_2_0
     with_config("operators: [comparsion, arithmetic]\n") do |path|
       _, err = capture_io { @hash = Config.from_file(path) }
