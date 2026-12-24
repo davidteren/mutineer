@@ -1,0 +1,23 @@
+STABILITY.md
+  s_3025ed3e57b064::t_fba1965af3fa2e 130-131
+lib/mutineer/config.rb
+  s_3025ed3e57b064::t_f37d050f91a78d 236-237,240
+test/config_test.rb
+  s_3025ed3e57b064::t_19345993311ef8 76-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26aeb76731f8e988a52418722eee775b4448f92e",
+  "prompts": {},
+  "sessions": {
+    "s_3025ed3e57b064": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "54901527-4192-4b4b-bf9e-1c86eea143dc",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
