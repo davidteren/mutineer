@@ -152,7 +152,7 @@ A dry run does not load the sources, so it does not report this.
 | Malformed `tests:` map | Exit 2; message names file, entry number, and fault |
 | `tests:` pattern that matches no file | Exit 2 on `mutineer run` and under `--dry-run`; not checked when `--test` is given |
 
-CLI-only: `format`, `strategy`, `output`, `baseline_epsilon`, `dry_run`, `coverage_from`.
+CLI-only: `format`, `strategy`, `output`, `baseline_epsilon`, `dry_run`, `coverage_from`, `capture_only`.
 Use `--format json`, not `format:`. Select RSpec with `framework: rspec`.
 
 ```yaml
