@@ -11,9 +11,9 @@ All notable changes to this project are documented here. The format is based on
 - **`--baseline` with `--fail-fast` now warns: 2.0 refuses the pair.**
   A fail-fast run stops at the first survivor, so it can miss a new one. The warning also prints for `fail_fast: true` in `.mutineer.yml` and with `--dry-run`. The run and its exit code do not change. In 2.0 the run exits 2 before it starts.
 - **A run whose mutants are all in sources with no paired test now names 2.0.**
-  The warning "no mutant ran" adds that the run becomes an error in 2.0 (exit 3) without `--allow-empty`. In 1.x the run still exits 0.
+  The warning "no mutant ran" adds that the run becomes an error in 2.0 (exit 3) without `--allow-empty` or `allow_empty: true`. In 1.x the run still exits 0.
 - **The `--rails` notice about the 2.0 daemon default now covers a written `timeout`.**
-  When `--timeout` or `timeout:` is set on a Minitest `--rails` run without the daemon, the notice says that the daemon times each mutant itself. It links to "2.0 changes" in `STABILITY.md`.
+  When `--timeout` or `timeout:` is set on a Minitest `--rails` run with no `daemon` value written, the notice says that the daemon times each mutant itself. It links to "2.0 changes" in `STABILITY.md`.
 - **The `--rails` notice about the 2.0 daemon default prints for the runs that 2.0 changes.**
   It now prints with `--fail-fast`, which 2.0 runs in the daemon with one worker. It no longer prints with `--coverage-from` or a written `redefine` strategy, which 2.0 keeps in-process.
 - **A `--since` run says that 2.0 turns `since_paired_tests` on by default.**
