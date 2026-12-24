@@ -1,0 +1,37 @@
+CHANGELOG.md
+  s_3025ed3e57b064::t_afb406671a3063 81-82,190-192
+README.md
+  s_3025ed3e57b064::t_8c45498342da4b 245
+STABILITY.md
+  s_3025ed3e57b064::t_c97e8c1efbcbf2 192
+docs/cli.md
+  s_3025ed3e57b064::t_111883930029bb 85
+docs/json-schema.md
+  s_3025ed3e57b064::t_5bfb2931b3bfb1 718,724,726,765-766
+docs/results.md
+  s_3025ed3e57b064::t_8485024fec4678 243
+lib/mutineer/matrix_merge.rb
+  s_3025ed3e57b064::t_7b9a776d3adae1 7,9,37-38,44,46-52,84,235-237,240,242
+test/baseline_test.rb
+  s_3025ed3e57b064::t_920a12937dd42c 327-328
+test/matrix_merge_test.rb
+  s_3025ed3e57b064::t_762799777608a4 27-28,123,243-249,286-288,312-319
+test/triage_test.rb
+  s_3025ed3e57b064::t_145fd6397e2ae5 73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3bc830e498d6d4a8cf1b6bfbfb8d432c47027020",
+  "prompts": {},
+  "sessions": {
+    "s_3025ed3e57b064": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "54901527-4192-4b4b-bf9e-1c86eea143dc",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
