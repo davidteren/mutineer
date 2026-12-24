@@ -108,7 +108,7 @@ The composite action (`action.yml`) runs the CLI:
     threshold: "90"
 ```
 
-On `pull_request` this normally checks changed lines only; if the PR base cannot be resolved, the Action warns and falls back to a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
+On `pull_request` this normally checks changed lines only. If the PR base cannot be resolved (the Action also tries the base branch tip), it warns and supplies no `--since` override. A `since:` setting in `.mutineer.yml` can still apply. With none, the run is a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
 
 **Default change:** `pull_request` events use changed lines against the exact PR base commit. This excludes `pull_request_target`.
 The Action fetches the commit for shallow checkouts, falling back to the base branch tip.
