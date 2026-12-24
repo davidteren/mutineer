@@ -591,7 +591,7 @@ rm -rf glob22
 # pins the version that the install step's requirement selects.
 echo; echo "== 23: the 1.x gem runs beside an installed 2.x gem (#693) =="
 mkdir -p "$SCRATCH/gems/specifications"
-for v in 1.8.0 2.1.0; do
+for v in 1.8.0 1.9.0 2.0.0.rc1 2.1.0; do
   cat > "$SCRATCH/gems/specifications/mutineer-$v.gemspec" <<SPEC
 Gem::Specification.new { |s| s.name = "mutineer"; s.version = "$v"; s.summary = "stub"; s.authors = ["harness"] }
 SPEC
@@ -607,12 +607,14 @@ ran_with() { # label, expected pin: the CLI ran, and each call had this pin
   fi
 }
 run_pin case23 STUB_VERSION=2.1.0
-ran_with "case23 pins the 1.x gem in each call" _1.8.0_
+ran_with "case23 pins the newest 1.x gem in each call" _1.9.0_
 grep -q '::error::' "$SCRATCH/case23/stdout.txt" && echo "  FAIL: case23 printed an error: $(grep '::error::' "$SCRATCH/case23/stdout.txt")" || echo "  OK: case23 prints no error"
 run_pin case23b STUB_VERSION=2.1.0 VERSION=1.8.0
 ran_with "case23b pins the version input" _1.8.0_
 run_pin case23g STUB_VERSION=2.1.0 VERSION='>= 1.8'
-ran_with "case23g picks the 1.x gem when a range also fits a 2.x gem" _1.8.0_
+ran_with "case23g picks the 1.x gem when a range also fits a 2.x gem or a 2.0 prerelease" _1.9.0_
+run_pin case23h STUB_VERSION=2.1.0 VERSION='>= 1.8, < 1.9'
+ran_with "case23h reads a comma range" _1.8.0_
 run_pin case23c STUB_VERSION=2.1.0 VERSION=2.1.0
 grep -q "resolved mutineer 2.1.0.*pin a 1.x gem with the 'version' input\.$" "$SCRATCH/case23c/stdout.txt" && echo "  OK: case23c message names only the version input" || echo "  FAIL: case23c message: $(cat "$SCRATCH/case23c/stdout.txt")"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: case23c ran a 2.x gem" || echo "  OK: case23c never runs a 2.x gem"
@@ -620,6 +622,6 @@ run_pin case23d STUB_VERSION=1.8.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PA
 ran_with "case23d never pins with Bundler" none
 run_pin case23e STUB_VERSION=2.1.0 STUB_IGNORE_PIN=1
 grep -q 'resolved mutineer 2.1.0.*could not pin an installed 1.x gem' "$SCRATCH/case23e/stdout.txt" && echo "  OK: case23e says the pin failed" || echo "  FAIL: case23e message: $(cat "$SCRATCH/case23e/stdout.txt")"
-run_pin case23f STUB_VERSION=1.8.0 STUB_IGNORE_PIN=1
+run_pin case23f STUB_VERSION=1.9.0 STUB_IGNORE_PIN=1
 ran_with "case23f runs the plain command when the pin is not read" none
 grep -q 'unknown command' "$SCRATCH/case23f/stderr.txt" && echo "  FAIL: case23f gave the pin to the CLI" || echo "  OK: case23f gives the CLI no pin"
