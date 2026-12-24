@@ -112,7 +112,7 @@ The `@v2` Action runs only mutineer 2.x.
 Without `use-bundler`, a blank `version` input installs the newest 2.x gem.
 With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
 A 1.x gem, from the `version` input or from the Gemfile with `use-bundler`,
-stops the step with exit 2, and the error names `davidteren/mutineer@v1`.
+stops the step with exit 2, and the error names the `@v1` Action to use.
 When the Action cannot read the gem version, it warns and the step runs. One
 case stops with exit 2 instead: a baseline with a `format` other than JSON
 (issue #568).
