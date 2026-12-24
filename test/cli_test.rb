@@ -2542,8 +2542,14 @@ class CliTest < Minitest::Test
       _out, err, status = mutineer("run", "lib", "--operators", "comparison", chdir: proj)
       assert_equal 0, status.exitstatus, err
       assert_includes err, "no mutant ran. 3 mutants are in sources with no paired test"
+      assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
       refute_includes err, "no mutants were generated"
       refute_includes err, "were not run"
+
+      _out, err, status = mutineer("run", "lib", "--operators", "comparison", "--allow-empty", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "no mutant ran. 3 mutants are in sources with no paired test"
+      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
     end
   end
 
@@ -2553,6 +2559,7 @@ class CliTest < Minitest::Test
     end
     assert_includes err,
                     "no mutant ran. 1 source has no paired test; the mutant count is unavailable for 1 of them"
+    assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
     refute_includes err, "no mutants were generated"
   end
 
@@ -2563,6 +2570,7 @@ class CliTest < Minitest::Test
     end
     assert_includes err,
                     "no mutant ran. 2 sources have no paired test; the mutant count is unavailable for 1 of them"
+    assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
     refute_includes err, "no mutants were generated"
   end
 

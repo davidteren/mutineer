@@ -135,7 +135,8 @@ Where it prints no warning, the item says documented only.
   A `--since` run whose changes hold no mutants stays a success.
 - **Exit code 3.** Documented only.
   1.x has no exit 3.
-  It prints no warning about one.
+  1.15.0 warns when each mutant is in a source with no paired test and `--allow-empty` is not set.
+  2.0 exits 3 for that run.
   In 2.0 an untrustworthy run exits 3.
   Exit 1 stays the code for tests that are too weak.
 - **Old ids stop matching.** 1.8.0 warns.

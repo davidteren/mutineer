@@ -1358,8 +1358,8 @@ module Mutineer
     # Says why a run has no mutants, on stderr for every format. A --since run
     # whose sources had mutants before scoping is a stated success: the changes
     # held no mutable Ruby code. Any other empty run is a likely mistake (wrong
-    # path, operators that never match), which 2.0 fails unless --allow-empty
-    # says it is expected.
+    # path, operators that never match, no paired test), which 2.0 fails unless
+    # --allow-empty says it is expected.
     #
     # @param config [Mutineer::Config] run configuration.
     # @param extras [Hash] the run extras; `:unscoped_mutants` counts the mutants (run and
@@ -1370,13 +1370,17 @@ module Mutineer
     # @return [void]
     def self.warn_empty_run(config, extras, unpaired = {})
       known = unpaired.each_value.sum { |count| count.is_a?(Integer) ? count : 0 }
+      unless config.allow_empty
+        in_2_0 = " Without --allow-empty (or allow_empty: true), #{BECOMES_ERROR_IN_2_0} (exit 3). " \
+                 "Pass it only if you expect this empty run."
+      end
       if known.positive?
         body = if known == 1
                  "1 mutant is in a source with no paired test"
                else
                  "#{known} mutants are in sources with no paired test"
                end
-        warn "mutineer: no mutant ran. #{body} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
+        warn "mutineer: no mutant ran. #{body} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}#{in_2_0}"
         return
       end
 
@@ -1389,7 +1393,7 @@ module Mutineer
         sources = total == 1 ? "1 source has" : "#{total} sources have"
         unavailable = unknown == 1 ? "1 of them" : "#{unknown} of them"
         warn "mutineer: no mutant ran. #{sources} no paired test; the mutant count is unavailable for " \
-             "#{unavailable} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
+             "#{unavailable} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}#{in_2_0}"
         return
       end
 
