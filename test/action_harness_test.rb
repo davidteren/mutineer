@@ -39,7 +39,7 @@ class ActionHarnessTest < Minitest::Test
       "case18d" => 0, "case18i" => 0, "case18e" => 0, "case18f" => 0, "case18g" => 0, "case18h" => 0,
       "case13b" => 2, "case14c" => 2, "case21" => 2, "case21b" => 2, "case21c" => 0,
       "case21d" => 2, "case21e" => 2, "case22d" => 0, "case22e" => 0, "case22" => 2,
-      "case23" => 0, "case23b" => 0, "case23c" => 2, "case23d" => 0, "case23e" => 2, "case23f" => 0 }.each do |c, code|
+      "case23" => 0, "case23b" => 0, "case23c" => 2, "case23d" => 0, "case23e" => 2, "case23f" => 0, "case23g" => 0 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -83,6 +83,7 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: case23 pins the 1.x gem in each call" # #693
     assert_includes out, "OK: case23 prints no error"
     assert_includes out, "OK: case23b pins the version input"
+    assert_includes out, "OK: case23g picks the 1.x gem when a range also fits a 2.x gem"
     assert_includes out, "OK: case23c message names only the version input"
     assert_includes out, "OK: case23c never runs a 2.x gem"
     assert_includes out, "OK: case23d never pins with Bundler"

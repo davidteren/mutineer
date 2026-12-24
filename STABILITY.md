@@ -162,7 +162,8 @@ Where it prints no warning, the item says documented only.
   In 2.0, Minitest `--rails` runs in parallel with `reload`.
   RSpec stays serial.
 - **A written `timeout` on a Minitest `--rails` run.** 1.15.0 warns.
-  2.0 runs this run in the daemon, and the daemon times each mutant itself.
+  2.0 runs this run in the daemon, unless `--no-daemon`, `--strategy redefine`, `--matrix`, `--coverage-from` or `--dry-run` keeps it in-process.
+  The daemon times each mutant itself.
   So a written `timeout` can act in another way than in 1.x.
   Read this section again in the 2.0 docs before you upgrade.
 - **Provisioning failure moves from exit 1 to exit 3.** Documented only.
@@ -176,7 +177,7 @@ Where it prints no warning, the item says documented only.
   In 2.0 it exits 2 (#581).
 - **`since_paired_tests` is on by default.** 1.15.0 warns.
   In 1.x a `--since` run uses every paired test unless `since_paired_tests` is on.
-  In 2.0 a `--since` run with no `--threshold` and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.
+  In 2.0 a `--since` run with no `--threshold` above 0 and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.
   It keeps the full test list with `--test`, with `--test-command`, or with a `--coverage-from` capture that the run reuses.
   A mutant that only another test kills then shows as `survived` or `no_coverage`.
   Pass `--no-since-paired-tests` (or `since_paired_tests: false`) to keep the 1.x run.

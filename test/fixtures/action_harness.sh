@@ -611,6 +611,8 @@ ran_with "case23 pins the 1.x gem in each call" _1.8.0_
 grep -q '::error::' "$SCRATCH/case23/stdout.txt" && echo "  FAIL: case23 printed an error: $(grep '::error::' "$SCRATCH/case23/stdout.txt")" || echo "  OK: case23 prints no error"
 run_pin case23b STUB_VERSION=2.1.0 VERSION=1.8.0
 ran_with "case23b pins the version input" _1.8.0_
+run_pin case23g STUB_VERSION=2.1.0 VERSION='>= 1.8'
+ran_with "case23g picks the 1.x gem when a range also fits a 2.x gem" _1.8.0_
 run_pin case23c STUB_VERSION=2.1.0 VERSION=2.1.0
 grep -q "resolved mutineer 2.1.0.*pin a 1.x gem with the 'version' input\.$" "$SCRATCH/case23c/stdout.txt" && echo "  OK: case23c message names only the version input" || echo "  FAIL: case23c message: $(cat "$SCRATCH/case23c/stdout.txt")"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: case23c ran a 2.x gem" || echo "  OK: case23c never runs a 2.x gem"

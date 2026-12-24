@@ -4068,7 +4068,7 @@ class CliTest < Minitest::Test
     end
   end
 
-  SINCE_2_0_NOTICE = "in Mutineer 2.0, a --since run with no --threshold and no --baseline"
+  SINCE_2_0_NOTICE = "in Mutineer 2.0, a --since run with no --threshold above 0 and no --baseline"
 
   def test_plain_since_run_prints_the_2_0_paired_tests_notice_once
     with_since_autopair_project do |proj|

@@ -888,7 +888,9 @@ class ConfigTest < Minitest::Test
     refute_includes rails_notice({ rails: true, tests: ["spec/a_spec.rb"] }), RAILS_2_0_NOTICE
     refute_includes rails_notice(base.merge(test_command: "bin/rails test %{files}")), RAILS_2_0_NOTICE
     refute_includes rails_notice(base.merge(matrix: true)), RAILS_2_0_NOTICE
-    refute_includes rails_notice(base.merge(fail_fast: true)), RAILS_2_0_NOTICE
+    refute_includes rails_notice(base.merge(coverage_from: "cov.json")), RAILS_2_0_NOTICE
+    refute_includes rails_notice(base.merge(strategy: "redefine")), RAILS_2_0_NOTICE
+    refute_includes rails_notice(base, { strategy: "redefine" }), RAILS_2_0_NOTICE
     refute_includes rails_notice({ tests: ["test/a_test.rb"] }), RAILS_2_0_NOTICE
   end
 
@@ -898,6 +900,13 @@ class ConfigTest < Minitest::Test
     [1, 4].each do |jobs|
       assert_includes rails_notice({ rails: true, tests: ["test/a_test.rb"], jobs: jobs }), RAILS_2_0_NOTICE
     end
+  end
+
+  # 2.0 runs --fail-fast in the daemon with one worker.
+  def test_rails_2_0_notice_covers_fail_fast
+    err = rails_notice({ rails: true, tests: ["test/a_test.rb"], fail_fast: true })
+    assert_includes err, RAILS_2_0_NOTICE
+    assert_includes err, "unless --jobs 1 or --fail-fast"
   end
 
   def test_no_daemon_does_not_tell_the_user_to_use_the_daemon

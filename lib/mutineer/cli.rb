@@ -800,7 +800,7 @@ module Mutineer
       return if config.threshold.to_f.positive? || config.baseline
       return if config.explicit?(:tests) || config.test_command || JobPlan.coverage_from_reused?(config)
 
-      warn "[mutineer] in Mutineer 2.0, a --since run with no --threshold and no --baseline uses only the tests " \
+      warn "[mutineer] in Mutineer 2.0, a --since run with no --threshold above 0 and no --baseline uses only the tests " \
            "paired with the changed sources (since_paired_tests becomes the default). Pass --no-since-paired-tests " \
            "(or since_paired_tests: false) to keep this run as it is, or --since-paired-tests to get the 2.0 run now."
     end

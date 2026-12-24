@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format is based on
   The warning "no mutant ran" adds that the run becomes an error in 2.0 (exit 3) without `--allow-empty`. In 1.x the run still exits 0.
 - **The `--rails` notice about the 2.0 daemon default now covers a written `timeout`.**
   When `--timeout` or `timeout:` is set on a Minitest `--rails` run without the daemon, the notice says that the daemon times each mutant itself. It links to "2.0 changes" in `STABILITY.md`.
+- **The `--rails` notice about the 2.0 daemon default prints for the runs that 2.0 changes.**
+  It now prints with `--fail-fast`, which 2.0 runs in the daemon with one worker. It no longer prints with `--coverage-from` or a written `redefine` strategy, which 2.0 keeps in-process.
 - **A `--since` run says that 2.0 turns `since_paired_tests` on by default.**
   The notice prints when the run has no `--threshold` above 0, no `--baseline`, no `--test`, and no written `since_paired_tests`. It does not print with `--test-command`, with `--dry-run`, or when the run reuses a `--coverage-from` capture. Pass `--no-since-paired-tests` to keep the run as it is, or `--since-paired-tests` to get the 2.0 run now.
 - **A `.mutineer.yml` that is not a YAML mapping now names 2.0 in its warning.**
