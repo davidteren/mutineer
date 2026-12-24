@@ -70,8 +70,8 @@ class TriageTest < Minitest::Test
   def test_a_merged_kill_matrix_exits_two
     Dir.mktmpdir("mutineer-triage") do |dir|
       File.write(File.join(dir, "merged.json"),
-                 JSON.generate("schema_version" => "1.13", "merged_matrix" => true,
-                               "summary" => { "id_format" => 2 }, "matrix" => {}))
+                 JSON.generate("schema_version" => "2.0", "merged_matrix" => true,
+                               "summary" => { "id_format" => 3 }, "matrix" => {}))
       out, err, status = mutineer("triage", "merged.json", "--all", "--reason", "x", chdir: dir)
       assert_equal 2, status.exitstatus
       assert_includes err, "is a merged kill matrix"

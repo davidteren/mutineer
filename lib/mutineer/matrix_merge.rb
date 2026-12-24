@@ -4,7 +4,9 @@ require "json"
 require "optparse"
 require "set"
 require_relative "config" # for Mutineer::ConfigError
+require_relative "mutant_id"
 require_relative "reporter"
+require_relative "version"
 
 module Mutineer
   # `mutineer matrix merge`: reads the JSON reports of several `--matrix` runs
@@ -30,19 +32,24 @@ module Mutineer
     # Usage line for a bad invocation.
     USAGE = "Usage: mutineer matrix merge REPORT.json..."
 
-    # The first `schema_version` minor with a `matrix` block.
-    FIRST_MATRIX_MINOR = 5
-
     # Reads the reports named in argv, prints the merged document on `out`, and
     # returns the process exit code: 0 on success, 2 when an argument or a
-    # report is refused, after a message on `err`.
+    # report is refused, after a message on `err`. `--version` prints the
+    # version on `out` and exits 0, as `mutineer --version` does.
     #
     # @param argv [Array<String>] arguments after `matrix merge`.
     # @param out [IO] where the merged JSON goes.
     # @param err [IO] where refusals go.
     # @return [Integer] 0 or 2.
+    # @raise [SystemExit] with status 0, on `--version`.
     def self.run(argv, out: $stdout, err: $stderr)
-      OptionParser.new { |o| o.banner = USAGE }.parse!(argv)
+      OptionParser.new do |o|
+        o.banner = USAGE
+        o.on("--version") do
+          out.puts Mutineer::VERSION
+          exit 0
+        end
+      end.parse!(argv)
       raise ConfigError, "matrix merge requires at least one report file. #{USAGE}" if argv.empty?
 
       out.write("#{JSON.generate(merge(argv.map { |path| Report.read(path) }))}\n")
@@ -74,7 +81,7 @@ module Mutineer
       {
         schema_version: Reporter::SCHEMA_VERSION,
         merged_matrix: true,
-        summary: { id_format: Reporter::ID_FORMAT },
+        summary: { id_format: MutantId::FORMAT },
         matrix: {
           complete: rows.all? { |row| row[:complete] },
           tests: tests.each_with_index.map { |test, i| Reporter.test_json(test).merge(kills: kills[i]) },
@@ -225,13 +232,14 @@ module Mutineer
           check.refuse("is a merged kill matrix. Pass the reports it was merged from together instead")
         end
         version = doc["schema_version"]
-        unless version.is_a?(String) && (minor = version[/\A1\.(\d+)\z/, 1]) && minor.to_i >= FIRST_MATRIX_MINOR
-          check.refuse("has schema_version #{version.inspect}. matrix merge reads schema 1.5 or a later 1.x")
+        unless version.is_a?(String) && version.match?(/\A2\.\d+\z/)
+          check.refuse("has schema_version #{version.inspect}. matrix merge reads schema 2.x. " \
+                       "Run that job again with Mutineer 2.x (--matrix --format json)")
         end
         summary = doc["summary"]
-        return if summary.is_a?(Hash) && summary["id_format"] == Reporter::ID_FORMAT
+        return if summary.is_a?(Hash) && summary["id_format"] == MutantId::FORMAT
 
-        check.refuse("does not have summary.id_format #{Reporter::ID_FORMAT}. " \
+        check.refuse("does not have summary.id_format #{MutantId::FORMAT}. " \
                      "Run it again with this version of Mutineer")
       end
     end

@@ -24,8 +24,8 @@ class MatrixMergeTest < Minitest::Test
     index = tests.each_with_index.to_h
     test_json = ->(test) { { "file" => test[0], "name" => test[1], "id" => test[2] } }
     {
-      "schema_version" => "1.12",
-      "summary" => { "id_format" => 2, "total" => rows.size, "score" => 100.0 },
+      "schema_version" => "2.0",
+      "summary" => { "id_format" => 3, "total" => rows.size, "score" => 100.0 },
       "survivors" => [],
       "matrix" => {
         "complete" => rows.all? { |_id, _killers, complete| complete },
@@ -120,7 +120,7 @@ class MatrixMergeTest < Minitest::Test
     assert_equal %w[schema_version merged_matrix summary matrix], doc.keys
     assert_equal Mutineer::Reporter::SCHEMA_VERSION, doc["schema_version"]
     assert_equal true, doc["merged_matrix"]
-    assert_equal({ "id_format" => 2 }, doc["summary"])
+    assert_equal({ "id_format" => 3 }, doc["summary"])
     assert_equal %w[complete tests mutants blind redundant], doc["matrix"].keys
     assert_empty err
   end
@@ -240,11 +240,13 @@ class MatrixMergeTest < Minitest::Test
                                     %(matrix.tests[0].id "", which should be a non-empty string)],
       "a row that is not an object" => [bad { |d| d["matrix"]["mutants"] = [1] }, "matrix.mutants[0] 1, which should be an object"],
       "tests that are not a list" => [bad { |d| d["matrix"]["tests"] = {} }, "matrix.tests {}, which should be a list"],
-      "a report older than the matrix" => [bad { |d| d["schema_version"] = "1.4" }, %(schema_version "1.4")],
-      "a 2.0 report" => [bad { |d| d["schema_version"] = "2.0" }, %(schema_version "2.0")],
-      "old-format ids" => [bad { |d| d["summary"].delete("id_format") }, "does not have summary.id_format 2"],
-      "a summary that is a list" => [bad { |d| d["summary"] = [] }, "does not have summary.id_format 2"],
-      "a summary that is text" => [bad { |d| d["summary"] = "2" }, "does not have summary.id_format 2"],
+      "a 1.x report" => [bad { |d| d["schema_version"] = "1.13" },
+                         %(has schema_version "1.13". matrix merge reads schema 2.x. ) +
+                         "Run that job again with Mutineer 2.x (--matrix --format json)"],
+      "a later major" => [bad { |d| d["schema_version"] = "3.0" }, %(schema_version "3.0")],
+      "old-format ids" => [bad { |d| d["summary"].delete("id_format") }, "does not have summary.id_format 3"],
+      "a summary that is a list" => [bad { |d| d["summary"] = [] }, "does not have summary.id_format 3"],
+      "a summary that is text" => [bad { |d| d["summary"] = "2" }, "does not have summary.id_format 3"],
       "a document that is not an object" => [[], "is not a Mutineer JSON report"]
     }.each do |label, (doc, message)|
       assert_report_refused(doc, message, label: label)
@@ -281,9 +283,9 @@ class MatrixMergeTest < Minitest::Test
     assert_equal [A, unnamed], report.tests
   end
 
-  # Schema 1.5 added the matrix, and later 1.x minors only add keys.
-  def test_every_1_x_schema_from_1_5_is_read
-    %w[1.5 1.9 1.10 1.13].each do |version|
+  # Every 2.x report can hold the matrix, and later 2.x minors only add keys.
+  def test_every_2_x_schema_is_read
+    %w[2.0 2.1 2.10].each do |version|
       report = Mutineer::MatrixMerge::Report.from_doc("in.json", bad { |d| d["schema_version"] = version })
       assert_equal [["lib/m1.rb", "m1"]], report.rows.map { |row| [row[:file], row[:id]] }, version
     end
@@ -305,6 +307,14 @@ class MatrixMergeTest < Minitest::Test
     err = StringIO.new
     assert_equal 2, Mutineer::MatrixMerge.run(["--frobnicate", "a.json"], out: StringIO.new, err: err)
     assert_includes err.string, "invalid option: --frobnicate"
+  end
+
+  # OptionParser's own --version knows no version here and exits 1.
+  def test_version_prints_the_version_and_exits_zero
+    out = StringIO.new
+    exit_error = assert_raises(SystemExit) { Mutineer::MatrixMerge.run(["--version"], out: out, err: StringIO.new) }
+    assert_equal 0, exit_error.status
+    assert_equal "#{Mutineer::VERSION}\n", out.string
   end
 
   def test_no_report_is_a_usage_error

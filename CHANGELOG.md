@@ -78,6 +78,8 @@ All notable changes to this project are documented here. The format is based on
     the baseline to the `--baseline` flag of the gate job.
 13. A job that uses `--baseline` with `--only` no longer fails on a score
     drop. Remove `--only` from the job if it must check the score.
+14. A job that runs `mutineer matrix merge` must make each report with
+    Mutineer 2.x. `matrix merge` refuses a report from 1.x with exit 2.
 
 ### Added
 
@@ -185,6 +187,9 @@ All notable changes to this project are documented here. The format is based on
   (`~> 2.0`). A gem below 2.0.0, from the `version` input or from the Gemfile
   (with `use-bundler: true`), stops the step with exit 2 and an error that
   names `davidteren/mutineer@v1`. A 2.0 prerelease runs.
+- **Breaking: `mutineer matrix merge` reads 2.x reports only (#690).**
+  A 1.x report exits 2, because its mutant ids have another format. The message says to run that job again
+  with Mutineer 2.x. `mutineer matrix merge --version` now prints the version and exits 0. It exited 1.
 - **Docs name `--strategy full_reload` for a mutant in a block that a class macro of another file stored (#507).**
   A daemon run with that strategy builds the calling class again, so the mutant gets a verdict.
   A mutant on a line that runs only at load stays `ran_at_load` (#669).

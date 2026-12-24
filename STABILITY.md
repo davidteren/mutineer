@@ -189,6 +189,7 @@ Issue #284 is the gate for the 2.0 release.
   No run warns about this bump.
   The schema page already says a breaking change bumps the major version.
   1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`; 1.12.0 adds the merged kill matrix of `mutineer matrix merge` as `1.13`.
+  In 2.0 `matrix merge` reads 2.x reports only: a 1.x report exits 2.
 - **`--baseline` fails an incomplete run.** Documented only.
   In 1.x a `--baseline` run with no `--threshold` exits 0 when most mutants errored.
   In 2.0 it exits 3.

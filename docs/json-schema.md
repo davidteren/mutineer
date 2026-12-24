@@ -715,15 +715,15 @@ A candidate that did not re-parse has no row, and its repeats are not in the cou
 
 ## Merged kill matrix (`mutineer matrix merge`)
 
-Added in schema `1.13` (#690). `mutineer matrix merge REPORT.json...` reads the `--format json` reports of
+Added in Mutineer 1.12.0 as schema `1.13` (#690). In 2.0 the merged document reports `2.0`. `mutineer matrix merge REPORT.json...` reads the `--format json` reports of
 `--matrix` runs over different sources, such as CI jobs that each mutate part of the project, and prints
 one document on stdout. It writes no file.
 
 ```jsonc
 {
-  "schema_version": "1.13",
+  "schema_version": "2.0",
   "merged_matrix": true,
-  "summary": { "id_format": 2 },
+  "summary": { "id_format": 3 },
   "matrix": { /* complete, tests[], mutants[], blind[], redundant[], as in `matrix` above */ }
 }
 ```
@@ -762,7 +762,8 @@ empty matrix.
   one file that lists it twice.
 - a report has no `matrix` block (run it with `--matrix --format json`).
 - a report is itself a merged document. Merge the reports it came from instead.
-- a report's `schema_version` is older than `1.5` or is not `1.x`, or its `summary.id_format` is not `2`.
+- a report's `schema_version` is not `2.x`, or its `summary.id_format` is not `3`. A report from Mutineer 1.x
+  is refused: run that job again with 2.x.
 - a report's matrix is malformed: a field has the wrong type, a `killed_by` index is outside `tests[]` or
   names one killer twice, a test is listed twice in `tests[]`, or a `blind[]` or `redundant[]` entry is not
   in `tests[]`.
