@@ -1,0 +1,19 @@
+docs/ci.md
+  s_3025ed3e57b064::t_89d099f237e2d5 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "604906b4d7380dbeadbe3848d315a7155c14b0d0",
+  "prompts": {},
+  "sessions": {
+    "s_3025ed3e57b064": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "54901527-4192-4b4b-bf9e-1c86eea143dc",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
