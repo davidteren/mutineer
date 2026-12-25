@@ -135,7 +135,14 @@ inputs:
     required: false
     default: "false"
   version:
-    description: "Gem version to install when use-bundler is false (default: latest)."
+    description: >-
+      Gem version to install when use-bundler is false (default: the newest
+      2.x gem). The v2 Action runs only mutineer 2.x: when the version input
+      or, with use-bundler, the Gemfile gives a gem below 2.0.0, the run
+      stops with exit 2. Use davidteren/mutineer@v1 for mutineer 1.x. On a
+      self-hosted runner, the mutineer command runs the newest installed gem,
+      not this input (issue #693): uninstall the other gem, or set use-bundler
+      to true.
     required: false
     default: ""
 
@@ -159,11 +166,9 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
       run: |
-        if [ -n "$VERSION" ]; then
-          gem install mutineer -v "$VERSION" --no-document
-        else
-          gem install mutineer --no-document
-        fi
+        # A blank version installs the newest 2.x gem: the v2 Action runs
+        # only 2.x (#633). The run step stops on a 1.x gem.
+        gem install mutineer -v "${VERSION:-~> 2.0}" --no-document
 
     - name: Run mutineer
       id: run
@@ -263,6 +268,28 @@ runs:
           runner=(bundle exec mutineer)
         else
           runner=(mutineer)
+        fi
+
+        # The v2 Action runs only mutineer 2.x (#633). A 1.x gem has another
+        # contract (exit codes, config, ids), so stop before it runs. The
+        # version input or the Gemfile (with use-bundler) can select one.
+        # A prerelease of 2.0 counts as 2.0. The floor checks below reuse
+        # gem_ver. Only the last version token counts, so a notice or a name
+        # before it cannot hide a 1.x gem. A probe that gives no version
+        # warns: the 2.x check cannot run then.
+        gem_ver="$("${runner[@]}" --version 2>/dev/null || echo 0)"
+        gem_ver="$(ruby -e 'print(ARGV[0].scan(/\d+(?:\.[0-9A-Za-z]+)+/).last || "0")' -- "$gem_ver" 2>/dev/null || echo 0)"
+        if [ "$gem_ver" = "0" ]; then
+          echo "::warning::mutineer: could not read the gem version from 'mutineer --version', so the Action cannot check that it runs mutineer 2.x."
+        fi
+        if [ "$gem_ver" != "0" ] && ! ruby -e 'v = ARGV[0]; exit(Gem::Version.correct?(v) && Gem::Version.new(v).release >= Gem::Version.new("2.0.0") ? 0 : 1)' -- "$gem_ver" 2>/dev/null; then
+          if [ "$USE_BUNDLER" = "true" ]; then
+            pin_hint="pin a 2.x gem in the Gemfile."
+          else
+            pin_hint="leave the 'version' input blank, or set it to a 2.x version."
+          fi
+          echo "::error::mutineer: resolved mutineer $gem_ver, but the v2 Action runs only mutineer 2.x. Use davidteren/mutineer@v1 for mutineer 1.x, or $pin_hint"
+          usage_exit
         fi
 
         # Prints a setting resolved by the installed CLI (#394). `mutineer
@@ -505,8 +532,9 @@ runs:
         # Gemfile picks the version, so assert the floor whenever this run
         # relies on action-supplied scoping — a 0.x gem would either reject
         # --no-since or silently compare cross-denominator baseline scores.
-        if [ -n "$NO_SINCE" ] || [ -n "${AUTO_SINCE:-}" ]; then
-          gem_ver="$("${runner[@]}" --version 2>/dev/null || echo 0)"
+        # A probe that gave no version (gem_ver 0, warned above) skips the
+        # floor, so the run shows the CLI's own error.
+        if [ "$gem_ver" != "0" ] && { [ -n "$NO_SINCE" ] || [ -n "${AUTO_SINCE:-}" ]; }; then
           # Gem output goes into a workflow command: escape %, CR and LF.
           safe_ver="${gem_ver//%/%25}"; safe_ver="${safe_ver//$'\r'/%0D}"; safe_ver="${safe_ver//$'\n'/%0A}"
           # Gem::Version, not sort -V: exact gem semantics (prereleases
@@ -531,6 +559,34 @@ runs:
             usage_exit
           fi
         fi
+
+        # Bash expands a glob in `test` and keeps it as typed when it matches
+        # no file. The CLI then gets the glob. Mutineer 1.9.0 and later expand
+        # it; an older gem fails with "no such file" and no version hint
+        # (#646). An existing file is never a glob, as in the CLI, which
+        # expands a leading ~ before it checks. A failed --version probe
+        # (gem_ver 0) skips the check: the run then shows the CLI's own error.
+        # No run reaches this error now: the 2.x check above stops an older gem
+        # first. So no test compares these marks with the CLI's
+        # (Pairing::TEST_GLOB_MARK).
+        # shortcut: copies the CLI's glob marks, because an older gem cannot
+        # answer; #568 deletes this check.
+        for t in $TESTS; do
+          case "$t" in
+            *[\*\?\[\{]*)
+              if ruby -e 'path, v = ARGV
+                exists = begin; File.exist?(File.expand_path(path)); rescue ArgumentError; false; end
+                old = v != "0" && Gem::Version.correct?(v) && Gem::Version.new(v) < Gem::Version.new("1.9.0")
+                exit(!exists && old ? 0 : 1)' -- "$t" "$gem_ver" 2>/dev/null; then
+                SAFE_T="${t//%/%25}"
+                SAFE_T="${SAFE_T//$'\r'/%0D}"
+                SAFE_T="${SAFE_T//$'\n'/%0A}"
+                echo "::error::mutineer: resolved mutineer $gem_ver, but the glob '$SAFE_T' in the 'test' input matched no file, so mutineer gets the glob as typed, and a glob needs mutineer 1.9.0 or later. Upgrade the gem (the 'version' input, or the Gemfile with use-bundler), or list the test files."
+                usage_exit
+              fi
+              ;;
+          esac
+        done
 
         echo "::group::mutineer ${args[*]}"
         set +e

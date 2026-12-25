@@ -190,7 +190,7 @@ module Mutineer
         verify_cached_clean(after_fork: after_fork,
                             test_paths: checked.reject { |test| recapture.include?(relativize(test)) })
         verify_combined_clean(after_fork: after_fork)
-        warn_unchecked("coverage cache", checked.size)
+        warn_unchecked("coverage cache", checked, recaptured: recapture)
         save
         true
       end
@@ -445,6 +445,7 @@ module Mutineer
         # Same bit as {#compute_digest}. A partial plan must not reuse a map
         # captured under another strategy.
         digest.update("strategy\0full_reload\0") if @full_reload
+        digest.update("revision\0#{CAPTURE_REVISION}\0")
         digest_test_seed(digest)
         digest.hexdigest
       end

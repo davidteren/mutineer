@@ -299,10 +299,18 @@ class CallSuperclassReloadTest < Minitest::Test
         "Other::Base = ::Mutineer::ReloadGuards.kept_constant(Other, :Base) { Struct.new(:v) }\n",
       "Other::Base = Struct.new(:v)\nclass User < Base\nend\n" =>
         "Other::Base = ::Mutineer::ReloadGuards.kept_constant(Other, :Base) { Struct.new(:v) }\n",
-      # The builder with an argument that is not a literal keeps its text (#575).
+      # A builder whose argument is a constant is kept too, when the file does
+      # not build that constant again, or keeps it (#575).
       "Fields = Struct.new(:v)\nBaseRow = Class.new(Fields)\nclass Row < BaseRow\nend\n" =>
         "Fields = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :Fields) { Struct.new(:v) }\n" \
-        "BaseRow = Class.new(Fields)\n"
+        "BaseRow = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :BaseRow) { Class.new(Fields) }\n",
+      "BaseRow = Struct.new(*FIELDS)\nclass Row < BaseRow\nend\n" =>
+        "BaseRow = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :BaseRow) { Struct.new(*FIELDS) }\n",
+      "AppError = Class.new(StandardError)\n" =>
+        "AppError = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :AppError) " \
+        "{ Class.new(StandardError) }\n",
+      "Helpers = Module.new\n" =>
+        "Helpers = ::Mutineer::ReloadGuards.kept_constant(::Module.nesting.first, :Helpers) { Module.new }\n"
     }.each do |code, expected|
       rewritten = Mutineer::JobPlan.keep_live_superclasses(code)
       assert_includes rewritten, expected, code
@@ -327,11 +335,13 @@ class CallSuperclassReloadTest < Minitest::Test
      "Cell = Struct.new(:x)\nA, Cell = 1, 2\n",
      # AE14, R16: no call superclass and no literal builder constant.
      "class A < B\nend\nX = 1\nY = build\n",
-     # Fail closed: only a Struct.new, Data.define or Class.new with literal
-     # arguments is kept. A builder method of the file, or an argument that can
-     # name a class the file builds again, would keep a stale class.
+     # Fail closed: only a Struct.new, Data.define, Class.new or Module.new
+     # whose arguments are literals or constants is kept (#575). A builder
+     # method of the file, or an argument that calls a method or reads a
+     # local, would keep a stale class.
      "BaseRow = build_base\nclass Row < BaseRow\nend\n",
-     "BaseRow = Struct.new(*FIELDS)\nclass Row < BaseRow\nend\n",
+     "BaseRow = Struct.new(*build_fields)\nclass Row < BaseRow\nend\n",
+     "BaseRow = Class.new(base)\nclass Row < BaseRow\nend\n",
      "BaseRow = Struct.new(:v, &BLOCK)\nclass Row < BaseRow\nend\n",
      "BaseRow = Factory.new(:v)\nclass Row < BaseRow\nend\n",
      # A path whose parent is not a constant would run that parent twice.
@@ -388,6 +398,10 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_same String, Mutineer::ReloadGuards.kept_constant(nil, :String) { fresh }
     # Only the named scope counts, not a top-level class of the same name.
     assert_same fresh, Mutineer::ReloadGuards.kept_constant(scope, :String) { fresh }
+    # A live module of a Module.new is kept too (#575).
+    helpers = Module.new
+    scope.const_set(:Helpers, helpers)
+    assert_same helpers, Mutineer::ReloadGuards.kept_constant(scope, :Helpers) { Module.new }
   end
 
   # #503, test the rule (R7 of the plan): discovery marks every def that the
@@ -555,11 +569,40 @@ class CallSuperclassReloadTest < Minitest::Test
   # #529: the JSON report counts each such mutant in `summary.unplaceable` and
   # lists it in `unplaceable[]`, so it has its place in the unrun share.
   def test_the_report_counts_a_definition_a_second_load_skips
+    doc, count = reload_json_report("or_constant.rb", "or_constant_test.rb")
+    assert_operator count, :>=, 5
+      assert_equal count, doc["summary"]["unplaceable"]
+      assert_equal count, doc["unplaceable"].size
+    assert_equal %w[BlockedCell#three? GuardedCell#two? NegatedCell#five? OrCell#one? StatedCell#four?],
+                 doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
+  end
+
+  # #573: the other guard forms. Under reload each method a second load skips
+  # is `unplaceable`, and the report counts it. A platform guard reloads as
+  # usual. Redefine places and kills every method.
+  def test_reload_marks_the_other_guard_forms_unplaceable
+    [["guard_forms.rb", "guard_forms_test.rb", %w[GuardFive#five? GuardOne#one? GuardThree#three? GuardTwo#two?]],
+     ["guard_return.rb", "guard_return_test.rb", %w[GuardFour#four?]],
+     ["guard_return_else.rb", "guard_return_else_test.rb", %w[GuardEight#eight?]]].each do |source, test, skipped|
+      doc, count = reload_json_report(source, test)
+      assert_operator count, :>=, skipped.size
+      assert_equal count, doc["summary"]["unplaceable"]
+      assert_equal skipped, doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
+      redefine = run_strategy("redefine", sources: [source], test: test)
+      assert_equal ["killed"], redefine.values.flatten.uniq, source
+    end
+    reload = run_strategy("reload", sources: %w[guard_forms.rb], test: "guard_forms_test.rb")
+    assert_equal ["killed"], reload.fetch("GuardSix#six?").uniq
+  end
+
+  # @return [Array(Hash, Integer)] the JSON report of a reload run of one
+  #   source, and the number of its `unplaceable` results.
+  def reload_json_report(source, test)
     Dir.mktmpdir("mutineer-or-constant") do |cache|
       script = <<~RUBY
         require "mutineer"
         require "stringio"
-        config = Mutineer::Config.new(sources: ["or_constant.rb"], tests: ["or_constant_test.rb"],
+        config = Mutineer::Config.new(sources: [#{source.inspect}], tests: [#{test.inspect}],
                                       strategy: "reload", project_root: #{ROOT.inspect},
                                       cache_dir: #{cache.inspect}, jobs: 1)
         agg, source_map = Mutineer::Runner.execute(config)
@@ -570,20 +613,16 @@ class CallSuperclassReloadTest < Minitest::Test
       RUBY
       out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", "-e", script, chdir: ROOT)
       assert status.success?, err
-      doc = JSON.parse(out.lines[-2])
-      count = Integer(out.lines.last)
-      assert_operator count, :>=, 5
-      assert_equal count, doc["summary"]["unplaceable"]
-      assert_equal count, doc["unplaceable"].size
-      assert_equal %w[BlockedCell#three? GuardedCell#two? NegatedCell#five? OrCell#one? StatedCell#four?],
-                   doc["unplaceable"].map { |entry| entry["subject"] }.uniq.sort
+      [JSON.parse(out.lines[-2]), Integer(out.lines.last)]
     end
   end
-
 
   # #528: each builder block text and whether reload may run it again on the
   # live class (`Project.rerunnable_block?`). The second value of a true row
   # is the method the load-twice test checks.
+  # A builder constant in the block counts only with literal arguments: the
+  # test has no `unkept_constant_names`, so `Class.new(Base)` could name a
+  # class the file builds again (#575).
   RERUNNABLE_BLOCKS = {
     "" => [true, nil],
     "def a; end" => [true, "K.instance_method(:a)"],
@@ -601,6 +640,9 @@ class CallSuperclassReloadTest < Minitest::Test
     "ZERO = 1" => [true, nil],
     "KEYS = OPTIONS.filter_map(&:key).freeze" => [true, nil],
     "Inner = Struct.new(:b) do\n    alias_method :c, :b\n  end" => [true, nil],
+    "H = Module.new" => [true, nil],
+    "Inner = Class.new(Base)" => [false],
+    "Inner = Class.new(StandardError)" => [false],
     "class Z\n    def z; end\n  end" => [true, "Z.instance_method(:z)"],
     "module self::Calc\n    def self.p = 1\n  end" => [true, "K::Calc.method(:p)"],
     "class << self\n    def s; end\n  end" => [true, "K.method(:s)"],
@@ -842,11 +884,226 @@ class CallSuperclassReloadTest < Minitest::Test
     assert_equal reload, fresh
   end
 
+  # #655: code outside the file called the stored lambda at boot, so `GRow`
+  # is set before the mutant loads and the `||=` would not build the mutated
+  # class (a false survivor). The guard before the store raises, and the
+  # mutant scores `error` with the #655 text. Redefine kills it.
+  def test_reload_scores_error_when_boot_code_called_the_stored_lambda
+    doc = run_report("reload", sources: %w[lambda_or_boot.rb], test: "lambda_or_boot_test.rb")
+    refute_empty doc["rows"]["GRow#big?"]
+    assert_equal ["error"], doc["rows"]["GRow#big?"].uniq
+    assert(doc["details"].all? { |detail| detail.match?(/GRow is already set.*G_BUILD.*#655/m) }, doc["details"].inspect)
+    redefine = run_strategy("redefine", sources: %w[lambda_or_boot.rb], test: "lambda_or_boot_test.rb")
+    assert_equal ["killed"], redefine["GRow#big?"].uniq
+  end
+
+  # #655: the mechanism. The reload text of a mutant in the stored lambda
+  # holds the guard directly before the store, and that of a mutant outside
+  # it does not, also with a reach probe. Each text parses and keeps the
+  # line count of the source.
+  def test_the_reload_text_guards_a_constant_the_stored_lambda_builds
+    source = File.binread(File.join(ROOT, "lambda_or_boot.rb"))
+    inside = [source.index("v > 1") + 2, ">="]
+    outside = [source.index("(:a)") + 2, "b"]
+    [[inside, true], [outside, false]].each do |(at, replacement), guarded|
+      mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: replacement, operator: "test")
+      mutated = source.byteslice(0...at) + replacement + source.byteslice((at + 1)..)
+      [nil, "/tmp/mutineer-reach"].each do |reach_path|
+        code, = Mutineer::JobPlan.reload_code(mutated, mutation, nil, source, reach_path: reach_path, reach_key: "k1")
+        assert_equal guarded, code.include?('raise_built("GRow", "G_BUILD") if defined?(GRow)); G_BUILD ='), code
+        assert_empty Prism.parse(code).errors, code
+        assert_equal source.lines.size, code.lines.size
+      end
+    end
+  end
+
+  # #655: the guard text names a path write and a path store as written, and
+  # works inside a module body. Each text parses and keeps the line count.
+  def test_the_reload_guard_names_a_path_write_and_a_store_in_a_module
+    { "module M; end\nM::F = -> { M::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
+      "module M\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X)); F =',
+      "module M; end\nM::F = -> { M::\n  X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
+      "module M; end\nM::F = -> { M:: # c\n  X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("M::X", "M::F") if defined?(M::X)); M::F =',
+      "::F = -> { ::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("::X", "::F") if defined?(::X)); ::F =',
+      "module SelfX; F = -> { self::X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("self::X", "F") if defined?(self::X)); F =',
+      "module SelfF; self::F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }; nil; end\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("X", "self::F") if defined?(X)); self::F =',
+      "module LVar; end\nm = LVar; m::F = -> { LVar::X ||= Struct.new(:v) { def big? = v > 1 } }\n" =>
+        '(::Mutineer::ReloadGuards.raise_built("LVar::X", "F") if defined?(LVar::X)); m::F =' }.each do |source, guard|
+      at = source.index("v > 1") + 2
+      mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
+      mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
+      code, = Mutineer::JobPlan.reload_code(mutated, mutation, nil, source)
+      assert_includes code, guard
+      assert_empty Prism.parse(code).errors, code
+      assert_equal source.lines.size, code.lines.size
+    end
+  end
+
+  # #655: the hook-def path ({JobPlan.hook_mutant}) gets the guard too, at
+  # the store, whether the hook call comes after the store or before it (then
+  # the added def text moves the store). Discovery gives no such subject:
+  # a file with a concern hook call has no deferred `||=` (#655). So the
+  # test sets the hook call by hand.
+  def test_the_reload_text_of_a_hook_def_guards_a_constant_the_stored_lambda_builds
+    guard = '(::Mutineer::ReloadGuards.raise_built("X", "F") if defined?(X)); F ='
+    { "module HookAfter\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" => "Struct.new(:v)",
+      "HookBefore = Struct.new(:a) do\n  F = -> { X ||= Struct.new(:v) { def big? = v > 1 } }\n  nil\nend\n" =>
+        "Struct.new(:a)" }.each do |source, hook_text|
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "hook.rb")
+        File.write(path, source)
+        subject = Mutineer::Project.discover([path]).find { |s| s.name == :big? }
+        hook_at = source.index(hook_text)
+        nodes = [Prism.parse(source).value]
+        nodes.concat(nodes.shift.compact_child_nodes) until nodes.first.is_a?(Prism::CallNode) && nodes.first.location.start_offset == hook_at
+        subject.reload_hook_call = nodes.first
+        at = source.index("v > 1") + 2
+        mutation = Mutineer::Mutation.new(start_offset: at, end_offset: at + 1, replacement: ">=", operator: "test")
+        mutated = source.byteslice(0...at) + ">=" + source.byteslice((at + 1)..)
+        code, hook_def = Mutineer::JobPlan.reload_code(mutated, mutation, subject, source)
+        refute_nil hook_def
+        assert_includes code, guard
+        assert_includes code, "::Mutineer::ConcernBlocks.store_hook_def do"
+        assert_empty Prism.parse(code).errors, code
+      end
+    end
+  end
+
+  # #655: test the rule, not the example. For every mutant of the stored-lambda
+  # fixtures, the reload text parses and keeps the line count of the source.
+  def test_every_stored_lambda_mutant_has_a_reload_text_that_parses
+    %w[lambda_or_builder.rb lambda_or_boot.rb].each do |file|
+      path = File.join(ROOT, file)
+      source = File.binread(path)
+      Mutineer::Project.discover([path]).each do |subject|
+        Mutineer::MutatorRegistry::ALL.each_value do |operator|
+          operator.new.mutations_for(subject, source).each do |mutation|
+            mutated = source.byteslice(0...mutation.start_offset) + mutation.replacement +
+                      source.byteslice(mutation.end_offset..)
+            code, = Mutineer::JobPlan.reload_code(mutated, mutation, subject, source)
+            assert_empty Prism.parse(code).errors, "#{file} #{mutation.inspect}"
+            assert_equal source.lines.size, code.lines.size, "#{file} #{mutation.inspect}"
+          end
+        end
+      end
+    end
+  end
+
+  # #664: a constant written in `class << self` inside a def is built again on
+  # each call, so reload does not keep it. A kept `Cell` made the second call
+  # return the first class, and `refute_same` killed a mutant the weak test
+  # cannot see (a false kill).
+  def test_reload_does_not_keep_a_constant_written_inside_a_def
+    text = File.read(File.join(ROOT, "def_singleton_constant.rb"))
+    refute_match(/ReloadGuards\.\w+\([^()]*, :Cell[,)]/, Mutineer::JobPlan.keep_live_superclasses(text))
+    reload = run_strategy("reload", sources: %w[def_singleton_constant.rb], test: "def_singleton_constant_test.rb")
+    fresh = run_strategy("reload", sources: %w[def_singleton_constant.rb], test: "def_singleton_constant_test.rb",
+                                   test_command: "#{RbConfig.ruby} %{files}")
+    assert_equal fresh, reload
+    assert_includes reload["DefSingletonFactory.double"], "survived"
+  end
+
+  # #575, change 1b: a builder block runs again only when each builder
+  # constant in it has literal arguments. `ArgInner = Class.new(ArgInnerBase)`
+  # names a class the file builds again, so its block does not run again and
+  # `big?` is `unplaceable` (counted). `ArgInnerHelpers = Module.new` has no
+  # argument, so its block runs again on the live class and keeps the live
+  # module that another file holds.
+  def test_reload_runs_a_builder_block_again_only_with_literal_inner_builders
+    { "builder_argument_inner" => ["ArgInnerRow", true], "builder_argument_inner_module" => ["ArgInnerModRow", false] }
+      .each do |name, (row, unplaceable)|
+        text = File.read(File.join(ROOT, "#{name}.rb"))
+        assert_equal !unplaceable, Mutineer::JobPlan.keep_live_superclasses(text).include?("reopened_constant(::Module.nesting.first, :#{row},"), name
+        subject = Mutineer::Project.discover([File.join(ROOT, "#{name}.rb")]).find { |s| s.qualified_name == "#{row}#big?" }
+        assert_equal unplaceable, subject.unplaceable?("reload"), name
+        sources = ["#{name}.rb", "#{name}_holders.rb"]
+        reload = run_strategy("reload", sources: sources, test: "#{name}_test.rb")
+        fresh = run_strategy("reload", sources: sources, test: "#{name}_test.rb", test_command: "#{RbConfig.ruby} %{files}")
+        # An `unplaceable` mutant is counted and out of the score; any other
+        # reload verdict must be the fresh-process verdict.
+        expected = unplaceable ? fresh.transform_values { |statuses| statuses.map { "unplaceable" } } : fresh
+        assert_equal expected, reload, name
+        refute_includes fresh.values.flatten, "unplaceable", name
+      end
+  end
+
+  # #575, probes a to d: a builder whose arguments are constants is kept, so
+  # another file that holds the class sees the mutant, and reload scores what
+  # a fresh process scores. Before #575 each one was built again on reload.
+  BUILDER_ARGUMENT_PROBES = {
+    "builder_argument_a" => ["kept_constant(::Module.nesting.first, :AError)", "survived"],
+    "builder_argument_b" => ["reopened_constant(::Module.nesting.first, :BConfig,", "killed"],
+    "builder_argument_c" => ["reopened_constant(::Module.nesting.first, :CRow,", "killed"],
+    "builder_argument_d" => ["reopened_constant(::Module.nesting.first, :DHelpers,", "killed"],
+    "builder_argument_e" => ["reopened_constant(::Module.nesting.first, :ERow,", "killed"],
+    "builder_argument_f" => ["reopened_constant(::Module.nesting.first, :FRow,", "killed"],
+    # PR #711: a computed `const_set` in a builder block, or on a parameter,
+    # leaves a builder with literal arguments kept, as before #575.
+    "builder_argument_g" => ["reopened_constant(::Module.nesting.first, :GRow,", "killed"],
+    "builder_argument_h" => ["reopened_constant(::Module.nesting.first, :HRow,", "killed"],
+    # A top-level `class Struct` reopens the core class and shadows nothing.
+    "builder_argument_j" => ["reopened_constant(::Module.nesting.first, :JRow,", "killed"]
+  }.freeze
+
+  def test_reload_keeps_a_builder_whose_arguments_are_constants
+    BUILDER_ARGUMENT_PROBES.each do |name, (guard, status)|
+      assert_includes Mutineer::JobPlan.keep_live_superclasses(File.read(File.join(ROOT, "#{name}.rb"))), guard, name
+      sources = ["#{name}.rb", "#{name}_holders.rb"]
+      reload = run_strategy("reload", sources: sources, test: "#{name}_test.rb")
+      fresh = run_strategy("reload", sources: sources, test: "#{name}_test.rb", test_command: "#{RbConfig.ruby} %{files}")
+      assert_equal fresh, reload, name
+      assert_equal [status], reload.values.flatten.uniq, name
+    end
+  end
+
+  # PR #711, probe i: a computed `const_set` in a builder block writes into
+  # the named new class, so reload does not keep a builder written into it
+  # by name. A kept `IOuter::Inner` was the replacing module, and its block
+  # ran again on it: a false kill that a fresh process does not give.
+  def test_reload_does_not_keep_a_builder_a_builder_block_const_set_may_replace
+    text = File.read(File.join(ROOT, "builder_argument_i.rb"))
+    refute_match(/ReloadGuards\.\w+\([^()]*, :Inner[,)]/, Mutineer::JobPlan.keep_live_superclasses(text))
+    sources = %w[builder_argument_i.rb builder_argument_i_holders.rb]
+    reload = run_strategy("reload", sources: sources, test: "builder_argument_i_test.rb")
+    fresh = run_strategy("reload", sources: sources, test: "builder_argument_i_test.rb", test_command: "#{RbConfig.ruby} %{files}")
+    # `IOuter.add` runs from the holders file, which reload does not load
+    # again, so only the builder's own subject is compared here.
+    assert_equal fresh["IOuter::Inner#big?"], reload["IOuter::Inner#big?"]
+    assert_equal ["survived"], reload["IOuter::Inner#big?"]
+  end
 
   # #533, R11, test the rule: a superclass that can name a class the file
   # builds again keeps its text (the same String comes back); any other call
   # superclass is wrapped as before.
   STALE_SUPERCLASSES = {
+    "const_set(:Base, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    "const_set(name, make)\nclass Q < Class.new(Base)\nend\n" => :as_written,
+    "Errs.const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :wrapped,
+    "const_set(name, make)\nclass Q < Class.new(StandardError)\nend\n" => :as_written,
+    "Object.const_set(name, make)\nclass Q < Class.new(::StandardError)\nend\n" => :as_written,
+    "class Object\nconst_set(name, make)\nend\nclass Q < DelegateClass(Array)\nend\n" => :as_written,
+    "module Errs\nObject.class_eval { const_set(name, make) }\nclass Q < Class.new(::StandardError)\nend\nend\n" => :as_written,
+    "module Errs\nklass.instance_exec { const_set(name, make) }\nend\nclass Q < Class.new(StandardError)\nend\n" => :as_written,
+    # The computed `const_set` may write `Errs::Class`, which the bare `Class` then reads.
+    "module Errs\nErrs.class_eval { const_set(name, make) }\nclass Q < Class.new(::StandardError)\nend\nend\n" => :as_written,
+    "module Errs\nErrs.class_eval { const_set(name, make) }\nend\nclass Q < Class.new(::StandardError)\nend\n" => :wrapped,
+    # A top-level computed `const_set` may write `Struct` itself.
+    "const_set(name, make)\nclass Q < Struct.new(:a)\nend\n" => :as_written,
+    # A `const_set` in a builder block writes into the new class (PR #711).
+    "Tags = Class.new do\nconst_set(name, 1)\nend\nclass Q < Struct.new(:a)\nend\n" => :wrapped,
+    # A `class Object` body in a builder block reopens the real `Object`.
+    "Tags = Class.new do\nclass Object\nconst_set(name, make)\nend\nend\nclass Q < Struct.new(:a)\nend\n" => :as_written,
+    "const_set(name, make)\nclass Q < Class.new(NS::Error)\nend\n" => :as_written,
+    "module Errs\nconst_set(name, make)\nclass Q < Class.new(StandardError)\nend\nend\n" => :as_written,
+    "module Errs\nconst_set(name, make)\nclass Q < Class.new(::StandardError)\nend\nend\n" => :as_written,
+    "class Q < Struct.new(:a)\nend\ndef self.reg(n) = const_set(n, Class.new)\n" => :as_written,
     "base = Struct.new(:v)\nclass Q < Class.new(base)\nend\n" => :as_written,
     "base = Struct.new(:v)\nclass Q < base.itself\nend\n" => :as_written,
     "class Q < Class.new(@base)\nend\n" => :as_written,
@@ -865,7 +1122,8 @@ class CallSuperclassReloadTest < Minitest::Test
     "def self.build_base = Struct.new(:a)\nclass Q < Class.new(Factory.public_send(name))\nend\n" => :as_written,
     "class Q < Class.new(Factory.public_send(name))\nend\n" => :wrapped,
     "BASE = :build_base\ndef self.build_base = Struct.new(:a)\nclass Q < method(BASE).call\nend\n" => :as_written,
-    "Fields = Struct.new(*NAMES)\nclass Q < Class.new(Fields)\nend\n" => :as_written,
+    "Fields = Struct.new(*build_names)\nclass Q < Class.new(Fields)\nend\n" => :as_written,
+    "Fields = Struct.new(*NAMES)\nclass Q < Class.new(Fields)\nend\n" => :wrapped,
     "Fields = build_fields\nclass Q < DelegateClass(Fields)\nend\n" => :as_written,
     "A, Fields = 1, Struct.new(:v)\nclass Q < Class.new(Fields)\nend\n" => :as_written,
     "Fields ||= Struct.new(:v)\nclass Q < Class.new(Fields)\nend\n" => :as_written,
@@ -899,15 +1157,28 @@ class CallSuperclassReloadTest < Minitest::Test
     end
   end
 
-  # #533: AE11. A superclass that reads a local, a method of the file, or a
-  # constant the file builds again, keeps its text, so a reload errors visibly
-  # with "superclass mismatch" instead of keeping a stale parent.
+  # #533: AE11. A superclass that reads a local or a method of the file keeps
+  # its text, so a reload errors visibly with "superclass mismatch" instead of
+  # keeping a stale parent.
   def test_reload_errors_on_a_superclass_that_can_name_a_rebuilt_class
-    %w[stale_superclass_local stale_superclass_method stale_superclass_constant].each do |name|
+    %w[stale_superclass_local stale_superclass_method].each do |name|
       doc = run_report("reload", sources: ["#{name}.rb"], test: "#{name}_test.rb")
       assert_equal ["error"], doc["rows"].values.flatten.uniq, name
       assert(doc["details"].all? { |detail| detail.include?("superclass mismatch") }, doc["details"].inspect)
     end
+  end
+
+  # #575: a builder whose splat reads a constant is kept now, so the superclass
+  # that reads it is kept too, and reload scores what a fresh process scores.
+  def test_reload_scores_a_superclass_that_reads_a_builder_with_a_constant_argument
+    sources = ["stale_superclass_constant.rb"]
+    rewritten = Mutineer::JobPlan.keep_live_superclasses(File.read(File.join(ROOT, sources.first)))
+    assert_includes rewritten, "kept_superclass(::Module.nesting.first, :ConstDeep)"
+    reload = run_strategy("reload", sources: sources, test: "stale_superclass_constant_test.rb")
+    fresh = run_strategy("reload", sources: sources, test: "stale_superclass_constant_test.rb",
+                                   test_command: "#{RbConfig.ruby} %{files}")
+    assert_equal fresh, reload
+    refute_includes reload.values.flatten, "error"
   end
 
   # #533: AE13, its first example. Reload keeps LiteralFields (#528), so

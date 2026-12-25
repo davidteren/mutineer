@@ -250,6 +250,7 @@ module Mutineer
         d.update("preloadedowners\0") if @preloaded_owners
         d.update("framework\0#{@framework}\0")
         d.update("strategy\0full_reload\0") if @full_reload
+        d.update("revision\0#{CAPTURE_REVISION}\0")
         digest_test_seed(d)
         d.hexdigest
       end

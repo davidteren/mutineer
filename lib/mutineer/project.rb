@@ -21,7 +21,8 @@ module Mutineer
       subjects = Array(paths).flat_map do |path|
         result = Parser.parse_file(path)
         visitor = SubjectVisitor.new(path, plain_path_calls(result.value), unkept_constant_names(result.value),
-                                     deferred_or_writes(result.value), macros: macros)
+                                     deferred_or_writes(result.value), guard_return_offset(result.value),
+                                     macros: macros)
         visitor.visit(result.value)
         visitor.promote_module_functions!
         # Macro subjects stay out of this pass. It reads each def node.
@@ -55,8 +56,25 @@ module Mutineer
 
     # The last names of the constants reload must not keep (#528): the names
     # the file writes more than once ({repeated_constant_names}), the names it
-    # can change again ({reshaped_constant_names}), and the names it writes in
-    # code that can run again ({rerun_constant_names}, #614). Discovery
+    # can change again ({reshaped_constant_names}), the names it writes in
+    # code that can run again ({rerun_constant_names}, #614), and the names of
+    # the builder constants whose constant argument names a constant the file
+    # builds again (#575): `Base = make_base; Row = Class.new(Base)` would keep
+    # a `Row` whose superclass is the first `Base`. That last part repeats
+    # until it finds no new name, so a chain (`A = Class.new(Base)`,
+    # `B = Class.new(A)`) is found too. A constant that `const_set` writes
+    # gets a new value on each load, so it is not kept ({rebuilt_names}); a
+    # `const_set` with a computed name may write any constant, so then no
+    # builder constant that reads a constant is kept, other than a core
+    # constant outside a class or module body ({rebuilt_constant?}), and none
+    # when that `const_set` may write into `Object` ({top_level_set?}). A
+    # builder that reload kept before #575 ({literal_builder?}) reads no
+    # constant and is still kept, as before. Any other builder is not kept
+    # when a computed `const_set` may write its own name
+    # ({overwritten_builder_names}). A builder is also not kept when
+    # its receiver may name a constant of the file ({shadowed_builder?}), or
+    # when it is a `Class.new(Parent)` whose `inherited` hook the file can
+    # change ({hooked_subclass?}). Discovery
     # ({SubjectVisitor}), {rebuilt_names} and the reload text
     # ({JobPlan.keep_live_superclasses}) all read this Set from the original
     # text, so a mutant cannot change which constants are kept.
@@ -64,15 +82,418 @@ module Mutineer
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Set<Symbol>]
     def self.unkept_constant_names(program)
-      repeated_constant_names(program) | reshaped_constant_names(program) | rerun_constant_names(program)
+      reshaped = reshaped_constant_names(program)
+      unkept = repeated_constant_names(program) | reshaped | rerun_constant_names(program)
+      builder_writes = []
+      set_names = Set.new
+      scoped = Set.new
+      opened = Set.new
+      reset = Set.new
+      nodes = [[program, false, nil, nil]]
+      while ((node, nested, lexical, receiver) = nodes.pop)
+        nodes.concat(write_children(node, nested).map { |child, inner| [child, inner, *child_scopes(node, child, lexical, receiver)] })
+        if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+          # A top-level `class Struct` reopens the core class and shadows nothing.
+          opened << node.constant_path.name unless core_constant?(node.constant_path, nested)
+          # A body with only defs (or none) resets nothing an `inherited` hook fills.
+          # Any other body (a BeginNode for `rescue`) counts, fail closed.
+          body = node.body
+          reset << node.constant_path.name unless body.nil? || (body.is_a?(Prism::StatementsNode) && body.body.all?(Prism::DefNode))
+        end
+        if CONSTANT_WRITES.any? { |type| node.is_a?(type) } && builder_call?(node.value)
+          builder_writes << [node, nested]
+          # Matched below against the computed targets. A literal builder stays kept, as before #575.
+          scoped << [node, write_scope(node, lexical, receiver)] unless literal_builder?(node.value)
+        elsif node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
+          name = set_constant_name(node)
+          name ? set_names << name : scoped << [nil, set_scope(node, receiver)]
+        end
+      end
+      unkept |= set_names
+      unkept |= overwritten_builder_names(scoped)
+      defs = rebuilt_names(program, unkept).first
+      unkept |= builder_writes.filter_map do |write, _|
+        defined_constant_name(write) if hooked_subclass?(write.value, reset, defs)
+      end
+      loop do
+        rebuilt = rebuilt_names(program, unkept).last
+        stale = builder_writes.select do |write, nested|
+          # A reshaped name counts for an argument (`FIELDS << :c` changes the fields), not the receiver.
+          kept_constant_write?(write, unkept) &&
+            (builder_reads?(write.value, rebuilt | reshaped, nested) || shadowed_builder?(write.value, rebuilt, opened))
+        end
+        break if stale.empty?
+
+        unkept |= stale.map { |write, _| defined_constant_name(write) }
+      end
+      unkept
     end
+
+    # The names of the builder constants that a `const_set` with a computed
+    # name may write again (#575): a kept first write would get the value of
+    # that later write. `pairs` holds a `[write, scope]` for each builder
+    # write and a `[nil, scope]` for each such `const_set`, where a scope is
+    # the last name of the namespace written into, `nil` for `Object` and
+    # `:any` for one this check cannot name. Equal last names count as a
+    # match, which can only leave out more constants. A write into the new
+    # class of a builder block ({NEW_CLASS_SCOPE}) may name any namespace but
+    # `Object`, as `X = Class.new do ... end` makes `X` that class, so it
+    # matches every scope but `nil`. A write into `Object`
+    # may also replace the builder (`Struct`) that any write calls, so it
+    # leaves out every builder constant in `pairs`, which holds no
+    # {literal_builder?}.
+    #
+    # @param pairs [Set<Array(Prism::Node, Symbol), Array(nil, Symbol)>]
+    # @return [Array<Symbol>]
+    def self.overwritten_builder_names(pairs)
+      targets = pairs.filter_map { |write, scope| [scope] if write.nil? }.flatten.to_set
+      return [] if targets.empty?
+
+      pairs.filter_map do |write, scope|
+        next unless write
+
+        defined_constant_name(write) if targets.include?(:any) || targets.include?(nil) || targets.include?(scope) ||
+                                        (targets.include?(NEW_CLASS_SCOPE) && !scope.nil?)
+      end
+    end
+    private_class_method :overwritten_builder_names
+
+    # Whether reload kept this builder before #575: a `Struct.new`,
+    # `Data.define` or `Class.new` (never a `Module.new`) whose arguments
+    # are all literals. Such a
+    # builder stays kept when a computed `const_set` may write its name
+    # ({overwritten_builder_names}), as it was before, so this change never
+    # builds again a class that a subclass in another file holds (PR #711).
+    #
+    # @param call [Prism::CallNode] a {builder_call?}.
+    # @return [Boolean]
+    def self.literal_builder?(call)
+      call.receiver.name != :Module && kept_builder?(call, literal_only: true)
+    end
+    private_class_method :literal_builder?
+
+    # Whether a kept `Class.new(Parent)` would skip a `Parent.inherited`
+    # hook that the file can change: the file defines an `inherited` method,
+    # or it opens a class named like a constant argument with a body that
+    # runs a statement other than a def, which may reset what the hook fills
+    # (`@children = []`, #575). Reload keeps the child without calling the
+    # hook again, so such a child is not kept.
+    #
+    # @param call [Prism::Node] the value of a builder constant write.
+    # @param opened [Set<Symbol>] the last names of the classes and modules
+    #   the file opens with such a body.
+    # @param defs [Set<Symbol>] the def names of {rebuilt_names}.
+    # @return [Boolean]
+    def self.hooked_subclass?(call, opened, defs)
+      return false unless call.receiver.name == :Class && call.arguments
+
+      defs.include?(:inherited) || call.arguments.arguments.any? { |argument| constant_reference?(argument) && opened.include?(argument.name) }
+    end
+    private_class_method :hooked_subclass?
+
+    # The children of `node` with whether each is inside a class or module
+    # body ({nested_children}), where the block of an {object_eval?} call and
+    # the parameters and body of an {object_eval?} def count as outside: they
+    # run with that receiver as `self`. The receiver and the arguments of the
+    # call run before, in the outer scope.
+    #
+    # @param node [Prism::Node]
+    # @param nested [Boolean] whether `node` is inside such a body.
+    # @return [Array<Array(Prism::Node, Boolean)>]
+    def self.write_children(node, nested)
+      children = nested_children(node, nested)
+      return children unless object_eval?(node)
+
+      children.map { |child, inner| [child, eval_part?(node, child) ? false : inner] }
+    end
+    private_class_method :write_children
+
+    # Whether `child` of an {object_eval?} node runs with its receiver as
+    # `self`: the block of the call, or any part of the def but its receiver.
+    #
+    # @param node [Prism::CallNode, Prism::DefNode]
+    # @param child [Prism::Node]
+    # @return [Boolean]
+    def self.eval_part?(node, child)
+      node.is_a?(Prism::DefNode) ? !child.equal?(node.receiver) : child.equal?(node.block)
+    end
+    private_class_method :eval_part?
+
+    # The namespaces of `child` of `node`, for {overwritten_builder_names}:
+    # the lexical one that a `X = v` writes into, and the `self` that a
+    # receiverless `const_set` writes into. A class or module body sets both
+    # to its last name (`nil` for `Object`); an {object_eval?} part sets
+    # `self` to `nil` for `Object` and `:any` for another receiver, a
+    # {named_eval?} part sets it to the receiver's last name, and the block
+    # of a {builder_call?} sets it to {NEW_CLASS_SCOPE}.
+    #
+    # @param node [Prism::Node]
+    # @param child [Prism::Node]
+    # @param lexical [Symbol, nil] the lexical namespace of `node`.
+    # @param receiver [Symbol, nil] the `self` namespace of `node`.
+    # @return [Array(Symbol, Symbol)]
+    def self.child_scopes(node, child, lexical, receiver)
+      if (node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)) && !child.equal?(node.constant_path) &&
+         !(node.is_a?(Prism::ClassNode) && child.equal?(node.superclass))
+        name = object_body?(node) ? nil : node.constant_path.name
+        [name, name]
+      elsif object_eval?(node) && eval_part?(node, child)
+        [lexical, object_path?(node.receiver) ? nil : :any]
+      elsif named_eval?(node) && eval_part?(node, child)
+        [lexical, node.receiver.name]
+      elsif builder_call?(node) && child.equal?(node.block)
+        [lexical, NEW_CLASS_SCOPE]
+      else
+        [lexical, receiver]
+      end
+    end
+    private_class_method :child_scopes
+
+    # The `self` namespace {child_scopes} gives the block of a
+    # {builder_call?}: the new class. `X = Class.new do ... end` names it `X`,
+    # so {overwritten_builder_names} matches it with any scope but `Object`.
+    # It is no valid constant name.
+    NEW_CLASS_SCOPE = :"#<Class>"
+
+    # The namespace a builder constant write writes into: `lexical` for
+    # `X = v`, `receiver` for `self::X = v`, and the parent for `A::X = v`
+    # (`nil` for `::X` or `Object::X`).
+    #
+    # @param write [Prism::Node] a {CONSTANT_WRITES} node.
+    # @param lexical [Symbol, nil] the lexical namespace of the write.
+    # @param receiver [Symbol, nil] the `self` namespace of the write.
+    # @return [Symbol, nil]
+    def self.write_scope(write, lexical, receiver)
+      return lexical unless write.is_a?(Prism::ConstantPathWriteNode)
+
+      parent = write.target.parent
+      return nil if parent.nil?
+      return receiver if parent.is_a?(Prism::SelfNode)
+      return lexical unless constant_reference?(parent)
+
+      object_path?(parent) ? nil : parent.name
+    end
+    private_class_method :write_scope
+
+    # The namespace a `const_set` with a computed name writes into: `self`
+    # for no receiver or `self`, the receiver's last name for a constant
+    # (`nil` for `Object`), and `:any` for another value.
+    #
+    # @param call [Prism::CallNode] a call whose {sent_name} is `:const_set`.
+    # @param receiver [Symbol, nil] the `self` namespace of the call.
+    # @return [Symbol, nil]
+    def self.set_scope(call, receiver)
+      target = call.receiver
+      return receiver if target.nil? || target.is_a?(Prism::SelfNode)
+      return :any unless constant_reference?(target)
+
+      object_path?(target) ? nil : target.name
+    end
+    private_class_method :set_scope
+
+    # Whether the receiver of a builder call (`Struct` in `Struct.new`) may
+    # name a constant of the file rather than the core class: a name the file
+    # builds again or a class or module the file opens (PR #711). A top-level
+    # `class Struct` reopens the core class, so it is not in `opened`. A computed
+    # `const_set` that may write it is caught by {overwritten_builder_names}.
+    #
+    # @param call [Prism::CallNode] a {builder_call?}.
+    # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
+    # @param opened [Set<Symbol>] the last names of the classes and modules the file opens.
+    # @return [Boolean]
+    def self.shadowed_builder?(call, names, opened)
+      opened.include?(call.receiver.name) || names.include?(call.receiver.name)
+    end
+    private_class_method :shadowed_builder?
+
+    # The literal name a `const_set` call writes (`const_set(:X, v)`, also
+    # through `send`), or nil for a computed or invalid name or a `method(:const_set)`,
+    # whose arguments this call does not hold (#575).
+    #
+    # @param call [Prism::CallNode] a call whose {sent_name} is `:const_set`.
+    # @return [Symbol, nil]
+    def self.set_constant_name(call)
+      return nil if METHOD_READS.include?(call.name)
+
+      arguments = call.arguments&.arguments || []
+      name = SEND_CALLS.include?(call.name) ? arguments[1] : arguments[0]
+      return nil unless name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+
+      # An invalid byte (`"\xff"`) has no Symbol; nil fails closed as a computed name.
+      name.unescaped.valid_encoding? ? name.unescaped.to_sym : nil
+    end
+    private_class_method :set_constant_name
+
+    # Whether an argument of a builder call, without its splat, is a constant
+    # that {rebuilt_constant?} counts, on any part of its path (`NS::Error`
+    # reads `NS` too, #575).
+    #
+    # @param call [Prism::CallNode] a {builder_call?}.
+    # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
+    # @param nested [Boolean] whether the call is inside a class or module body.
+    # @return [Boolean]
+    def self.builder_reads?(call, names, nested)
+      (call.arguments&.arguments || []).any? do |argument|
+        argument = argument.expression if argument.is_a?(Prism::SplatNode) && argument.expression
+        reads = false
+        while !reads && constant_reference?(argument)
+          reads = rebuilt_constant?(argument, names, nested)
+          argument = argument.is_a?(Prism::ConstantPathNode) ? argument.parent : nil
+        end
+        reads
+      end
+    end
+    private_class_method :builder_reads?
+
+    # Whether a load of the file can build again the constant that `node`
+    # reads: its name is in `names`, or `names` holds `nil` (a computed
+    # `const_set`, which may write any constant) and the read is not of a
+    # core constant. A core constant (`StandardError`, `Struct`) is one that
+    # C code defines on `Object`, so its `const_source_location` is empty.
+    # The read counts as one of it only as `::X`, `Object::X`,
+    # `::Object::X` (another parent, as in `IO::EOFError`, reads its own
+    # constant, which a `const_set` on it may write), or a bare `X` outside any class or
+    # module body: inside one, `X` finds a constant that the body's own
+    # `const_set` wrote first, and `self::X` may name one too (#575). When
+    # `names` holds {ANY_TOP_LEVEL} (a computed `const_set` that may write
+    # `Object`'s own constants), no read is of a core constant.
+    #
+    # @param node [Prism::ConstantReadNode, Prism::ConstantPathNode]
+    # @param names [Set<Symbol, nil>] the constant names of {rebuilt_names}.
+    # @param nested [Boolean] whether `node` is inside a class or module body.
+    # @return [Boolean]
+    def self.rebuilt_constant?(node, names, nested)
+      return true if names.include?(node.name)
+      return false unless names.include?(nil)
+      return true if names.include?(ANY_TOP_LEVEL)
+
+      !core_constant?(node, nested)
+    end
+
+    # Whether `node` names a core constant of `Object` ({rebuilt_constant?}):
+    # `::X`, `Object::X`, `::Object::X`, or a bare `X` outside any class or
+    # module body, where C code defines `X`.
+    #
+    # @param node [Prism::ConstantReadNode, Prism::ConstantPathNode]
+    # @param nested [Boolean] whether `node` is inside a class or module body.
+    # @return [Boolean]
+    def self.core_constant?(node, nested)
+      top = node.is_a?(Prism::ConstantPathNode) ? node.parent.nil? || object_path?(node.parent) : !nested
+      top && Object.const_defined?(node.name, false) && Object.const_source_location(node.name, false) == []
+    end
+    private_class_method :core_constant?
+
+    # Whether `node` is `Object` or `::Object`, so `node::X` reads the
+    # top-level `X`. Another parent (`IO::EOFError`) reads its own constant.
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.object_path?(node)
+      (node.is_a?(Prism::ConstantReadNode) || (node.is_a?(Prism::ConstantPathNode) && node.parent.nil?)) &&
+        node.name == :Object
+    end
+    private_class_method :object_path?
+
+    # The children of `node`, each with whether it is inside a class, module
+    # or singleton class body, for {rebuilt_constant?}. The superclass of a
+    # class statement is outside its body. A `class Object` body is outside
+    # any body at top level, and a `class ::Object` body is outside at any
+    # depth: it opens the real `Object` (#575).
+    #
+    # @param node [Prism::Node]
+    # @param nested [Boolean] whether `node` is inside such a body.
+    # @return [Array<Array(Prism::Node, Boolean)>]
+    def self.nested_children(node, nested)
+      inner = if object_body?(node)
+                nested && node.constant_path.is_a?(Prism::ConstantReadNode)
+              else
+                nested || SCOPE_BODIES.any? { |type| node.is_a?(type) }
+              end
+      superclass = node.superclass if node.is_a?(Prism::ClassNode)
+      node.compact_child_nodes.map { |child| [child, child.equal?(superclass) ? nested : inner] }
+    end
+
+    # The nodes whose body opens a new scope for a bare constant read.
+    SCOPE_BODIES = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+
+    # The mark {rebuilt_names} adds for a computed `const_set` that may write
+    # a constant of `Object`, such as a core one. It is no valid constant name.
+    ANY_TOP_LEVEL = :"::*"
+
+    # Whether `node` is a `class Object` or `module Object` statement, whose
+    # body reads and writes the top-level constants.
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.object_body?(node)
+      path = node.constant_path if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode)
+      (path.is_a?(Prism::ConstantReadNode) || (path.is_a?(Prism::ConstantPathNode) && path.parent.nil?)) &&
+        path.name == :Object
+    end
+    private_class_method :object_body?
+
+    # Whether a `const_set` call with a computed name may write a constant of
+    # `Object`. A call with no receiver, or with `self`, may when it is outside
+    # any class or module body (a `class Object` body, and the block or body
+    # of an {object_eval?} call or def, count as outside) and `self` is not
+    # the new class of a {builder_call?} block ({NEW_CLASS_SCOPE}). A call on
+    # `Object`, or on a value that is not a constant (`klass.const_set`, `self.class.const_set`), may
+    # anywhere. A call on another constant (`Errs.const_set`) writes only into
+    # that constant.
+    #
+    # @param call [Prism::CallNode] a call whose {sent_name} is `:const_set`.
+    # @param nested [Boolean] whether the call is inside a class or module body.
+    # @param self_scope [Symbol, nil] the `self` namespace of the call ({child_scopes}).
+    # @return [Boolean]
+    def self.top_level_set?(call, nested, self_scope)
+      receiver = call.receiver
+      return !nested && self_scope != NEW_CLASS_SCOPE if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+
+      !constant_reference?(receiver) || object_path?(receiver)
+    end
+    private_class_method :top_level_set?
+
+    # The calls whose block runs with the receiver as `self`.
+    SELF_EVALS = %i[class_eval module_eval class_exec module_exec instance_eval instance_exec].freeze
+
+    # Whether `node` is a {SELF_EVALS} call, or a def with a receiver
+    # (`def Object.make`), whose receiver may be `Object`: `Object` itself or
+    # a value that is not a constant. A `const_set` with no receiver in its
+    # block or body may write a constant of `Object`, also inside a class or
+    # module body.
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.object_eval?(node)
+      return false unless node.is_a?(Prism::DefNode) ||
+                          (node.is_a?(Prism::CallNode) && SELF_EVALS.include?(sent_name(node)))
+
+      receiver = node.receiver
+      !receiver.nil? && !receiver.is_a?(Prism::SelfNode) && (!constant_reference?(receiver) || object_path?(receiver))
+    end
+    private_class_method :object_eval?
+
+    # Whether `node` is a {SELF_EVALS} call or a def whose receiver is a
+    # constant other than `Object` (`def Foo.make`, `Foo.class_exec`): its
+    # block or body runs with that constant as `self` ({child_scopes}).
+    #
+    # @param node [Prism::Node]
+    # @return [Boolean]
+    def self.named_eval?(node)
+      return false unless node.is_a?(Prism::DefNode) ||
+                          (node.is_a?(Prism::CallNode) && SELF_EVALS.include?(sent_name(node)))
+
+      !node.receiver.nil? && constant_reference?(node.receiver) && !object_path?(node.receiver)
+    end
+    private_class_method :named_eval?
 
     # The last names of the constants the file writes in code that can run
     # again, at any depth (#614): inside a lambda, a block that is not the
     # block of a {builder_call?} or that a `redo` restarts ({redoes?}), the
     # condition or body of a `while` or `until` loop, the index or body of a
-    # `for` loop, or the body and rescue of a `begin` or a `rescue` modifier whose
-    # own rescue has a `retry`, not its `else` or `ensure` ({rerun_children}).
+    # `for` loop, the body and rescue of a `begin` or a `rescue` modifier whose
+    # own rescue has a `retry`, not its `else` or `ensure` ({rerun_children}),
+    # or the parameters or body of a def, not its receiver (#664).
     # Such a write may run after the load, once on each call, or more than
     # once in one load, and builds a new class each time. A kept class would
     # make each run after the first return the first class, a silent false
@@ -93,7 +514,8 @@ module Mutineer
         again = rerun_children(node)
         node.compact_child_nodes.each do |child|
           later = rerun || again.any? { |part| part.equal?(child) } || child.is_a?(Prism::LambdaNode) ||
-                  (child.is_a?(Prism::BlockNode) && (!builder_call?(node) || redoes?(child)))
+                  (child.is_a?(Prism::BlockNode) && (!builder_call?(node) || redoes?(child))) ||
+                  (node.is_a?(Prism::DefNode) && !child.equal?(node.receiver))
           nodes << [child, later]
         end
       end
@@ -172,18 +594,33 @@ module Mutineer
     # not skip them. Fail closed: any other call outside a stored lambda, a
     # `lambda` or `proc` block, and a lambda in a variable keep the `||=`
     # {Subject#not_reloaded}. A call from another file, or from boot code
-    # before the mutant load, is not seen here: that is the reload limit for
-    # state that other files set (docs/rails-setup.md).
+    # before the mutant load, is not seen here, so {JobPlan.reload_code}
+    # checks at the mutant load that the constant is not set yet, and the
+    # mutant scores `error` when it is ({ReloadGuards.raise_built}, #655).
+    # So a write must have the scope of its store: one inside a `class`,
+    # `module` or `class << x` statement in the lambda, or on a path whose
+    # parent is not a {constant_scope?} (`m::X ||=`), is left out, and so is
+    # a store under a `rescue` clause, a `rescue` modifier or an `ensure`,
+    # which could swallow that check (#655).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @return [Array<Prism::Node>] the `||=` write nodes.
     def self.deferred_or_writes(program)
+      deferred_or_write_stores(program).map(&:first)
+    end
+
+    # Each {deferred_or_writes} write with the constant write that stores
+    # its lambda (#655).
+    #
+    # @param program [Prism::ProgramNode] the parsed file.
+    # @return [Array<Array(Prism::Node, Prism::Node)>] each `||=` write and its store.
+    def self.deferred_or_write_stores(program)
       stores = []
       bodies = Set.new.compare_by_identity # the stored lambdas, whose calls run only when called
       named = Hash.new(0)
-      nodes = [[program, false]]
+      nodes = [[program, false, false]]
       while (entry = nodes.pop)
-        node, stored = entry
+        node, stored, rescued = entry
         # Names count everywhere: a read in any body can hand the lambda on.
         # `F ||= x`, `F &&= x` and `F += x` read `F` too, with no read node.
         named[node.name] += 1 if NAME_READ_NODES.any? { |type| node.is_a?(type) }
@@ -191,18 +628,22 @@ module Mutineer
           return [] if DISPATCH_NODES.any? { |type| node.is_a?(type) }
           return [] if node.is_a?(Prism::CallNode) && !load_safe_call?(node)
         end
+        # A `rescue` or any `ensure` (it can `break`, `return` or raise) around
+        # the store could swallow the {JobPlan.guard_built_constant} raise (#655).
+        rescued ||= (node.is_a?(Prism::BeginNode) && (node.rescue_clause || node.ensure_clause)) ||
+                    node.is_a?(Prism::RescueModifierNode)
         if node.is_a?(Prism::StatementsNode)
           found = lambda_stores(node, node.equal?(program.statements))
-          stores.concat(found)
+          stores.concat(found.map { |store| [store, rescued] })
           found.each { |store| bodies << store.value }
         end
-        node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child)] }
+        node.compact_child_nodes.each { |child| nodes << [child, stored || bodies.include?(child), rescued] }
       end
       # One named store fails the whole file: the walk skipped the calls in
       # every stored body, and a named one may run at load (`case 1 when G`).
-      return [] if stores.any? { |store| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
+      return [] if stores.any? { |store, _| named[defined_constant_name(store)] > (store.is_a?(Prism::ConstantPathWriteNode) ? 1 : 0) }
 
-      stores.flat_map { |store| or_writes(store.value) }
+      stores.reject(&:last).flat_map { |store, _| or_writes(store.value).map { |write| [write, store] } }
     end
 
     # The nodes that read a constant by its name ({deferred_or_writes}).
@@ -252,12 +693,18 @@ module Mutineer
       end.map(&:first)
     end
 
-    # The constant `||=` writes in `node`, at any depth.
+    # The constant `||=` writes in `node`, at any depth, that have the
+    # constant scope of `node`: not inside a `class`, `module` or `class << x`
+    # statement, and not on a path whose parent is not a {constant_scope?}
+    # (#655).
     #
     # @param node [Prism::Node]
     # @return [Array<Prism::Node>]
     def self.or_writes(node)
-      own = node.is_a?(Prism::ConstantOrWriteNode) || node.is_a?(Prism::ConstantPathOrWriteNode) ? [node] : []
+      return [] if node.is_a?(Prism::ClassNode) || node.is_a?(Prism::ModuleNode) || node.is_a?(Prism::SingletonClassNode)
+
+      own = node.is_a?(Prism::ConstantOrWriteNode) ||
+            (node.is_a?(Prism::ConstantPathOrWriteNode) && constant_scope?(node.target.parent)) ? [node] : []
       own + node.compact_child_nodes.flat_map { |child| or_writes(child) }
     end
 
@@ -330,7 +777,15 @@ module Mutineer
           allowed << node.target # a path node, not a read
         when Prism::CallNode
           allowed << node.receiver if RESHAPE_SAFE_CALLS.include?(node.name)
-          allowed.merge(node.arguments.arguments) if builder_call?(node) && node.arguments
+          if builder_call?(node) && node.arguments
+            # A splat or a double splat copies its value, so `Struct.new(*FIELDS)` cannot change `FIELDS`.
+            node.arguments.arguments.each do |arg|
+              allowed << (arg.is_a?(Prism::SplatNode) && arg.expression ? arg.expression : arg)
+              next unless arg.is_a?(Prism::KeywordHashNode)
+
+              arg.elements.each { |pair| allowed << pair.value if pair.is_a?(Prism::AssocSplatNode) && pair.value }
+            end
+          end
           sent = sent_name(node)
           # A computed name may be `eval`, which any object has, so it counts
           # with or without a receiver, in a def too.
@@ -393,7 +848,7 @@ module Mutineer
     end
 
     # Whether `node` is one pair of parentheses around one statement. Discovery
-    # ({guarded_definition?}) and the reload text ({JobPlan.kept_target}) look
+    # ({guard_test}) and the reload text ({JobPlan.kept_target}) look
     # through such parentheses with this one test.
     #
     # @param node [Prism::Node, nil]
@@ -413,8 +868,9 @@ module Mutineer
     #   it only once (a kept first write would get the value of the last one),
     #   changes it at load only in ways that are safe to run again, and writes
     #   it in no code that can run again ({rerun_constant_names}, #614).
-    # - The value is a {kept_builder?} call, which reads nothing the file can
-    #   build again. A builder method of the file (`Point = build_point`) would
+    # - The value is a {kept_builder?} call. With the name test above, it
+    #   reads nothing the file can build again: a constant argument that names
+    #   such a constant puts the name in `unkept` (#575). A builder method of the file (`Point = build_point`) would
     #   keep a class its mutant never reaches, a silent false survivor.
     #
     # No class statement has to name the constant: a subclass, an instance or a
@@ -487,7 +943,10 @@ module Mutineer
         when Prism::ClassNode, Prism::ModuleNode then rerunnable_body?(statement.body)
         when Prism::SingletonClassNode then self_or_none?(statement.expression) && rerunnable_body?(statement.body)
         when Prism::ConstantWriteNode, Prism::ConstantPathWriteNode
-          kept_builder?(statement.value) || (class_state_free?(statement.value) && !makes_object?(statement.value))
+          # Literal arguments only: this test has no {unkept_constant_names}, so
+          # `Inner = Class.new(Base)` may name a class the file builds again (#575).
+          kept_builder?(statement.value, literal_only: true) ||
+            (class_state_free?(statement.value) && !makes_object?(statement.value))
         when Prism::CallNode
           statement.receiver.nil? && statement.block.nil? && RERUN_SAFE_CALLS.include?(statement.name) &&
             (statement.arguments&.arguments || []).all? do |argument|
@@ -541,26 +1000,47 @@ module Mutineer
       node.compact_child_nodes.all? { |child| class_state_free?(child) }
     end
 
-    # The class builders a kept value may call, by receiver name.
-    KEPT_BUILDERS = { Struct: :new, Data: :define, Class: :new }.freeze
+    # The class and module builders a kept value may call, by receiver name
+    # (`Module.new` since #575).
+    KEPT_BUILDERS = { Struct: :new, Data: :define, Class: :new, Module: :new }.freeze
 
-    # A `Struct.new`, `Data.define` or `Class.new` call (also `::Struct`) whose
-    # arguments are literals: symbols, strings, numbers, `true`, `false`,
-    # `nil`, and keyword pairs of those. It may have a literal block. A
-    # constant, a variable, a splat or a call in an argument can name a class
-    # or value the file builds again, so such a value is not kept (#533).
+    # A {builder_call?} (`Struct.new`, `Data.define`, `Class.new` or
+    # `Module.new`, also `::Struct`) whose arguments are each a
+    # {stable_argument?}: a literal, a constant, or a splat of a constant
+    # (#575). It may have a literal block. A variable, a call, or a splat of
+    # one can name a class or value the file builds again (#533), so such a
+    # value is not kept. A constant argument that names a constant the file
+    # builds again is caught by {unkept_constant_names}, not here.
     #
     # @param node [Prism::Node]
+    # @param literal_only [Boolean] accept only {literal_argument?} arguments,
+    #   for a caller that has no {unkept_constant_names} to test a constant
+    #   argument against ({rerunnable_body?}).
     # @return [Boolean]
-    def self.kept_builder?(node)
+    def self.kept_builder?(node, literal_only: false)
       return false unless builder_call?(node)
       return false unless node.block.nil? || node.block.is_a?(Prism::BlockNode)
 
-      (node.arguments&.arguments || []).all? { |argument| literal_argument?(argument) }
+      (node.arguments&.arguments || []).all? do |argument|
+        literal_only ? literal_argument?(argument) : stable_argument?(argument)
+      end
     end
 
-    # Whether `node` calls `Struct.new`, `Data.define` or `Class.new` (also
-    # `::Struct.new`), with any arguments.
+    # Whether a builder argument is a literal, or a constant, or a splat of a
+    # constant (#575). A constant path counts only when each part of it is a
+    # constant ({constant_scope?}), so `x::Y` does not.
+    #
+    # @param node [Prism::Node] one argument of a builder call.
+    # @return [Boolean]
+    def self.stable_argument?(node)
+      node = node.expression if node.is_a?(Prism::SplatNode) && node.expression
+      literal_argument?(node) || node.is_a?(Prism::ConstantReadNode) ||
+        (node.is_a?(Prism::ConstantPathNode) && constant_scope?(node.parent))
+    end
+    private_class_method :stable_argument?
+
+    # Whether `node` calls `Struct.new`, `Data.define`, `Class.new` or
+    # `Module.new` (also `::Struct.new`), with any arguments.
     #
     # @param node [Prism::Node]
     # @return [Boolean]
@@ -594,22 +1074,34 @@ module Mutineer
     # What a load of the file can build again (#533): the names of the file's
     # defs, and the last names of the constants it writes with a value that is
     # neither a {data_literal?} nor kept by reload ({kept_constant_write?}). A
-    # multiple-assignment target always counts. {JobPlan.reads_rebuilt?} leaves
-    # a superclass that reads one of them as written.
+    # multiple-assignment target and a literal `const_set` name always count.
+    # A `const_set` with a computed name may write any constant, so it adds
+    # `nil`, which stands for every constant name, and {ANY_TOP_LEVEL} when
+    # it may write a core one ({top_level_set?}).
+    # {JobPlan.reads_rebuilt?} leaves a superclass that reads one of them as
+    # written, and
+    # {unkept_constant_names} does not keep a builder constant whose argument
+    # names one of them (#575).
     #
     # @param program [Prism::ProgramNode] the parsed file.
     # @param unkept [Set<Symbol>] {unkept_constant_names} of the file.
-    # @return [Array(Set<Symbol>, Set<Symbol>)] the def names and the constant names.
+    # @return [Array(Set<Symbol>, Set<Symbol, nil>)] the def names and the
+    #   constant names; `nil` among them stands for any constant, and
+    #   {ANY_TOP_LEVEL} for any constant of `Object` ({rebuilt_constant?}).
     def self.rebuilt_names(program, unkept = unkept_constant_names(program))
       defs = Set.new
       constants = Set.new
-      nodes = [program]
-      while (node = nodes.pop)
-        nodes.concat(node.compact_child_nodes)
+      nodes = [[program, false, nil]]
+      while ((node, nested, receiver) = nodes.pop)
+        nodes.concat(write_children(node, nested).map { |child, inner| [child, inner, child_scopes(node, child, nil, receiver).last] })
         if node.is_a?(Prism::DefNode)
           defs << node.name
         elsif node.is_a?(Prism::ConstantTargetNode) || node.is_a?(Prism::ConstantPathTargetNode)
           constants << node.name
+        elsif node.is_a?(Prism::CallNode) && sent_name(node) == :const_set
+          name = set_constant_name(node)
+          constants << name
+          constants << ANY_TOP_LEVEL if name.nil? && top_level_set?(node, nested, receiver)
         elsif CONSTANT_WRITES.any? { |type| node.is_a?(type) } && !data_literal?(node.value) &&
               !kept_constant_write?(node, unkept)
           constants << defined_constant_name(node)
@@ -649,39 +1141,153 @@ module Mutineer
                        Prism::ConstantOperatorWriteNode, Prism::ConstantPathWriteNode, Prism::ConstantPathOrWriteNode,
                        Prism::ConstantPathAndWriteNode, Prism::ConstantPathOperatorWriteNode].freeze
 
-    # Whether `node` is `unless defined?(X)` or `if !defined?(X)` (also
-    # `if not defined?(X)`, and inside one pair of parentheses), as a statement
-    # or as a modifier, whose statements define `X`: a constant write of any
-    # kind, a multiple-assignment target, or a `class X` or `module X`
-    # statement, at any depth (#529). The first load defined `X`, so a second
-    # load skips those statements. Names match by their last segment, so
+    # What a guard predicate tests (#573): `[X, true]` when the predicate is
+    # true once the constant `X` is defined, `[X, false]` when it is false
+    # then, and nil for any other predicate. It knows `defined?(X)`, a
+    # `const_defined?` call with any receiver whose first argument is a
+    # literal name (the last part of `"A::X"`), `!test`, `not test`, and one
+    # pair of parentheses around one statement. Names are last names, so
     # `defined?(A::X)` matches a write of `B::X`: that fails closed, to a
-    # counted `unplaceable`. A guard whose statements do not define `X`
-    # (`unless defined?(Rails)`) runs again on each load, so it does not match.
+    # counted `unplaceable`.
     #
-    # @param node [Prism::UnlessNode, Prism::IfNode]
-    # @return [Boolean]
-    def self.guarded_definition?(node)
-      predicate = node.predicate
+    # @param predicate [Prism::Node, nil]
+    # @return [Array(Symbol, Boolean), nil]
+    def self.guard_test(predicate)
       predicate = predicate.body.body.first while sole_statement_parentheses?(predicate)
-      if node.is_a?(Prism::IfNode)
-        return false unless predicate.is_a?(Prism::CallNode) && predicate.name == :! && predicate.receiver
-
-        predicate = predicate.receiver
-        predicate = predicate.body.body.first while sole_statement_parentheses?(predicate)
+      case predicate
+      when Prism::DefinedNode
+        [predicate.value.name, true] if constant_reference?(predicate.value)
+      when Prism::CallNode
+        if predicate.name == :! && predicate.receiver && predicate.arguments.nil?
+          name, defined = guard_test(predicate.receiver)
+          [name, !defined] if name
+        elsif predicate.name == :const_defined?
+          first = predicate.arguments&.arguments&.first
+          if (first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)) && first.unescaped.valid_encoding?
+            last = first.unescaped.split("::").last
+            [last.to_sym, true] if last
+          end
+        end
       end
-      return false unless predicate.is_a?(Prism::DefinedNode) && node.statements
+    end
 
-      guarded = predicate.value
-      return false unless guarded.is_a?(Prism::ConstantReadNode) || guarded.is_a?(Prism::ConstantPathNode)
+    # The code `node` skips once the constant `X` is defined, when that code
+    # defines `X` at any depth ({guard_defines?}), or nil (#529, #573). The
+    # first load defined `X`, so a second load skips that code. For an `if`
+    # or `unless` (a statement, a modifier or a ternary) whose predicate
+    # passes {guard_test}, it is the branch that runs while `X` is not
+    # defined: the statements of `unless defined?(X)` or
+    # `if !Object.const_defined?(:X)`, or the `else` of `if defined?(X)`. For
+    # `defined?(X) || ...` and `!defined?(X) && ...` it is the right side. A
+    # guard whose skipped code does not define `X` (`if defined?(JRUBY_VERSION)`)
+    # gives the same answer on each load, so it gives nil. The code names no
+    # Prism field that differs between Prism 1 and Prism 2.
+    #
+    # @param node [Prism::Node]
+    # @return [Prism::Node, nil] a direct child of `node`.
+    def self.guard_skipped(node)
+      name, defined = guard_test(node.left) if node.is_a?(Prism::OrNode) || node.is_a?(Prism::AndNode)
+      if name
+        branch = node.right if defined == node.is_a?(Prism::OrNode)
+      elsif node.is_a?(Prism::IfNode) || node.is_a?(Prism::UnlessNode)
+        name, defined = guard_test(node.predicate)
+        return nil unless name
 
-      nodes = [node.statements]
+        branch = taken_branch(node, node.is_a?(Prism::IfNode) ? !defined : defined)
+      end
+      branch if branch && guard_defines_in?(branch, name)
+    end
+
+    # One branch of an `if` or `unless`: its statements when `then_runs`,
+    # else its `else` or `elsif` node. Nil when it has none.
+    #
+    # @param node [Prism::IfNode, Prism::UnlessNode]
+    # @param then_runs [Boolean] whether the statements are the branch.
+    # @return [Prism::Node, nil]
+    def self.taken_branch(node, then_runs)
+      return node.statements if then_runs
+
+      node.compact_child_nodes.find { |child| !child.equal?(node.predicate) && !child.equal?(node.statements) }
+    end
+    private_class_method :taken_branch
+
+    # Whether `node` holds, at any depth, a node that {guard_defines?} accepts for `name`.
+    # It looks into def bodies too: the file can call the def while it
+    # loads, so the guard fails closed (a counted `unplaceable`).
+    #
+    # @param node [Prism::Node]
+    # @param name [Symbol]
+    # @return [Boolean]
+    def self.guard_defines_in?(node, name)
+      nodes = [node]
       while (inner = nodes.pop)
+        return true if guard_defines?(inner, name)
+
         nodes.concat(inner.compact_child_nodes)
-        return true if defined_constant_name(inner) == guarded.name
       end
       false
     end
+    private_class_method :guard_defines_in?
+
+    # Whether `node` defines the constant `name` for a guard: a node whose
+    # {defined_constant_name} is `name`, or a `const_set` call whose literal
+    # first argument is `name` (#573). Only the guard checks use it, so the
+    # kept constants ({unkept_constant_names}) do not change.
+    #
+    # @param node [Prism::Node]
+    # @param name [Symbol]
+    # @return [Boolean]
+    def self.guard_defines?(node, name)
+      return true if defined_constant_name(node) == name
+
+      node.is_a?(Prism::CallNode) && sent_name(node) == :const_set && set_constant_name(node) == name
+    end
+    private_class_method :guard_defines?
+
+    # The start offset of the first top-level statement that returns from
+    # the file once the constant `X` is defined, when a later top-level
+    # statement defines `X` at any depth ({guard_defines?}), or nil (#573).
+    # The statement is an `if` or `unless` (`return if defined?(X)`), or
+    # `defined?(X) and return` / `!defined?(X) or return`. The first load
+    # defined `X`, so a second load returns there and skips every def after
+    # it. The offset is the statement's start, so a def in the other branch
+    # of `if defined?(X) then return else ... end` is marked too.
+    #
+    # @param program [Prism::ProgramNode]
+    # @return [Integer, nil]
+    def self.guard_return_offset(program)
+      statements = program.statements.body
+      statements.each_with_index do |statement, index|
+        name = guard_return_name(statement)
+        next unless name
+        next unless statements[(index + 1)..].any? { |later| guard_defines_in?(later, name) }
+
+        return statement.location.start_offset
+      end
+      nil
+    end
+
+    # The constant `X` when the top-level `statement` returns from the file
+    # once `X` is defined ({guard_return_offset}), else nil (#573).
+    #
+    # @param statement [Prism::Node]
+    # @return [Symbol, nil]
+    def self.guard_return_name(statement)
+      if statement.is_a?(Prism::AndNode) || statement.is_a?(Prism::OrNode)
+        name, defined = guard_test(statement.left)
+        # `and` runs the right side when the left is true, `or` when false.
+        return name if name && defined == statement.is_a?(Prism::AndNode) && statement.right.is_a?(Prism::ReturnNode)
+      elsif statement.is_a?(Prism::IfNode) || statement.is_a?(Prism::UnlessNode)
+        name, defined = guard_test(statement.predicate)
+        return nil unless name
+
+        branch = taken_branch(statement, statement.is_a?(Prism::IfNode) ? defined : !defined)
+        branch = branch.statements if branch.is_a?(Prism::ElseNode)
+        return name if branch.is_a?(Prism::StatementsNode) && branch.body.any?(Prism::ReturnNode)
+      end
+      nil
+    end
+    private_class_method :guard_return_name
 
     # The last name of the constant `node` defines: a class or module
     # statement, a multiple-assignment target, or a {CONSTANT_WRITES} node.
@@ -1052,9 +1658,13 @@ module Mutineer
       # @param after_load [Array<Prism::Node>] the constant `||=` writes the
       #   load does not run (see {Project.deferred_or_writes}); their values
       #   are not {Subject#not_reloaded} for being a `||=` (#615).
+      # @param return_offset [Integer, nil] the start of a top-level
+      #   `return if defined?(X)` ({Project.guard_return_offset}); each def
+      #   from there on is {Subject#not_reloaded} (#573).
       # @param macros [Boolean] when true, record class-body macro subjects.
-      def initialize(file, plain_calls = Set.new, unkept = Set.new, after_load = [], macros: false)
+      def initialize(file, plain_calls = Set.new, unkept = Set.new, after_load = [], return_offset = nil, macros: false)
         @file = file
+        @return_offset = return_offset
         @plain_calls = plain_calls
         @unkept = unkept
         @after_load = Set.new.compare_by_identity.merge(after_load)
@@ -1226,9 +1836,9 @@ module Mutineer
       # Names the class a builder block assigned to this constant builds (see {#builds_class?}).
       #
       # `=`, `||=` and `&&=` store the class, so each names it; `+=` stores what `+`
-      # returns, so its builder is left unnamed. A literal builder constant that
+      # returns, so its builder is left unnamed. A kept builder constant that
       # reload keeps without running its block again marks each def in its value
-      # {Subject#not_reloaded} (#503, #528); one whose block runs again
+      # {Subject#not_reloaded} as `:kept_builder` (#503, #528); one whose block runs again
       # ({Project.reopened_write?}) does not. So does a constant `||=`: the first
       # load set the constant, so a second load skips the value (#529). A `||=`
       # the load does not run ({Project.deferred_or_writes}) marks nothing (#615).
@@ -1243,8 +1853,9 @@ module Mutineer
            !@after_load.include?(node)
           @not_reloaded = true
         end
+        # Another cause wins: it holds under `full_reload` too.
         if Project.kept_constant_write?(node, @unkept) && !Project.reopened_write?(node, @unkept)
-          @not_reloaded = true
+          @not_reloaded ||= :kept_builder
         end
         call = assigned_value(node.value)
         return super unless builds_class?(call)
@@ -1265,22 +1876,24 @@ module Mutineer
       alias visit_constant_path_or_write_node visit_constant_write_node
       alias visit_constant_path_and_write_node visit_constant_write_node
 
-      # Marks each def in the statements of `unless defined?(X)` or
-      # `if !defined?(X)` that write or open `X` {Subject#not_reloaded}
-      # ({Project.guarded_definition?}): the first load defined `X`, so a second
-      # load skips those statements (#529). The predicate and an `else` branch
-      # are visited as usual. The walk names no Prism field that differs between
-      # Prism 1 and Prism 2.
+      # Marks each def in the code a guard skips once `X` is defined
+      # {Subject#not_reloaded} ({Project.guard_skipped}): the statements of
+      # `unless defined?(X)`, the `else` of `if defined?(X)`, the right side
+      # of `defined?(X) || ...`, when that code writes or opens `X` (#529,
+      # #573). The first load defined `X`, so a second load skips that code.
+      # The predicate and the other branch are visited as usual. The walk names
+      # no Prism field that differs between Prism 1 and Prism 2.
       #
-      # @param node [Prism::UnlessNode, Prism::IfNode] the conditional.
+      # @param node [Prism::UnlessNode, Prism::IfNode, Prism::OrNode, Prism::AndNode] the guard.
       # @return [void]
       def visit_unless_node(node)
-        return super unless Project.guarded_definition?(node)
+        skipped = Project.guard_skipped(node)
+        return super unless skipped
 
         saved = @not_reloaded
         begin
           node.compact_child_nodes.each do |child|
-            @not_reloaded = saved || child.equal?(node.statements)
+            @not_reloaded = child.equal?(skipped) || saved
             visit(child)
           end
         ensure
@@ -1288,6 +1901,29 @@ module Mutineer
         end
       end
       alias visit_if_node visit_unless_node
+      alias visit_or_node visit_unless_node
+      alias visit_and_node visit_unless_node
+
+      # Marks each def in the value of an instance, class or global variable
+      # `||=` {Subject#not_reloaded}, at any depth, inside a def body too
+      # (#573): the variable can live across the load, and reload cannot know
+      # whether code set it before the mutant load, so a second load may skip
+      # the value. `H[:k] ||=`, `x.y ||=` and a local variable are not marked.
+      #
+      # @param node [Prism::InstanceVariableOrWriteNode, Prism::ClassVariableOrWriteNode,
+      #   Prism::GlobalVariableOrWriteNode] the write.
+      # @return [void]
+      def visit_instance_variable_or_write_node(node)
+        saved = @not_reloaded
+        @not_reloaded = true
+        begin
+          super
+        ensure
+          @not_reloaded = saved
+        end
+      end
+      alias visit_class_variable_or_write_node visit_instance_variable_or_write_node
+      alias visit_global_variable_or_write_node visit_instance_variable_or_write_node
 
       # Methods inside `class << self` are class methods of the enclosing
       # namespace, but their def nodes have no receiver — track the singleton
@@ -1324,7 +1960,7 @@ module Mutineer
           hook_block: @hook_block,
           reload_hook_call: reload_hook_call_for(node),
           in_superclass_block: @in_superclass_block,
-          not_reloaded: @not_reloaded,
+          not_reloaded: (!@return_offset.nil? && node.location.start_offset >= @return_offset) || @not_reloaded,
           calls_define_callbacks: false, # set by Project.mark_callback_definers!
           makes_load_time_skip: false,   # set by Project.mark_callback_definers!
           name: node.name,

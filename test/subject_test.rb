@@ -83,6 +83,16 @@ class SubjectTest < Minitest::Test
     assert build.call(not_reloaded: true).unplaceable?("full_reload")
   end
 
+  # `reload` keeps the class of the builder and does not run its block again.
+  # Full reload runs the builder as written.
+  def test_full_reload_places_a_def_in_a_kept_builder_block
+    subject = Mutineer::Subject.new(file: "f.rb", namespace: ["TooLoud"], name: :loud?, singleton: false,
+                                    def_node: def_node("def loud?; end"), not_reloaded: :kept_builder)
+    assert_equal true, subject.unplaceable?("reload")
+    refute subject.unplaceable?("full_reload")
+    refute subject.unplaceable?("redefine")
+  end
+
   def test_full_reload_places_each_reload_cause_but_not_reloaded
     build = lambda do |**flags|
       Mutineer::Subject.new(file: "f.rb", namespace: ["Billing"], name: :tag, singleton: false,

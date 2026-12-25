@@ -370,7 +370,14 @@ module Mutineer
     # @return [String]
     def self.clean_timeout_message(timeouts)
       checks = timeouts.map do |rel, seconds|
-        what = rel == "combined suite" ? "the combined clean check (the clean-check test files in one process)" : rel
+        what = case rel
+               when "combined suite" then "the combined clean check (the clean-check test files in one process)"
+               when "combined suite (every source)"
+                 "the wide retry of the combined clean check (the test files of every source in one process)"
+               when CoverageMap::FALLBACK_CLEAN_LABEL
+                 "the clean check before the daemon's fallback (every --test file the run kept, in one process)"
+               else rel
+               end
         "#{what} timed out after #{seconds}s"
       end
       "the unmutated suite did not finish: #{checks.join('; ')}. " \
@@ -480,8 +487,9 @@ module Mutineer
     # {Runner.run} and {DaemonBackend.job_result} so both load the same text. A
     # def in a concern's hook block gets {hook_mutant}; any other mutant gets
     # the reach probe of a `:maybe` selection ({ReachProbe.wrap_mutation}).
+    # Either text gets the #655 guard of {guard_built_constant}.
     # Then each class statement whose superclass {kept_target} wraps keeps its
-    # live superclass, and each literal class builder constant keeps its class
+    # live superclass, and each kept class builder constant keeps its class
     # ({keep_live_superclasses}, #492, #512, #503, #528).
     #
     # @param mutated [String] the mutated source text.
@@ -493,14 +501,67 @@ module Mutineer
     # @return [Array(String, Hash{Symbol => Object}, nil)] the text to load, and
     #   the hook-def values of {hook_mutant}, or nil.
     def self.reload_code(mutated, mutation, subject, source, reach_path: nil, reach_key: nil)
+      # The names come from the original text: a mutant inside a def can
+      # change a call there, and discovery read the original text.
+      program = Parser.parse_string(source).value
       if subject&.reload_hook_call
         code, hook_def = hook_mutant(mutated, mutation, subject, source, reach_path: reach_path, reach_key: reach_key)
+        # hook_mutant added text at the hook call, so text from there on moved by that much.
+        moved = [subject.reload_hook_call.location.start_offset, code.bytesize - mutated.bytesize]
       else
         code = ReachProbe.wrap_mutation(mutated, mutation, reach_path, reach_key)
       end
-      # The names come from the original text: a mutant inside a def can
-      # change a call there, and discovery read the original text.
-      [keep_live_superclasses(code, Project.unkept_constant_names(Parser.parse_string(source).value)), hook_def]
+      code = guard_built_constant(code, mutation, program, moved)
+      [keep_live_superclasses(code, Project.unkept_constant_names(program)), hook_def]
+    end
+
+    # `code` with a guard before the stored lambda when the mutant is in the
+    # value of one of its {Project.deferred_or_writes}: the guard raises
+    # ({ReloadGuards.raise_built}) when the constant is already set, because
+    # code outside the file called the lambda before the mutant load, and the
+    # `||=` would not build the mutated class (#655). The guard goes at the
+    # start of the store, which comes before the mutant, so its offset in the
+    # original text holds in `code`, unless {hook_mutant} added text at or
+    # before it (`moved`). It adds no line. `defined?` there sees
+    # the constant as the `||=` does: the lambda has the scope of its store.
+    #
+    # @param code [String] the mutated text.
+    # @param mutation [Mutineer::Mutation]
+    # @param program [Prism::ProgramNode] the original file, parsed.
+    # @param moved [Array(Integer, Integer), nil] the original offset where
+    #   {hook_mutant} added text, and the byte size it added; nil for none.
+    # @return [String]
+    def self.guard_built_constant(code, mutation, program, moved = nil)
+      write, store = Project.deferred_or_write_stores(program).find do |candidate, _|
+        value = candidate.value.location
+        mutation.start_offset >= value.start_offset && mutation.start_offset < value.end_offset
+      end
+      return code unless write
+
+      # From the path parts, not the source text: a path can span lines or hold a comment.
+      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : constant_path_text(write.target)
+      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
+      at = store.location.start_offset
+      at += moved.last if moved && moved.first <= at
+      guard = "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name})); "
+      code.byteslice(0...at) + guard + code.byteslice(at..)
+    end
+
+    # The text of a constant path built from its parts, for the #655 guard:
+    # `::X` for a root path and `self::X` for a `self` parent. Not
+    # `ConstantPathNode#full_name`, which raises for a `self` parent.
+    #
+    # @param node [Prism::Node, nil] a path, a part of one, or nil for the root.
+    # @return [String, nil] nil when a part is not a constant or `self`, such as a local variable.
+    def self.constant_path_text(node)
+      case node
+      when nil then ""
+      when Prism::SelfNode then "self"
+      when Prism::ConstantReadNode then node.name.to_s
+      when Prism::ConstantPathNode
+        parent = constant_path_text(node.parent)
+        "#{parent}::#{node.name}" if parent
+      end
     end
 
     # A new empty file for {ReloadGuards.callback_growth_log} (#479). The
@@ -548,7 +609,7 @@ module Mutineer
     # (`class Q < (base = Struct.new(:a))`), only the written value is wrapped,
     # so the local is still set, to the live superclass (#512). See
     # {kept_target} for the superclasses it leaves as written. It also keeps
-    # the class of each literal class builder constant ({kept_constant_splice},
+    # the class of each kept class builder constant ({kept_constant_splice},
     # #503, #528): a builder block that can run again runs again on that class
     # ({ReloadGuards.reopened_constant}), and the walk goes on inside it; any
     # other kept value is wrapped whole in {ReloadGuards.kept_constant}, and
@@ -568,20 +629,20 @@ module Mutineer
       unkept ||= Project.unkept_constant_names(program)
       rebuilt = Project.rebuilt_names(program, unkept)
       splices = []
-      queue = [program]
-      while (node = queue.shift)
-        if node.is_a?(Prism::ClassNode) && (target = kept_target(node.superclass, rebuilt))
+      queue = [[program, false]]
+      while ((node, nested) = queue.shift)
+        if node.is_a?(Prism::ClassNode) && (target = kept_target(node.superclass, rebuilt, nested))
           splices << wrap_splice(target, "kept_superclass", superclass_scope(node.constant_path), node.constant_path.name)
           # The wrap skips the whole superclass expression, so a class inside it
           # is not wrapped again: two splices in one range would not parse.
-          queue.concat([node.constant_path, node.body].compact)
+          queue.concat(Project.nested_children(node, nested).reject { |child, _| child.equal?(node.superclass) })
         elsif (splice = kept_constant_splice(node, unkept))
           splices << splice
           # A reopened block runs again on the live class, so the walk goes on
           # inside it. Any other kept value does not run again.
-          queue << node.value.block if Project.reopened_write?(node, unkept)
+          queue << [node.value.block, nested] if Project.reopened_write?(node, unkept)
         else
-          queue.concat(node.compact_child_nodes)
+          queue.concat(Project.nested_children(node, nested))
         end
       end
       return code if splices.empty?
@@ -607,7 +668,7 @@ module Mutineer
 
     # The splice that keeps a constant's class on reload (#503, #528): a
     # constant write that {Project.kept_constant_write?} keeps, a class builder
-    # call with literal arguments. `Point = Struct.new(:x)` keeps `Point`'s
+    # call whose arguments are literals or constants (#575). `Point = Struct.new(:x)` keeps `Point`'s
     # class, so a subclass, an instance and a constant in another file still
     # point at it. When {Project.reopened_write?} accepts its block,
     # `Point = Struct.new(:x) do ... end` becomes
@@ -655,19 +716,20 @@ module Mutineer
     # wrapped whole.
     #
     # @param node [Prism::Node, nil] a class statement's superclass.
-    # @param rebuilt [Array(Set<Symbol>, Set<Symbol>)] {Project.rebuilt_names} of the file.
+    # @param rebuilt [Array(Set<Symbol>, Set<Symbol, nil>)] {Project.rebuilt_names} of the file.
+    # @param nested [Boolean] whether the class statement is inside a class or module body.
     # @return [Prism::Node, nil]
-    def self.kept_target(node, rebuilt)
+    def self.kept_target(node, rebuilt, nested)
       return nil if node.nil?
 
       inner = node
       inner = inner.body.body.first while Project.sole_statement_parentheses?(inner)
       return nil if LEFT_AS_WRITTEN.any? { |type| inner.is_a?(type) }
       return nil if outer_block_parameter?(node)
-      return nil if reads_rebuilt?(node, rebuilt)
+      return nil if reads_rebuilt?(node, rebuilt, nested)
 
       write = plain_local_write(node)
-      return kept_target(write.value, rebuilt) if write
+      return kept_target(write.value, rebuilt, nested) if write
 
       writes_local?(node) ? nil : node
     end
@@ -680,7 +742,11 @@ module Mutineer
     #   closed), or any use of an instance, class or global
     #   variable, a write too, because `$base ||= Object` reads it with no
     #   read node;
-    # - a read of a constant in the second Set of `rebuilt`;
+    # - a read of a constant in the second Set of `rebuilt`, or, when that
+    #   Set holds `nil` (a computed `const_set`), of any constant other than
+    #   a core constant such as `StandardError` (a builder's `Struct` too), read
+    #   as `::StandardError` or outside a class or module body
+    #   ({Project.rebuilt_constant?});
     # - a call of a method named in the first Set of `rebuilt`, with any
     #   receiver, which fails closed, also through a literal `send(:name)` or
     #   `method(:name)`, and a `send` or `method` with a computed name when the
@@ -689,16 +755,18 @@ module Mutineer
     #   beside a `def self.new` is still wrapped.
     #
     # @param node [Prism::Node]
-    # @param rebuilt [Array(Set<Symbol>, Set<Symbol>)] {Project.rebuilt_names} of the file.
+    # @param rebuilt [Array(Set<Symbol>, Set<Symbol, nil>)] {Project.rebuilt_names} of the file.
+    # @param nested [Boolean] whether `node` is inside a class or module body.
     # @param level [Integer] the blocks and lambdas between `node` and the superclass.
     # @return [Boolean]
-    def self.reads_rebuilt?(node, rebuilt, level = 0)
+    def self.reads_rebuilt?(node, rebuilt, nested, level = 0)
       return false if node.is_a?(Prism::DefNode)
       return node.depth >= level if node.is_a?(Prism::LocalVariableReadNode)
       return true if OUTER_VARIABLES.any? { |type| node.is_a?(type) }
 
       defs, constants = rebuilt
-      return true if (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) && constants.include?(node.name)
+      return true if (node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)) &&
+                     Project.rebuilt_constant?(node, constants, nested)
       if node.is_a?(Prism::CallNode) && !Project.builder_call?(node)
         # `send(:build)` and `method(:build)` run `build`; a computed `send` or
         # `method` may run any method of the file.
@@ -707,7 +775,8 @@ module Mutineer
       end
 
       inner = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? level + 1 : level
-      node.compact_child_nodes.any? { |child| reads_rebuilt?(child, rebuilt, inner) }
+      children = Project.nested_children(node, nested)
+      children.any? { |child, within| reads_rebuilt?(child, rebuilt, within, inner) }
     end
 
     # The Prism nodes that read or write an instance, class or global
@@ -915,7 +984,7 @@ module Mutineer
       ran = lambda do |lines|
         lines.any? { |l| l != def_line && body.cover?(l) && coverage_map.ran_at_load?(source_file, l) }
       end
-      return true if ran.call(StatementLines.for(subject.def_node, source, mutation.start_offset))
+      return true if ran.call(StatementLines.for(subject.def_node, source, mutation.start_offset, upto: mutation.end_offset))
 
       ran.call(StatementLines.stored_method_lines(subject.def_node, source, mutation.start_offset))
     end

@@ -96,8 +96,12 @@ module Mutineer
       # #495: phase seconds for the report. The worker daemons' boots add to boot_seconds.
       timing = { boot_seconds: nil, coverage_seconds: nil, clean_check_seconds: nil, mutants_seconds: nil }
       begin
+        # Under --since the clean check runs only the tests of the sources
+        # that hold a mutant, as in-process (#594). --only keeps the wide check.
+        mutant_sources = jobs.map { |subject,| subject.file }.uniq if config.since && !config.only
         coverage_map, worker_count, prepare_client, db_role = prepare_run(config, abs_tests, worker_count, timing,
-                                                                          narrowed: narrowed, macros: !macro_jobs.empty?)
+                                                                          narrowed: narrowed, macros: !macro_jobs.empty?,
+                                                                          mutant_sources: mutant_sources)
 
         results =
           if worker_count > 1
@@ -193,18 +197,22 @@ module Mutineer
     # @param narrowed [Boolean] passed to {coverage_map_from_client} (#496).
     # @param macros [Boolean] the run has a macro job. The coverage daemon then
     #   checks every test file, and an empty map says so (#397).
-    def self.prepare_run(config, abs_tests, worker_count, timing = {}, narrowed: false, macros: false)
+    # @param mutant_sources [Array<String>, nil] passed to {boot_config} (#594).
+    def self.prepare_run(config, abs_tests, worker_count, timing = {}, narrowed: false, macros: false,
+                         mutant_sources: nil)
       client = nil
       boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       begin
-        client = DaemonClient.new(boot: boot_config(config, abs_tests, coverage: true, macros: macros),
+        client = DaemonClient.new(boot: boot_config(config, abs_tests, coverage: true, macros: macros,
+                                                                       mutant_sources: mutant_sources),
                                   app_root: config.project_root).start
       rescue DaemonBootTimeout
         raise
       rescue DaemonBootError => e
         warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed)
         # No daemon listed a Rails app's databases, so no second worker may
-        # share them. A --boot app without --rails has no database routing.
+        # share them. A --boot app without --rails has no database routing,
+        # and it keeps its worker count with no shared-store warning (#696).
         unknown = { "error" => "the first daemon did not boot" }
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil, nil]
@@ -225,6 +233,8 @@ module Mutineer
           worker_count = use_base_database(client, e)
           db_role = "base"
         end
+        # After the fallback above, so the warning names the count that runs.
+        warn_unrouted_workers(config, client, worker_count)
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed, macros: macros)
@@ -256,6 +266,45 @@ module Mutineer
       1
     end
 
+    # Warns once per run when more than one worker runs and no worker gets a
+    # database of its own: a `--boot` run without `--rails` in an app with
+    # ActiveRecord (#625), a `--rails` run whose daemon could not route
+    # databases, or a written `--daemon` in a `--rails` app with no ActiveRecord
+    # (#640; the default daemon already runs one worker there). The count is
+    # kept: Mutineer cannot know if the tests write to a shared store. Silent
+    # for a `--boot` app with no ActiveRecord at boot, also one whose test
+    # helper loads it (#702). Also warns when the workers
+    # connect from a hash, so a `connects_to` can move them back to the base
+    # database (the report's "hash_route", #695).
+    #
+    # @param config [Mutineer::Config] the run config (reads `rails`).
+    # @param client [Mutineer::DaemonClient] the booted first daemon.
+    # @param worker_count [Integer] the workers that run.
+    # @return [void]
+    def self.warn_unrouted_workers(config, client, worker_count)
+      return unless worker_count > 1
+
+      if client.databases
+        return unless client.databases["hash_route"]
+
+        warn "[mutineer] this app's primary database has no declared config with the settings of its connection, so a " \
+             "`connects_to` in a test can move a worker back to the shared test database (#695). Mutineer keeps " \
+             "#{worker_count} workers. If the app calls connects_to, a mutant can score `error`: pass --jobs 1."
+        return
+      end
+
+      if client.active_record
+        cause = config.rails ? "" : " (--boot without --rails)"
+        fix = config.rails ? "Pass --jobs 1." : "Pass --jobs 1, or --rails if this is a Rails app."
+        warn "[mutineer] the workers get no database of their own in this run#{cause}. Mutineer keeps #{worker_count} workers. " \
+             "If the tests write to this app's test database, the workers can change each other's data and a verdict can be wrong. #{fix}"
+      elsif config.rails
+        warn "[mutineer] this app has no ActiveRecord database, so Mutineer cannot give each worker its own data. " \
+             "Mutineer keeps #{worker_count} workers. If the tests write to a shared store (Redis, files, another " \
+             "database library), a verdict can be wrong: pass --jobs 1."
+      end
+    end
+
     # The worker count once the booted app's databases are known. Each worker
     # copies the databases in "copied" (every SQLite file database on a SQLite
     # primary with Rails 7.1 or later, else only the primary). Any other database forces one worker
@@ -281,8 +330,8 @@ module Mutineer
         return worker_count unless by_default && worker_count > 1
 
         # A default must not share one data store between workers. A written
-        # --daemon keeps N workers, as in 1.x. shortcut: that case has no
-        # isolation and no warning, #640.
+        # --daemon keeps N workers, as in 1.x, and {warn_unrouted_workers}
+        # says that they share one (#640).
         warn "[mutineer] this app has no ActiveRecord database, so Mutineer cannot give each worker its own data. " \
              "Mutineer runs one worker. Pass --daemon to run more workers only if the tests share no data store: " \
              "Mutineer does not isolate one."
@@ -367,6 +416,16 @@ module Mutineer
           # After the cut of the failure report, so the note is never cut off (#500).
           raise SmokeCheckError, DaemonClient.with_load_env_hint(e.message)
         end
+      end
+
+      # #729: the fallback runs every --test file with each mutant. The daemon
+      # checks them all clean first; when it could not, a red one would count
+      # as a kill, so stop instead.
+      if data.is_a?(Hash) && data["error"] && data["fallback_unchecked"]
+        raise SmokeCheckError, "the daemon could not build the coverage map (" \
+                               "#{DaemonClient.with_load_env_hint(data["error"])}), and could not check the " \
+                               "unmutated --test files either. Without a map every mutant runs every --test file, " \
+                               "so a failing one would count as a kill. Fix the cause and run again."
       end
 
       if (narrowed || full) && data.is_a?(Hash) && data["map"] == {} && data["error"].nil?
@@ -762,7 +821,9 @@ module Mutineer
             # (#297), a live superclass kept (#492, #512, #503).
             code, hook_def =
               if config.full_reload?
-                [ReachProbe.wrap_mutation(mutated, mutation, sentinel&.path, reach_key), nil]
+                # A constant that Rails does not remove skips its stored `||=` here too (#655).
+                wrapped = ReachProbe.wrap_mutation(mutated, mutation, sentinel&.path, reach_key)
+                [JobPlan.guard_built_constant(wrapped, mutation, Parser.parse_string(source).value), nil]
               else
                 JobPlan.reload_code(mutated, mutation, subject, source,
                                     reach_path: sentinel&.path, reach_key: reach_key)
@@ -826,8 +887,11 @@ module Mutineer
     # @param macros [Boolean] this run has a macro job. Each clean check then
     #   covers every test file (#397). A macro operator in the config is not
     #   enough: `--only` can select a method and leave no macro job.
+    # @param mutant_sources [Array<String>, nil] the sources that hold a mutant
+    #   of this run, under --since only (#594); nil when not known.
     # @return [Hash] the boot config shipped to the daemon.
-    def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false, macros: false)
+    def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false, macros: false,
+                         mutant_sources: nil)
       extra_dirs = JobPlan.extra_load_dirs(config)
       {
         project_root: config.project_root,
@@ -869,11 +933,28 @@ module Mutineer
         # error, as in-process (#517). Not part of the coverage digest.
         verbose: config.verbose,
         sources: config.sources.map { |s| File.expand_path(s, config.project_root) },
+        # The sources that hold a mutant: the clean check runs only their tests
+        # (#594). nil when not known. A name that is not UTF-8 sends nil, the
+        # wide check: dropping that name would leave its tests unchecked.
+        mutant_sources: mutant_sources && mutant_daemon_sources(mutant_sources, config.project_root),
         tests: abs_tests,
         # A macro job runs the test files of the run, so each clean check does
         # too (#397). The caller passes `macros` from the jobs this run kept.
         check_every_test: macros
       }
+    end
+
+    # The sources that hold a mutant, as absolute paths for the daemon boot
+    # config (#594), or nil when one name is not UTF-8: JSON cannot hold it, and
+    # nil keeps the wide clean check.
+    #
+    # @api private
+    # @param paths [Array<String>] the files of the run's mutants.
+    # @param root [String] the project root.
+    # @return [Array<String>, nil]
+    def self.mutant_daemon_sources(paths, root)
+      abs = paths.map { |path| File.expand_path(FsPath.read(path), root) }
+      abs.all? { |path| WorkTree.json_name(path).equal?(path) } ? abs : nil
     end
 
     # Map a daemon verdict string to a Result. The daemon reports the four
@@ -898,6 +979,7 @@ module Mutineer
     # {build_coverage_map} from the daemon suite. Everything else is daemon-pipeline
     # internals with no caller outside this file.
     private_class_method :sweep_daemon_temps, :run_serial, :run_parallel, :job_result, :result_for,
-                         :prepare_run, :coverage_map_from_client, :worker_count_for, :use_base_database
+                         :prepare_run, :coverage_map_from_client, :worker_count_for, :use_base_database,
+                         :warn_unrouted_workers, :mutant_daemon_sources
   end
 end
