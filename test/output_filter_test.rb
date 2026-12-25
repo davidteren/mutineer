@@ -681,6 +681,61 @@ class OutputFilterTest < Minitest::Test
     end
   end
 
+  # Each ENV method that can set a URL records it, in this process and in a
+  # fork child that did not replace $stderr (#727).
+  def test_a_url_set_and_removed_through_any_env_method_is_hidden
+    setters = {
+      store: ->(url) { ENV.store("DATABASE_URL", url) },
+      update: ->(url) { ENV.update("DATABASE_URL" => url) },
+      merge: ->(url) { ENV.merge!("DATABASE_URL" => url) },
+      replace: ->(url) { ENV.replace(ENV.to_h.merge("DATABASE_URL" => url)) }
+    }
+    print_removed = lambda do |name, set|
+      set.call("postgres://u:#{name}Zq7xK9@h/db")
+      ENV.delete("DATABASE_URL")
+      STDERR.puts "#{name} #{name}Zq7xK9 tail"
+    end
+    _out, err = captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      setters.each { |name, set| print_removed.call(name, set) }
+      Process.wait(fork do
+        print_removed.call(:child, setters[:store])
+        exit!(0)
+      end)
+    end
+
+    [*setters.keys, :child].each { |name| assert_includes err, "#{name} [REDACTED] tail" }
+    refute_includes err, "Zq7xK9"
+  end
+
+  def test_a_ractor_can_set_a_database_url
+    out, status = run_with_copier(<<~RUBY)
+      ractor = Ractor.new { ENV["DATABASE_URL"] = "postgres://u:pw@h/db" }
+      puts ractor.respond_to?(:value) ? ractor.value : ractor.take
+    RUBY
+
+    assert_predicate status, :success?, out
+    assert_includes out, "postgres://u:pw@h/db"
+  end
+
+  # The handler runs between any two steps of the main thread's own recording.
+  def test_a_url_set_in_a_signal_handler_is_recorded
+    out, status = run_with_copier(<<~RUBY)
+      set = []
+      trap("USR1") { set << (ENV["DATABASE_URL"] = "postgres://u:trap\#{set.size}@h/db") }
+      sender = fork { loop { sleep 0.0005; Process.kill("USR1", Process.ppid) } }
+      count = 0
+      ENV["DATABASE_URL"] = "postgres://u:main\#{count += 1}@h/db" until set.size >= 300
+      Process.kill("KILL", sender)
+      Process.wait(sender)
+      trap("USR1", "IGNORE")
+      puts "lost: \#{(set - Mutineer::OutputFilter.seen_urls).size}"
+    RUBY
+
+    assert_predicate status, :success?, out
+    assert_equal "lost: 0\n", out
+  end
+
   # A command started from a deleted directory must still start.
   def test_command_redact_starts_when_the_working_directory_is_gone
     Dir.mktmpdir do |tmp|
@@ -692,6 +747,12 @@ class OutputFilterTest < Minitest::Test
       assert_predicate status, :success?, out
       assert_includes out, "started"
     end
+  end
+
+  # Runs `code` in a new Ruby with the copier on stderr.
+  def run_with_copier(code)
+    start = "Mutineer::OutputFilter.install(streams: [:stderr])\n"
+    Open3.capture2e(RbConfig.ruby, "-W0", "-I", LIB, "-rmutineer/output_filter", "-e", start + code)
   end
 
   def captured
