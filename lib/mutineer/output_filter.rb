@@ -23,6 +23,8 @@ module Mutineer
     # returns; a slow reader blocks that write, and the bytes are not dropped.
     QUIET_POLL = 0.05
 
+    @seen_urls = []
+
     # Runs {after_fork!} in the child. Kernel#fork, Kernel.fork, and
     # Process.fork are separate, so all three are wrapped.
     module ForkHook
@@ -362,21 +364,24 @@ module Mutineer
     # {Redaction.take_redactable} does not use this list, and a URL set
     # outside Ruby's ENV methods is not recorded.
     #
-    # @return [Array<String>]
+    # @return [Array<String>] a copy, so the copier thread never reads an
+    #   array that changes.
     def seen_urls
-      @seen_urls || []
+      @seen_urls.dup
     end
 
-    # Add `url` to {seen_urls}. Blank values are ignored. A new frozen array,
-    # so the copier thread never reads one that changes.
+    # Add `url` to {seen_urls}. Blank values are ignored. One append, which a
+    # signal handler that sets a URL cannot interrupt; a mutex would raise in
+    # that handler. A Ractor other than the main one cannot reach the list, so
+    # a URL set there is not recorded (#727).
     #
     # @param url [String, nil]
     # @return [void]
     def seen_url(url)
-      value = url.to_s
-      return if value.empty? || seen_urls.include?(value)
+      return unless Ractor.main?
 
-      @seen_urls = (seen_urls + [value]).freeze
+      value = url.to_s
+      @seen_urls << value unless value.empty? || @seen_urls.include?(value)
     end
 
     # @return [void]

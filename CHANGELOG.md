@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A test can set `DATABASE_URL` inside a Ractor, and a URL set in a signal handler stays hidden (#727).**
+  Under Mutineer, setting `DATABASE_URL` in a Ractor other than the main one raised `Ractor::IsolationError`, so the clean check failed. A URL set there is not recorded for the redaction. A URL that a signal handler set while the main thread set another one could get lost, and its password was then not hidden.
+
 ## [1.14.0] - 2026-12-23
 
 ### Added
