@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **`mutineer triage --version` and `mutineer init --version` print the version and exit 0 (#796).**
+  Both commands stopped with exit 1 and no version. They now match `mutineer run --version`.
+
 ## [1.14.0] - 2026-12-23
 
 ### Added

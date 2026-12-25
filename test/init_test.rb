@@ -136,4 +136,15 @@ class InitTest < Minitest::Test
       assert File.directory?(File.join(dir, ".mutineer.yml"))
     end
   end
+
+  # #796: --version prints the version, exits 0, and writes no config.
+  def test_version_prints_the_version_and_writes_nothing
+    Dir.mktmpdir("mutineer-init-version") do |dir|
+      out, err, status = mutineer("init", "--version", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      assert_equal "#{Mutineer::VERSION}\n", out
+      assert_empty err
+      assert_empty Dir.children(dir)
+    end
+  end
 end
