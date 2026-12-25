@@ -2345,19 +2345,21 @@ class ProjectTest < Minitest::Test
     end
   end
 
-  def test_discover_marks_a_macro_in_a_guarded_class_not_reloaded
-    source = <<~RUBY
-      unless defined?(Card)
-        class Card
-          validates :name, presence: true
-        end
+  def test_discover_marks_a_macro_in_code_the_reload_skips_not_reloaded
+    card = "class Card\n  validates :name, presence: true\nend\n"
+    rows = {
+      "unless defined?(Card)\n#{card}end\n" => true,
+      "return if defined?(LIMIT)\n#{card}LIMIT = 3\n" => true,
+      "#{card}return if defined?(LIMIT)\nLIMIT = 3\n" => false,
+      card => false
+    }
+    rows.each do |source, skipped|
+      with_source(source) do |path|
+        macros = Mutineer::Project.discover([path], macros: true).select(&:macro?)
+        assert_equal ["Card.validates(:name)"], macros.map(&:qualified_name), source
+        assert_equal skipped, macros.first.not_reloaded, source
+        assert_equal skipped, macros.first.unplaceable?("full_reload"), source
       end
-    RUBY
-    with_source(source) do |path|
-      macros = Mutineer::Project.discover([path], macros: true).select(&:macro?)
-      assert_equal ["Card.validates(:name)"], macros.map(&:qualified_name)
-      assert macros.first.not_reloaded
-      assert macros.first.unplaceable?("full_reload")
     end
   end
 

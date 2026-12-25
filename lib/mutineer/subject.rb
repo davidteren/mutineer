@@ -28,7 +28,8 @@ module Mutineer
   # superclass expression, such as `class X < Struct.new(:a) do ... end`. A
   # reload keeps the live superclass, so that block does not run again (#492).
   # `not_reloaded` is true for a def that a second load of its file does not
-  # define again, so reload cannot place a mutant in it. It is set for a def
+  # define again, so reload cannot place a mutant in it. A macro in such code
+  # gets the same value. It is set for a def
   # inside the block of a class builder constant whose class reload
   # keeps ({Project.kept_constant_write?}) and whose block it does not run again
   # ({Project.reopened_write?}), such as `Point = Struct.new(:x) do ... end`
@@ -110,7 +111,7 @@ module Mutineer
     # ({#calls_define_callbacks}, #504), or a def that feeds a skip the file runs
     # while it loads ({#makes_load_time_skip}, #543). `full_reload` builds a new
     # class, so those defs run once with the mutant, and so does a def in a kept
-    # builder block: only `reload` keeps that class. A def behind a guard on a
+    # builder block: only `reload` keeps that class. A def or macro behind a guard on a
     # constant the reload does not remove ({#not_reloaded}) stays unplaceable.
     # A macro edit is placeable only under `full_reload`, and there the same
     # {#not_reloaded} rule decides: the class body runs once (#397).

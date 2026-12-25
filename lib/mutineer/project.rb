@@ -1960,7 +1960,7 @@ module Mutineer
           hook_block: @hook_block,
           reload_hook_call: reload_hook_call_for(node),
           in_superclass_block: @in_superclass_block,
-          not_reloaded: (!@return_offset.nil? && node.location.start_offset >= @return_offset) || @not_reloaded,
+          not_reloaded: not_reloaded_at(node),
           calls_define_callbacks: false, # set by Project.mark_callback_definers!
           makes_load_time_skip: false,   # set by Project.mark_callback_definers!
           name: node.name,
@@ -1981,6 +1981,15 @@ module Mutineer
       end
 
       private
+
+      # The {Subject#not_reloaded} value for a def or a macro at this point. A
+      # node after a file-level `return if defined?(X)` is skipped too (#573).
+      #
+      # @param node [Prism::Node] the def or the macro call.
+      # @return [Boolean, Symbol] true, false or `:kept_builder`.
+      def not_reloaded_at(node)
+        (!@return_offset.nil? && node.location.start_offset >= @return_offset) || @not_reloaded
+      end
 
       # Records receiver-less macro calls among the direct statements of a
       # class body, a module body, or a concern `included` or `prepended` block.
@@ -2038,8 +2047,8 @@ module Mutineer
       # `singleton` is true: a macro is a call on the class, so its name uses
       # `.`. `hook_block` stays false: this is not a def inside the hook.
       # `owner_unknown` is copied so a concern hook keeps it. `not_reloaded`
-      # is copied as {#visit_def_node} copies it, so a macro inside a guard
-      # the reload skips stays unplaceable under `full_reload` (#397).
+      # follows the rule of {#visit_def_node}, so a macro in code the reload
+      # skips stays unplaceable under `full_reload` (#397).
       #
       # @param node [Prism::CallNode] macro call.
       # @return [Mutineer::Subject]
@@ -2057,7 +2066,7 @@ module Mutineer
           def_node: nil,
           macro_node: node,
           enclosing_subject: nil,
-          not_reloaded: @not_reloaded
+          not_reloaded: not_reloaded_at(node)
         )
       end
 

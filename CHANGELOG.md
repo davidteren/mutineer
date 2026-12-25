@@ -96,8 +96,8 @@ All notable changes to this project are documented here. The format is based on
   still get credit. The run says so.
   On Fizzy the reload adds about 0.5 seconds to each fork, and each
   coverage capture reloads once. A line the reload runs again still has no
-  verdict. A def behind a guard the reload does not re-run stays
-  `unplaceable`. A def in a builder block that `reload` keeps, such as
+  verdict. A method or a class-body macro behind a guard the reload does not
+  re-run stays `unplaceable`. A def in a builder block that `reload` keeps, such as
   `TooLoud = Class.new(StandardError) do` with an `alias_method` in it, runs.
   A mutant in a constant `||=` inside a stored lambda is an `error` when the
   constant is already set after the reload (#655). There is no in-process mode, no RSpec, and no lazy-load
