@@ -129,13 +129,13 @@ Run a folder:
 RAILS_ENV=test bundle exec mutineer run app/models --rails
 ```
 
-For Minitest with one database (SQLite file, PostgreSQL, or MySQL 8), `--daemon` runs one worker per CPU. An app with more than one database runs one worker. MySQL older than 8.0 stops; MariaDB, MySQL 9 or later, and an unreadable version warn and continue:
+For Minitest or RSpec with one database (SQLite file, PostgreSQL, or MySQL 8), `--daemon` runs one worker per CPU. An app with more than one database runs one worker by default. On Rails 7.1 or later, you can enable parallel runs by listing all unused secondary databases in `shared_databases` if tests use only the primary. MySQL older than 8.0 stops; MariaDB, MySQL 9 or later, and an unreadable version warn and continue:
 
 ```sh
 RAILS_ENV=test bundle exec mutineer run app/models --rails --daemon
 ```
 
-RSpec with `--rails` runs serially unless you add `--daemon`, which is tested on PostgreSQL only. On another database, run RSpec with `--rails` and no `--daemon`. See the [support matrix](https://github.com/davidteren/mutineer#is-it-production-ready).
+Without `--daemon`, Rails runs are serial for both frameworks. See the [support matrix](https://github.com/davidteren/mutineer#is-it-production-ready).
 
 ## 6. Make a baseline
 

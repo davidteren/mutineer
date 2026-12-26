@@ -1,6 +1,6 @@
 # Rails setup
 
-Use `--rails` to boot Rails once. Add `--daemon` (Minitest, or RSpec on PostgreSQL) for parallel workers with separate databases; an app with more than one database runs one worker.
+Use `--rails` to boot Rails once. Add `--daemon` (Minitest or RSpec) for parallel workers with separate databases; an app with more than one database runs one worker.
 For Ruby older than 3.4, use `--test-command`.
 Start with one model, then follow the [Rails rollout guide](rails.md) to a CI gate.
 
@@ -159,7 +159,7 @@ Loading the schema removes copied rows from tables it defines.
 | Missing file or `structure.sql` | Leaves the copy unchanged. |
 | `schema_dump: false` | Leaves the copy unchanged unless `SCHEMA` is set. |
 
-Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minitest. With RSpec, **PostgreSQL** is supported and tested; the others are not tested ([#744](https://github.com/davidteren/mutineer/issues/744)).
+Minitest and RSpec support **SQLite files**, **PostgreSQL**, and **MySQL 8**.
 
 | Database | Worker provisioning and cleanup |
 | --- | --- |
