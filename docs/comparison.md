@@ -6,7 +6,7 @@ Compare frameworks, Rails support, CI, and costs. Checked against project README
 
 | Tool | Frameworks | Rails | Parallel | Changed code only | CI | Licence / cost | Maintenance |
 |------|-----------|-------|----------|-------------------|----|----------------|-------------|
-| [mutineer](https://github.com/davidteren/mutineer) 1.8.0 | Minitest, RSpec | `--rails`; `--daemon` isolates worker DBs (SQLite files, PostgreSQL, MySQL 8); `shared_databases` for unused extra DBs | Yes; Rails requires `--daemon` | `--since`, `--baseline` | Official GitHub Action | MIT, free | Active (Oct 2026) |
+| [mutineer](https://github.com/davidteren/mutineer) 1.8.0 | Minitest, RSpec | `--rails`; `--daemon` isolates worker DBs (SQLite files, PostgreSQL, MySQL 8); `shared_databases` for unused extra DBs on Rails 7.1 or later | Yes; Rails requires `--daemon` | `--since`, `--baseline` | Official GitHub Action | MIT, free | Active (Oct 2026) |
 | [mutant](https://github.com/mbj/mutant) 0.17.1 | RSpec, Minitest, Test::Unit | Yes; worker DBs for PostgreSQL, SQLite | Yes | Incremental mode | Documented | Open source: free; commercial: $30/month or $250/year per developer | Active (Oct 2026) |
 | [evilution](https://github.com/marinazzio/evilution) 1.5.1 | RSpec, Minitest, Test::Unit | Fork and preload | `--jobs` (default 1) | `--incremental` cache | Unknown | MIT, free | Active (Oct 2026) |
 | [kimera](https://github.com/giacope/kimera) 0.1.6 | Minitest, RSpec | Worker DBs, `--isolate-db` | Yes | `--since`, `kimera changed` | GitHub Actions recipe | MIT, free | Active, new |
@@ -53,7 +53,7 @@ This comparison covers Mutant 0.17.1, checked on 26 October 2026. See [Mutant's 
 | GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors. A full scan (`since: none`) also fails on score drops |
 | Rails isolation | With `--daemon`, each parallel worker gets its own test database: SQLite files, PostgreSQL, or MySQL 8 with either framework |
 | Ruby | Requires 3.4+; older apps use serial `--test-command` |
-| RSpec | `--rails` runs serially without `--daemon`. With multiple databases, only the primary is isolated |
+| RSpec | `--rails` runs serially without `--daemon`. With multiple databases, the daemon isolates only the primary and runs one worker by default. Parallel runs require Rails 7.1 or later and all secondary databases must be unused and listed in `shared_databases`. |
 | Mutant's strengths | Most mature tool; supports more frameworks |
 
 ## Does Mutineer fit my app?

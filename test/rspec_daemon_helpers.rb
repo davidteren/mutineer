@@ -20,6 +20,7 @@ module RspecDaemonHelpers
         end
         assert_operator aggregate.killed_count, :>, 0, err
         assert_equal 0, aggregate.errored_count, err
+        assert_equal 0, aggregate.timeout_count, err
         assert_equal 100.0, aggregate.mutation_score, err
         assert_equal databases.take(jobs).sort, File.readlines(log, chomp: true).uniq.sort, err
         [aggregate.results.map { |result| [result.id, result.status] }.sort, err]
