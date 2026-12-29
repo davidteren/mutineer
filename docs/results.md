@@ -185,12 +185,13 @@ Use the same sources and `--operators` as `run`. Migration runs no tests and cha
 mutineer run lib/calculator.rb --test test/calculator_test.rb --matrix
 ```
 
-Mutineer runs every test in each mutant's covering files and records failures. Coverage is per file, so tests that never reach the mutated line also count as run.
+Mutineer tries every test in each mutant's covering files and records failures. Coverage is per file, so tests that never reach the mutated line also count as run.
 
 | Row state | Meaning |
 | --- | --- |
 | Complete | Every covering test ran, and the suite returned normally |
-| Incomplete | The covering set did not finish normally, including a Minitest `Interrupt` |
+| Incomplete | Mutineer could not confirm that all covering tests finished normally, for example after a Minitest `Interrupt` |
+| Reach probe file error (#781) | A failure to create the file leaves an empty, incomplete row. A failure to check it after the tests preserves the row, which can be complete. |
 | Minitest database connection or lock failure | Leaves the row incomplete and adds no kill, even after an earlier assertion killed the mutant |
 
 | Test label | Meaning | Before deleting |
@@ -219,14 +220,15 @@ These labels apply only to this run's mutants. Mutate the code a test exercises 
 | Minitest name | For example, `CalculatorTest#test_add` |
 | RSpec name | Full description. Example ids such as `./spec/calc_spec.rb[1:2]` distinguish shared descriptions and preserve identity when generated descriptions change. |
 
-Every mutant with a covering test set runs that full set, costing as much as a survivor. Expect matrix runs to take 2.1 to 2.5 times as long. In 1.4, stopping at first failure reduced rack's `lib/rack/utils.rb` run from 86–89 seconds to 35–41 seconds.
+Running the full covering set costs as much as a survivor. Expect matrix runs to take 2.1 to 2.5 times as long. In 1.4, stopping at first failure reduced rack's `lib/rack/utils.rb` run from 86–89 seconds to 35–41 seconds.
 
 | Limit | Behaviour or action |
 | --- | --- |
 | Per-mutant `--timeout` | Defaults to 10 seconds |
 | Timeout after a test failure | Preserves the first failure's verdict; marks the row incomplete |
 | Incomplete rows | Report lists each row and warns that blind tests might have killed those mutants |
-| Complete the rows | Raise `--timeout`, or `.mutineer.yml` `timeout:` |
+| Timed-out rows | Raise `--timeout`, or `.mutineer.yml` `timeout:` |
+| Probe creation error | Check that the cache folder is writable. |
 | Backend | In-process only |
 | Incompatible settings | Exits 2 with `--daemon`, `--test-command`, `--fail-fast`, or `--dry-run`. The message identifies command-line or `.mutineer.yml` origins. |
 | Config has `matrix: true` | Pass `--no-matrix` to use incompatible settings |

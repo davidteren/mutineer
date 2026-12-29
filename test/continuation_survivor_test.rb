@@ -4,6 +4,7 @@ require_relative "test_helper"
 require "json"
 require "minitest/mock"
 require "mutineer/daemon_server"
+require "stringio"
 require "tmpdir"
 
 # #345: a survivor on a continuation line used to be no_coverage, which left
@@ -253,6 +254,38 @@ class ContinuationSurvivorTest < Minitest::Test
         assert_nil result.seconds
       end
       assert_equal "adult", results.last.id
+    end
+  end
+
+  # #781: let coverage save normally, then point just the probe at a regular
+  # file. The worker reports the error before the fork that would run tests.
+  def test_a_probe_creation_error_keeps_the_mutant_and_an_empty_matrix_row
+    Dir.mktmpdir do |cache|
+      config = Mutineer::Config.new(sources: [LOAD_SOURCE], tests: [LOAD_REACH], operators: %w[comparison],
+                                    cache_dir: cache, project_root: ROOT, matrix: true, jobs: 1)
+      create = Mutineer::ReachProbe.method(:sentinel)
+      aggregate, sources, = Mutineer::ReachProbe.stub(:sentinel, ->(_dir) { create.call(LOAD_SOURCE) }) do
+        Mutineer::Runner.execute(config)
+      end
+      out = StringIO.new
+      Mutineer::Reporter.new(aggregate, sources, matrix: Mutineer::KillMatrix.new(aggregate.results))
+                        .report(out: out, err: StringIO.new, format: "json")
+      doc = JSON.parse(out.string)
+
+      assert_equal [1, 1, 1], doc.fetch("summary").values_at("attempted", "no_verdict", "errored")
+      entry = doc.fetch("no_verdict").fetch(0)
+      assert_includes entry.fetch("details"), "could not create the reach probe"
+      assert_nil entry.fetch("seconds")
+      assert_equal ["ContinuationLoad.adult?", "comparison", ">", "error"],
+                   entry.values_at("subject", "operator", "token", "status")
+      assert_equal "continuation_load.rb", File.basename(entry.fetch("file"))
+      assert_equal "20 > 17", File.readlines(LOAD_SOURCE).fetch(entry.fetch("line") - 1).strip
+      assert_match(/\A[0-9a-f]{12}\z/, entry.fetch("id"))
+      assert_includes entry.fetch("diff"), "20 >= 17"
+
+      row = entry.slice("subject", "file", "line", "operator", "id", "status")
+      assert_equal [row.merge("ran" => 0, "killed_by" => [], "complete" => false)], doc.dig("matrix", "mutants")
+      assert_equal false, doc.dig("matrix", "complete")
     end
   end
 

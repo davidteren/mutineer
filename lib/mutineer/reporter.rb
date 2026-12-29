@@ -418,12 +418,10 @@ module Mutineer
         # uncapturable[], which stays for consumers that already read it.
         # Additive (1.11, #526): the diff, as on killed, so a consumer can run
         # an errored mutant again; uncapturable[] stays lean.
-        # to_s/to_i because a pre-fork failure has no subject, so its file and line
-        # are null and would not compare against a real entry. id and status extend
-        # the key to a total order: these entries collide on (file, line) far more
-        # than survivors do — several mutants on one crashy line, every pre-fork
-        # entry on ("", 0) — and sort_by is not stable, so equal keys would leave
-        # worker finish order in the output and break the byte-stability promise.
+        # to_s/to_i keep null files and lines sortable alongside real locations.
+        # Results without a location share ("", 0), and several mutants can
+        # share a line. Break ties with id, status and details so worker finish
+        # order cannot change the report.
         no_verdict: @agg.results.select { |r| r.error? || r.timeout? || r.uncapturable? }
                         .map { |r| no_verdict_json(r) }
                         .sort_by { |h| [h[:file].to_s, h[:line].to_i, h[:id].to_s, h[:status].to_s, h[:details].to_s] },
@@ -661,7 +659,7 @@ module Mutineer
     end
 
     # The JSON `matrix` block: every test with its kill count, one row per
-    # mutant that ran (its killers as indexes into `tests`), and the blind and
+    # mutant with a {Kills} row (its killers as indexes into `tests`), and the blind and
     # redundant tests.
     #
     # @api private
@@ -773,8 +771,7 @@ module Mutineer
        result.status, result.id].compact.join(" ")
     end
 
-    # The 1-based line of a result's mutation, or nil without one (a pre-fork
-    # failure has no subject or mutation).
+    # The 1-based line of a result's mutation, or nil if the mutation or file is missing.
     #
     # @api private
     # @param result [Mutineer::Result] any result.
@@ -1238,8 +1235,7 @@ module Mutineer
     end
 
     # An entry under the JSON `no_verdict:` key: an attempted mutant with no verdict.
-    # A pre-fork failure has no subject or mutation attached, so those degrade to
-    # nulls rather than dropping the entry — the count must still reconcile with
+    # Missing fields are null so the entry still counts toward
     # `summary.no_verdict`. `details` is redacted here too, whatever its source
     # (#388). `diff` is the text a survivor gets (#526), and null with no
     # mutation.

@@ -471,7 +471,7 @@ Filter on `status` `"error"` for the errored mutants: their count equals `summar
 
 In coverage-guided runs, both in-process strategies and `--daemon` can use a reach probe for a mutant
 on a later line of a statement (#345) or in a block whose call ran at load (#493). `--test-command` uses no
-reach probe. Two failures involving the probe file give `"error"` (#781).
+reach probe. The parent reports `"error"` for either of these probe failures (#781).
 
 - If Mutineer cannot create the probe file before the fork or daemon request, `details` starts with
   `could not create the reach probe in the cache folder` and `seconds` is `null`.
@@ -516,9 +516,10 @@ other secrets too, so treat the report like a log. A message
 can also hold an object address or a temporary file name, so `details` of an errored mutant can differ
 between two runs with the same verdicts.
 
-A failure before the mutant could be forked has no subject or mutation, so `subject`, `file`, `line`,
-`operator`, `token`, `id` and `diff` are `null` on that entry. It has no change to apply or to run again. It still appears, because the counts must reconcile — but that means `id`
-is not a reliable join key here, unlike in `survivors[]` and `ignored[]`.
+A probe creation error keeps the mutant's subject, location, `id` and `diff` (#781). When a result has
+neither a subject nor a mutation, `subject`, `file`, `line`, `operator`, `token` and `diff` are `null`.
+The entry still counts toward `summary.no_verdict`. A missing `id` is `null`, so `id` is not a reliable
+join key here, unlike in `survivors[]` and `ignored[]`.
 
 Uncapturable mutants appear both here and in `uncapturable[]`, which stays for consumers that already
 read it.
@@ -582,8 +583,8 @@ prints the same list as `no mutants:` lines.
 
 ### `matrix` (object, only with `--matrix`)
 
-Which tests kill which mutants. A `--matrix` run runs every test in each mutant's covering files, so a
-mutant's row names every test that kills it. Coverage is recorded per test file, and a test that never runs
+Which tests kill which mutants. With `--matrix`, each mutant's covering files determine which tests to
+run. A complete row names every test that killed the mutant. Coverage is per file, and a test that never runs
 the mutated line cannot kill the mutant. Added in schema `1.5` and absent without the flag. The block never
 changes `summary`, the score or the exit code.
 
@@ -600,9 +601,13 @@ matcher, so its `name` can change with the mutant; the report keeps the name the
 |-----|------|---------|
 | `complete` | bool | True when every row is complete. When false, a test in `blind[]` may have killed a mutant whose row is incomplete. |
 | `tests[]` | array | Every test that ran against at least one mutant: `{ file, name, id, kills }`, sorted by `file`, `name`, then `id`. `kills` counts the mutants the test killed. Rows refer to a test by its index here. |
-| `mutants[]` | array | One row per mutant that ran: `{ subject, file, line, operator, id, status, killed_by, ran, complete }`, sorted by `(file, line, operator, id)`. `killed_by` holds indexes into `tests[]`, and `ran` counts the tests that ran against the mutant. No-coverage, uncapturable, unplaceable, skipped and ignored mutants have no row: they never ran, or they ran and have no verdict (a `no_coverage` or `unplaceable` found after the run, #254, #712). A `ran_at_load` mutant has a row when it ran (a survivor reclassified after the run), and none when it was classified before. |
+| `mutants[]` | array | Each row has the form `{ subject, file, line, operator, id, status, killed_by, ran, complete }`, sorted by `(file, line, operator, id)`. `killed_by` holds indexes into `tests[]`, and `ran` counts the tests that ran against the mutant. No-coverage, uncapturable, unplaceable, skipped and ignored mutants have no row: they never ran, or they ran and have no verdict (a `no_coverage` or `unplaceable` found after the run, #254, #712). A `ran_at_load` mutant has a row when it ran (a survivor reclassified after the run), and none when it was classified before. |
 | `blind[]` | array | `{ file, name, id }`: tests that ran in at least one complete row and killed no mutant in any row. |
 | `redundant[]` | array | `{ file, name, id }`: tests that killed at least one mutant, where each mutant they killed has another killer. |
+
+If the parent cannot create a reach probe file, the row has `status: "error"`, `ran: 0`, `killed_by: []`
+and `complete: false` (#781). If the parent cannot check the file after the tests, the status is also
+`"error"`, but the row keeps the test count and `complete` can be `true`.
 
 A row is complete (`complete: true`) only when the mutant's whole covering set ran and the suite returned
 normally before the per-mutant timeout, every line the child sent was read and arrived in order, and the row
