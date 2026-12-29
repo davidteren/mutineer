@@ -105,9 +105,13 @@ These inputs exist on the GitHub Action in 1.8.0:
 The `@v1` Action runs only mutineer 1.x.
 Without `use-bundler`, a blank `version` input installs the newest 1.x gem.
 With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
-A 2.x gem stops the step with exit 2: from the `version` input, from the
-Gemfile with `use-bundler`, or already installed on a self-hosted runner
-(issue #693). Mutineer 2.0 uses the `@v2` Action.
+A 2.x gem from the `version` input, or from the Gemfile with `use-bundler`,
+stops the step with exit 2. Mutineer 2.0 uses the `@v2` Action.
+On a self-hosted runner, a 2.x gem that is already installed does not stop the step when the Action can pin the 1.x gem: without `use-bundler`, the Action runs the newest installed 1.x gem that satisfies the `version` input (issue #693).
+A range that fits both 1.x and 2.x, such as >= 1.8, runs a 1.x gem that is already installed there.
+When no installed 1.x gem fits the range (a hosted runner, or a self-hosted runner that starts empty), the install step installs the newest gem that fits, so after 2.0 is published such a range stops the step (issue #789).
+If the Action cannot pin an installed 1.x gem, it runs the plain mutineer command, as before 1.15.0.
+A 2.x gem then stops the step, and the message says what to do.
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory.
@@ -117,7 +121,7 @@ Mutineer 1.8.2 and earlier reject a directory in the Action test input.
 
 Each item below is a planned break.
 It is not the behaviour of 1.8.0.
-Each item says whether 1.8.0 warns about it.
+Each item says whether a 1.x release warns about it, and names that release.
 Where it prints no warning, the item says documented only.
 
 - **Strict operator names and config keys.** 1.8.0 warns.
@@ -126,15 +130,18 @@ Where it prints no warning, the item says documented only.
   The warning names the closest valid name.
   A `.mutineer.yml` warning says that 2.0 makes it an error.
   In 2.0 both become errors.
+  A `.mutineer.yml` that is not a YAML mapping is also a config error in 2.0 (exit 2).
+  1.x warns and uses no setting from that file. 1.15.0 adds the 2.0 phrase to its warning.
 - **Empty full scans fail.** 1.8.0 warns.
   Today a full scan with zero mutants exits 0 and warns on stderr.
   In 2.0 that run fails.
   Pass `--allow-empty` (or `allow_empty: true`) when an empty run is expected.
   It stops the warning in 1.8.0 and keeps the run a success in 2.0.
   A `--since` run whose changes hold no mutants stays a success.
-- **Exit code 3.** Documented only.
+- **Exit code 3.** Documented only, except for one case that 1.15.0 warns about.
   1.x has no exit 3.
-  It prints no warning about one.
+  1.15.0 warns when each mutant is in a source with no paired test and `--allow-empty` is not set.
+  2.0 exits 3 for that run.
   In 2.0 an untrustworthy run exits 3.
   Exit 1 stays the code for tests that are too weak.
 - **Old ids stop matching.** 1.8.0 warns.
@@ -147,12 +154,22 @@ Where it prints no warning, the item says documented only.
   No run warns about this bump.
   The schema page already says a breaking change bumps the major version.
   1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`; 1.12.0 adds the merged kill matrix of `mutineer matrix merge` as `1.13`; 1.13.0 adds `summary.narrowed_clean_failed` as `1.14`.
+- **`--baseline` refuses `--fail-fast`.** 1.15.0 warns.
+  In 1.x a `--baseline` run under `--fail-fast` stops at the first survivor. It can exit 0 with a new survivor that it did not reach.
+  In 2.0 that run exits 2 before it starts, also with `--dry-run`.
+  Turn fail-fast off in the job that uses the baseline: remove `--fail-fast`, or pass `--no-fail-fast` when `.mutineer.yml` sets `fail_fast`.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns.
   Today `--rails` without `--daemon` is serial and uses `redefine`.
-  A Minitest `--rails` run with no `daemon` value prints a notice.
+  A Minitest `--rails` run that 2.0 moves to the daemon prints a notice when no `daemon` value is written.
+  A run with `--matrix`, `--coverage-from`, `--dry-run` or a written `redefine` strategy prints none, because 2.0 does not move it.
   Pass `--no-daemon` (or `daemon: false`) to keep the run serial and stop the notice.
   In 2.0, Minitest `--rails` runs in parallel with `reload`.
   RSpec stays serial.
+- **A written `timeout` on a Minitest `--rails` run.** 1.15.0 warns.
+  2.0 runs this run in the daemon, unless `--no-daemon`, `--strategy redefine`, `--matrix`, `--coverage-from` or `--dry-run` keeps it in-process.
+  The daemon times each mutant itself.
+  So a written `timeout` can act in another way than in 1.x.
+  Read this section again in the 2.0 docs before you upgrade.
 - **Provisioning failure moves from exit 1 to exit 3.** Documented only.
   1.8.0 does not warn about that move.
   Today a daemon that fails to boot exits 1.
@@ -162,6 +179,13 @@ Where it prints no warning, the item says documented only.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581).
+- **`since_paired_tests` is on by default.** 1.15.0 warns.
+  In 1.x a `--since` run uses every paired test unless `since_paired_tests` is on.
+  In 2.0 a `--since` run with no `--threshold` above 0 and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.
+  It keeps the full test list with `--test`, with `--test-command`, or with a `--coverage-from` capture that the run reuses.
+  A mutant that only another test kills then shows as `survived` or `no_coverage`.
+  Pass `--no-since-paired-tests` (or `since_paired_tests: false`) to keep the 1.x run.
+  Pass `--since-paired-tests` to get the 2.0 run now.
 
 ## Release rhythm
 

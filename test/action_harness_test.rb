@@ -14,7 +14,8 @@ require "open3"
 # answers `mutineer config` with the real CLI, a fixed value, or as an older
 # release without that command (#394). One table of unusual path names runs
 # through every path input (#401). The install step pins 1.x when the
-# version input is blank, and a 2.x gem stops the run (#633). A glob that
+# version input is blank, and a 2.x gem stops the run (#633). The run step
+# pins the installed 1.x gem beside a 2.x gem (#693). A glob that
 # bash leaves as typed stops the run on a gem older than 1.9.0 (#646).
 class ActionHarnessTest < Minitest::Test
   HARNESS = File.expand_path("fixtures/action_harness.sh", __dir__)
@@ -37,7 +38,9 @@ class ActionHarnessTest < Minitest::Test
       "case16" => 2, "case17" => 2, "case17b" => 2, "case18" => 0, "case18b" => 2, "case18c" => 0,
       "case18d" => 0, "case18i" => 0, "case18e" => 0, "case18f" => 0, "case18g" => 0, "case18h" => 0,
       "case13b" => 2, "case14c" => 2, "case21" => 2, "case21b" => 2, "case21c" => 0,
-      "case21d" => 2, "case21e" => 2, "case22d" => 0, "case22e" => 0, "case22" => 2 }.each do |c, code|
+      "case21d" => 2, "case21e" => 2, "case22d" => 0, "case22e" => 0, "case22" => 2,
+      "case23" => 0, "case23b" => 0, "case23c" => 2, "case23d" => 0, "case23e" => 2, "case23f" => 0, "case23g" => 0,
+      "case23h" => 0, "case23i" => 0, "case23j" => 2, "case23k" => 0 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -76,7 +79,23 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: a 2.x gem never runs"
     assert_includes out, "OK: Gemfile 2.x message names @v2"
     assert_includes out, "OK: gem-install 2.x message names the self-hosted way out"
+    assert_includes out, "OK: gem-install 2.x message says the pin failed" # #693
     assert_includes out, "OK: Gemfile 2.x message gives no uninstall advice"
+    assert_includes out, "OK: case23 pins the newest 1.x gem in each call" # #693
+    assert_includes out, "OK: case23 prints no error"
+    assert_includes out, "OK: the run step does not set VERSION"
+    assert_includes out, "OK: case23b pins the version input"
+    assert_includes out, "OK: case23g picks the 1.x gem when a range also fits a 2.x gem or a 2.0 prerelease"
+    assert_includes out, "OK: case23j stops when a range fits a 0.x and a 2.x gem"
+    assert_includes out, "OK: case23k pins an exact 0.x version"
+    assert_includes out, "OK: case23h reads a comma range"
+    assert_includes out, "OK: case23c message names only the version input"
+    assert_includes out, "OK: case23c never runs a 2.x gem"
+    assert_includes out, "OK: case23d never pins with Bundler"
+    assert_includes out, "OK: case23e says the pin failed"
+    assert_includes out, "OK: case23f runs the plain command when the pin is not read"
+    assert_includes out, "OK: case23f gives the CLI no pin"
+    assert_includes out, "OK: case23i runs the plain command when the pinned command fails"
     assert_includes out, "OK: glob message names 1.9.0" # #646
     assert_includes out, "OK: case22 preflight sets exit-code=2"
     assert_includes out, "OK: a ~/ test file with a bracket runs on 1.8.0"

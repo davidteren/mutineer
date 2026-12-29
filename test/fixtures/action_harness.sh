@@ -17,17 +17,31 @@ JSON
 sed 's/"scoped":false/"scoped":true/; s/"score_comparable":true/"score_comparable":false/' "$SCRATCH/report.json" > "$SCRATCH/report-scoped.json"
 sed 's/"scoped":false/"scoped":false,"id_format":2,"legacy_id_matches":{"ignore":2,"baseline":3}/' "$SCRATCH/report.json" > "$SCRATCH/report-legacy.json"
 
-mkdir -p "$SCRATCH/bin"
+mkdir -p "$SCRATCH/bin" "$SCRATCH/no-gems"
 cat > "$SCRATCH/bin/mutineer" <<STUB
 #!/usr/bin/env bash
+# A first argument _X.Y.Z_ is the RubyGems version pin (#693). By default the
+# stub answers as a RubyGems wrapper: the pinned version, or a failure for a
+# version that is not installed. STUB_IGNORE_PIN: a command that reads no pin.
+# STUB_PIN_FAIL: a wrapper that fails for each pinned version.
+pin=none
+case "\${1:-}" in _*_) pin="\$1"; shift ;; esac
+if [ "\$pin" != "none" ] && [ -z "\${STUB_IGNORE_PIN:-}" ]; then
+  [ "\$pin" = "_0.0.0_" ] || [ -n "\${STUB_PIN_FAIL:-}" ] && exit 1
+  STUB_VERSION="\${pin//_/}"
+fi
 # The action's version-floor check asks for --version before running.
 if [ "\${1:-}" = "--version" ]; then [ -n "\${STUB_VERSION_FAIL:-}" ] && exit 1; echo "\${STUB_VERSION:-1.0.0}"; exit 0; fi
+echo "STUB-PIN: \$pin" >> "$SCRATCH/stub-pin.txt"
+if [ "\$pin" != "none" ] && [ -n "\${STUB_IGNORE_PIN:-}" ]; then echo "mutineer: unknown command '\$pin'" >&2; exit 2; fi
 # The action asks \`mutineer config KEY\` for resolved settings (#394).
 # STUB_CONFIG unset: answer with this checkout's real CLI. "old": act as a
 # release without the command. Any other value: print that value.
 if [ "\${1:-}" = "config" ]; then
   case "\${STUB_CONFIG:-}" in
-    "") exec ruby -I"$ROOT/lib" "$ROOT/bin/mutineer" "\$@" ;;
+    # The real CLI loads prism from the default gem folders, not from the
+    # scratch folder that run_step sets.
+    "") exec env -u GEM_HOME -u GEM_PATH ruby -I"$ROOT/lib" "$ROOT/bin/mutineer" "\$@" ;;
     old) echo "mutineer: unknown command 'config'" >&2; exit 2 ;;
     *) echo "\$STUB_CONFIG"; exit 0 ;;
   esac
@@ -58,11 +72,14 @@ run_step() { # name, then env overrides as KEY=VAL...
   local out="$SCRATCH/$name"
   mkdir -p "$out"
   : > "$SCRATCH/stub-args.txt"
+  : > "$SCRATCH/stub-pin.txt"
+  # The empty gem folder hides a mutineer gem installed on this computer.
   # env -i drops the suite's trace2 overrides (#174), so pass them on.
   env -i PATH="$PATH" HOME="$HOME" GIT_TRACE2=0 GIT_TRACE2_EVENT=0 GIT_TRACE2_PERF=0 \
     SOURCES="lib/calc.rb" TESTS="" THRESHOLD="90" BASELINE="" BASELINE_EPSILON="" \
     OPERATORS="" FRAMEWORK="" STRATEGY="" JOBS="" RAILS="false" FORMAT="json" \
     OUTPUT="" EXTRA_ARGS="" USE_BUNDLER="false" SINCE="" WORKING_DIRECTORY="." \
+    MUTINEER_VERSION_INPUT="" GEM_HOME="$SCRATCH/no-gems" GEM_PATH="$SCRATCH/no-gems" \
     RUNNER_TEMP="$out" GITHUB_OUTPUT="$out/gh-output.txt" \
     GITHUB_STEP_SUMMARY="$out/summary.md" GITHUB_BASE_REF="" GITHUB_EVENT_NAME="" \
     STUB_EXIT=1 STUB_WRITE=1 \
@@ -512,6 +529,7 @@ run_step case21 STUB_EXIT=0 STUB_VERSION=2.0.0
 grep -q 'davidteren/mutineer@v2' "$SCRATCH/case21/stdout.txt" && echo "  OK: 2.x message names @v2" || echo "  FAIL: 2.x message misses @v2"
 grep -qx 'exit-code=2' "$SCRATCH/case21/gh-output.txt" && echo "  OK: case21 preflight sets exit-code=2" || echo "  FAIL: case21 left exit-code empty"
 grep -q 'uninstall the 2.x gem' "$SCRATCH/case21/stdout.txt" && echo "  OK: gem-install 2.x message names the self-hosted way out" || echo "  FAIL: gem-install 2.x message misses the self-hosted way out"
+grep -q 'could not pin an installed 1.x gem' "$SCRATCH/case21/stdout.txt" && echo "  OK: gem-install 2.x message says the pin failed" || echo "  FAIL: gem-install 2.x message hides the failed pin"
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: a 2.x gem ran" || echo "  OK: a 2.x gem never runs"
 run_step case21b STUB_EXIT=0 STUB_VERSION=2.0.0.rc1
 run_step case21c STUB_EXIT=0 STUB_VERSION=1.99.0
@@ -569,3 +587,55 @@ grep -q 'needs >= 1.0.0' "$SCRATCH/case22d/stdout.txt" && echo "  FAIL: a failed
 run_step case22e GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main STUB_EXIT=0 STUB_VERSION_FAIL=1
 grep -q 'needs >= 1.0.0' "$SCRATCH/case22e/stdout.txt" && echo "  FAIL: a failed version probe hit the PR since floor" || echo "  OK: a failed version probe skips the PR since floor"
 rm -rf glob22
+
+# A 2.x gem beside the 1.x gem on a self-hosted runner (#693): the run step
+# pins the version that the install step's requirement selects.
+echo; echo "== 23: the 1.x gem runs beside an installed 2.x gem (#693) =="
+mkdir -p "$SCRATCH/gems/specifications"
+for v in 1.8.0 1.9.0 2.0.0.rc1 2.1.0; do
+  cat > "$SCRATCH/gems/specifications/mutineer-$v.gemspec" <<SPEC
+Gem::Specification.new { |s| s.name = "mutineer"; s.version = "$v"; s.summary = "stub"; s.authors = ["harness"] }
+SPEC
+done
+run_pin() { # case name, then env overrides
+  run_step "$@" STUB_EXIT=0 GEM_HOME="$SCRATCH/gems" GEM_PATH="$SCRATCH/gems"
+}
+ran_with() { # label, expected pin: the CLI ran, and each call had this pin
+  if [ -s "$SCRATCH/stub-args.txt" ] && [ "$(sort -u "$SCRATCH/stub-pin.txt")" = "STUB-PIN: $2" ]; then
+    echo "  OK: $1"
+  else
+    echo "  FAIL: $1; pins: $(sort -u "$SCRATCH/stub-pin.txt" | tr '\n' ' ')"
+  fi
+}
+run_pin case23 STUB_VERSION=2.1.0
+ran_with "case23 pins the newest 1.x gem in each call" _1.9.0_
+grep -q '::error::' "$SCRATCH/case23/stdout.txt" && echo "  FAIL: case23 printed an error: $(grep '::error::' "$SCRATCH/case23/stdout.txt")" || echo "  OK: case23 prints no error"
+# The run step runs the project's tests, so it must not set VERSION for them.
+ruby -ryaml -e 'env = YAML.load_file(ARGV[0]).dig("runs", "steps", 1, "env"); exit(env.key?("MUTINEER_VERSION_INPUT") && !env.key?("VERSION") ? 0 : 1)' -- "$ROOT/action.yml" && echo "  OK: the run step does not set VERSION" || echo "  FAIL: the run step sets VERSION"
+run_pin case23b STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT=1.8.0
+ran_with "case23b pins the version input" _1.8.0_
+run_pin case23g STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT='>= 1.8'
+ran_with "case23g picks the 1.x gem when a range also fits a 2.x gem or a 2.0 prerelease" _1.9.0_
+# No 1.x gem: a 0.x gem must not hide the 2.x gem that the range selects.
+mkdir -p "$SCRATCH/gems0/specifications"
+for v in 0.11.4 2.1.0; do
+  sed "s/s.version = \"[^\"]*\"/s.version = \"$v\"/" "$SCRATCH/gems/specifications/mutineer-1.8.0.gemspec" > "$SCRATCH/gems0/specifications/mutineer-$v.gemspec"
+done
+run_step case23j STUB_EXIT=0 GEM_HOME="$SCRATCH/gems0" GEM_PATH="$SCRATCH/gems0" STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT='>= 0.11.4'
+grep -q '::error::.*resolved mutineer 2.1.0' "$SCRATCH/case23j/stdout.txt" && [ ! -s "$SCRATCH/stub-args.txt" ] && echo "  OK: case23j stops when a range fits a 0.x and a 2.x gem" || echo "  FAIL: case23j ran a gem: $(cat "$SCRATCH/case23j/stdout.txt")"
+run_step case23k STUB_EXIT=0 GEM_HOME="$SCRATCH/gems0" GEM_PATH="$SCRATCH/gems0" STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT=0.11.4
+ran_with "case23k pins an exact 0.x version" _0.11.4_
+run_pin case23h STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT='>= 1.8, < 1.9'
+ran_with "case23h reads a comma range" _1.8.0_
+run_pin case23c STUB_VERSION=2.1.0 MUTINEER_VERSION_INPUT=2.1.0
+grep -q "resolved mutineer 2.1.0.*pin a 1.x gem with the 'version' input\.$" "$SCRATCH/case23c/stdout.txt" && echo "  OK: case23c message names only the version input" || echo "  FAIL: case23c message: $(cat "$SCRATCH/case23c/stdout.txt")"
+[ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: case23c ran a 2.x gem" || echo "  OK: case23c never runs a 2.x gem"
+run_pin case23d STUB_VERSION=1.8.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"
+ran_with "case23d never pins with Bundler" none
+run_pin case23e STUB_VERSION=2.1.0 STUB_IGNORE_PIN=1
+grep -q 'resolved mutineer 2.1.0.*could not pin an installed 1.x gem' "$SCRATCH/case23e/stdout.txt" && echo "  OK: case23e says the pin failed" || echo "  FAIL: case23e message: $(cat "$SCRATCH/case23e/stdout.txt")"
+run_pin case23f STUB_VERSION=1.9.0 STUB_IGNORE_PIN=1
+ran_with "case23f runs the plain command when the pin is not read" none
+grep -q 'unknown command' "$SCRATCH/case23f/stderr.txt" && echo "  FAIL: case23f gave the pin to the CLI" || echo "  OK: case23f gives the CLI no pin"
+run_pin case23i STUB_VERSION=1.9.0 STUB_PIN_FAIL=1
+ran_with "case23i runs the plain command when the pinned command fails" none
