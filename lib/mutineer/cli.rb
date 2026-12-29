@@ -508,6 +508,7 @@ module Mutineer
       validate!(config)
       Config.warn_rails_default_change(config)
       warn_fail_fast_jobs(config)
+      warn_baseline_fail_fast(config)
 
       config.dry_run ? dry_run(config) : execute(config)
     rescue ArgumentError => e
@@ -582,6 +583,21 @@ module Mutineer
            "survivor and runs one worker. Remove one of the two."
     end
 
+    # Mutineer 2.0 exits 2 for `--baseline` with fail-fast, also in a dry run,
+    # so 1.x says so. A capture-only run turns fail-fast off before this check.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.warn_baseline_fail_fast(config)
+      return unless config.baseline && config.fail_fast
+
+      warn "mutineer: #{config.origin(:baseline)} is combined with #{config.origin(:fail_fast)}. A fail-fast run " \
+           "stops at the first survivor, so it can miss a new survivor, and #{BECOMES_ERROR_IN_2_0}. Turn fail-fast " \
+           "off in the job that uses the baseline: remove --fail-fast, or pass --no-fail-fast when the config file " \
+           "sets fail_fast."
+    end
+
     # Flag validation: every flag/usage failure exits 2, consistent with the
     # taxonomy above. CI can tell "mistyped flag" from "tests too weak."
     #
@@ -620,6 +636,7 @@ module Mutineer
       validate_daemon!(config) if config.daemon
       warn_unused_coverage_from(config)
       warn_unused_since_paired_tests(config)
+      warn_since_paired_tests_default(config)
       warn_unused_dry_run_settings(config)
 
       # A real boot run needs at least one --test file (nothing to select from
@@ -767,6 +784,25 @@ module Mutineer
                elsif config.baseline then "#{config.origin(:baseline)} is given"
                end
       warn "[mutineer] #{config.origin(:since_paired_tests)} has no effect when #{reason}" if reason
+    end
+
+    # Mutineer 2.0 turns `since_paired_tests` on by default, so a `--since` run
+    # that would change says so now. The runs whose full test list 2.0 keeps
+    # stay quiet: a positive `--threshold`, a `--baseline`, and each case that
+    # {warn_unused_since_paired_tests} names. A written value is the user's
+    # choice, and a dry run runs no tests.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.warn_since_paired_tests_default(config)
+      return if !config.since || config.dry_run || config.explicit?(:since_paired_tests)
+      return if config.threshold.to_f.positive? || config.baseline
+      return if config.explicit?(:tests) || config.test_command || JobPlan.coverage_from_reused?(config)
+
+      warn "[mutineer] in Mutineer 2.0, a --since run with no --threshold above 0 and no --baseline uses only the tests " \
+           "paired with the changed sources (since_paired_tests becomes the default). Pass --no-since-paired-tests " \
+           "(or since_paired_tests: false) to keep this run as it is, or --since-paired-tests to get the 2.0 run now."
     end
 
     # `--dry-run` prints a candidate list; `--format html` never renders one,
@@ -1342,8 +1378,8 @@ module Mutineer
     # Says why a run has no mutants, on stderr for every format. A --since run
     # whose sources had mutants before scoping is a stated success: the changes
     # held no mutable Ruby code. Any other empty run is a likely mistake (wrong
-    # path, operators that never match), which 2.0 fails unless --allow-empty
-    # says it is expected.
+    # path, operators that never match, no paired test), which 2.0 fails unless
+    # --allow-empty says it is expected.
     #
     # @param config [Mutineer::Config] run configuration.
     # @param extras [Hash] the run extras; `:unscoped_mutants` counts the mutants (run and
@@ -1354,13 +1390,17 @@ module Mutineer
     # @return [void]
     def self.warn_empty_run(config, extras, unpaired = {})
       known = unpaired.each_value.sum { |count| count.is_a?(Integer) ? count : 0 }
+      unless config.allow_empty
+        in_2_0 = " Without --allow-empty (or allow_empty: true), #{BECOMES_ERROR_IN_2_0} (exit 3). " \
+                 "Pass it only if you expect this empty run."
+      end
       if known.positive?
         body = if known == 1
                  "1 mutant is in a source with no paired test"
                else
                  "#{known} mutants are in sources with no paired test"
                end
-        warn "mutineer: no mutant ran. #{body} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
+        warn "mutineer: no mutant ran. #{body} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}#{in_2_0}"
         return
       end
 
@@ -1373,7 +1413,7 @@ module Mutineer
         sources = total == 1 ? "1 source has" : "#{total} sources have"
         unavailable = unknown == 1 ? "1 of them" : "#{unknown} of them"
         warn "mutineer: no mutant ran. #{sources} no paired test; the mutant count is unavailable for " \
-             "#{unavailable} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}"
+             "#{unavailable} (unpaired_sources[] in --format json). #{UNPAIRED_RUN_HINT}#{in_2_0}"
         return
       end
 
