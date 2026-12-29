@@ -410,4 +410,48 @@ class StatementLinesTest < Minitest::Test
     def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
     Mutineer::StatementLines.enclosing_block_lines(def_node, source, source.index(snippet))
   end
+
+  # #589: a mutant that replaces the whole `base *= 2 if double` changes the
+  # statement, which runs when its line runs. A mutant inside the branch
+  # still has no lines, and one that covers the whole body gives the body
+  # statement.
+  def test_a_mutant_that_replaces_a_whole_statement_gives_that_statement
+    source = "def price(base, double = true)\n  base *= 2 if double\n  base + 0\nend\n"
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+    whole = "base *= 2 if double"
+    start = source.index(whole)
+    assert_equal [2], Mutineer::StatementLines.for(def_node, source, start, upto: start + whole.size)
+    assert_empty Mutineer::StatementLines.for(def_node, source, start, upto: start + "base *= 2".size)
+    assert_empty Mutineer::StatementLines.for(def_node, source, start)
+    one = "def f(x)\n  x * 2\nend\n"
+    one_def = Mutineer::Parser.parse_string(one).value.statements.body.first
+    body = one_def.body.location
+    assert_equal [2], Mutineer::StatementLines.for(one_def, one, body.start_offset, upto: body.end_offset)
+  end
+
+  # #589, test the rule: for every mutant of three lib files, `upto:` changes
+  # the answer only when a statement lies whole inside the mutant.
+  def test_upto_changes_the_statement_only_for_a_mutant_that_holds_one
+    changed = 0
+    %w[statement_lines.rb mutation.rb project_path.rb].each do |name|
+      path = File.expand_path("../lib/mutineer/#{name}", __dir__)
+      source = File.binread(path)
+      Mutineer::Project.discover([path]).each do |subject|
+        Mutineer::MutatorRegistry::ALL.each_value do |operator|
+          operator.new.mutations_for(subject, source).each do |m|
+            plain = Mutineer::StatementLines.for(subject.def_node, source, m.start_offset)
+            cut = Mutineer::StatementLines.for(subject.def_node, source, m.start_offset, upto: m.end_offset)
+            next if plain == cut
+
+            changed += 1
+            inside = []
+            walk = ->(n) { inside << n if n.newline? && n.location.start_offset >= m.start_offset && n.location.end_offset <= m.end_offset; n.compact_child_nodes.each(&walk) }
+            walk.call(subject.def_node.body)
+            refute_empty inside, "#{name} #{m.inspect}"
+          end
+        end
+      end
+    end
+    assert_operator changed, :>, 0
+  end
 end

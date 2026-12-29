@@ -115,7 +115,8 @@ module Mutineer
     end
 
     # The booted test environment's databases, as the daemon reported them:
-    # "names", "primary", "copied" (#332) and "unrouted" (#337), or "error" when the lookup failed. nil when the
+    # "names", "primary", "copied" (#332), "unrouted" (#337) and "hash_route"
+    # (#695), or "error" when the lookup failed. nil when the
     # app has no worker-DB adapter.
     #
     # @return [Hash, nil]
@@ -127,6 +128,13 @@ module Mutineer
     #
     # @return [Array<String>]
     attr_reader :unmanaged_sources
+
+    # Whether the booted app defines `ActiveRecord::Base`, as the daemon
+    # reported it. With {#databases} nil, it tells an app with no ActiveRecord
+    # from one whose workers get no database of their own (#640, #625).
+    #
+    # @return [Boolean]
+    attr_reader :active_record
 
     # Why the last {#request} answered `"error"`: the redacted `Class: message`
     # line from the daemon's child (#388), or `daemon crashed` / `daemon
@@ -541,6 +549,7 @@ module Mutineer
       end
       @databases = ready["databases"]
       @unmanaged_sources = Array(ready["unmanaged_sources"])
+      @active_record = ready["active_record"] == true
     end
 
     # Respawn after a crash, up to MAX_RESTARTS, then hard-fail loudly.

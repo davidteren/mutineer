@@ -22,14 +22,17 @@ module Mutineer
     #   given, because it counts when the file loads. So every test that ran
     #   the position is among the tests of these lines, unless the statement
     #   starts on the `def` line.
+    # @param upto [Integer, nil] end offset of a mutant that starts at
+    #   `offset`. A mutant that replaces a whole statement, such as `x if c`,
+    #   gives that statement, which runs when its line runs (#589).
     # @return [Array<Integer>] the lines of the statement, with the body of each
     #   heredoc in it. Empty when no statement in the body holds the position.
     #   Unless `loose`, a first or last line that holds other code is left out,
     #   because Ruby can count that line without the statement: the `def` line
     #   counts when the file loads, and `x if done; y(` counts when `y` does
     #   not run.
-    def self.for(def_node, source, offset, loose: false)
-      statement = statement_at(def_node, offset, conditional: !loose)
+    def self.for(def_node, source, offset, loose: false, upto: nil)
+      statement = statement_at(def_node, offset, conditional: !loose, upto: upto)
       return [] unless statement
 
       location = statement.location
@@ -74,11 +77,16 @@ module Mutineer
     # @param def_node [Prism::DefNode, nil] the method that holds the position.
     # @param offset [Integer] byte offset of the position.
     # @param conditional [Boolean] drop code that runs only sometimes.
+    # @param upto [Integer, nil] end offset of a mutant: a statement that lies
+    #   whole in `offset...upto` is the statement, not a branch inside it.
     # @return [Prism::Node, nil]
-    def self.statement_at(def_node, offset, conditional:)
+    def self.statement_at(def_node, offset, conditional:, upto: nil)
       return nil unless def_node&.body
 
       path = path_to(def_node.body, offset) || []
+      # A mutant that replaces a whole statement changes that statement, not a branch inside it (#589).
+      cut = upto && path.index { |n| n.newline? && n.location.start_offset >= offset && n.location.end_offset <= upto }
+      path = path[0..cut] if cut
       index = path.rindex(&:newline?)
       return nil unless index
       return nil if conditional && conditional_code?(path, index)

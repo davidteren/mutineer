@@ -10,7 +10,9 @@ module Mutineer
   # redacts it with the parent's environment. A program that would run with
   # a DATABASE_URL the parent does not know writes to the null device. A
   # `--test-command` Ruby process restores the captured descriptors before
-  # exec, and the next Ruby loads its own copier (#457).
+  # exec, and the next Ruby loads its own copier (#457). A fork child's
+  # copier never writes into a `$stdout` or `$stderr` the child replaced: it
+  # drops those bytes (#579).
   #
   # Stdlib only, so the app-side daemon can load this file. A chunk with no
   # password is copied unchanged, including its bytes.
@@ -49,6 +51,37 @@ module Mutineer
       def exec(*args)
         OutputFilter.before_exec(args)
         super
+      end
+    end
+
+    # Records each DATABASE_URL value this process sets, so a password that
+    # code set and removed before its line was written is still hidden.
+    module EnvHook
+      # @return [String, nil]
+      def []=(key, value)
+        OutputFilter.seen_url(value) if key.to_s == "DATABASE_URL"
+        super
+      end
+
+      # @return [String, nil]
+      def store(key, value)
+        OutputFilter.seen_url(value) if key.to_s == "DATABASE_URL"
+        super
+      end
+
+      # @return [ENV]
+      def update(*, &)
+        super.tap { OutputFilter.seen_url(ENV.fetch("DATABASE_URL", nil)) }
+      end
+
+      # @return [ENV]
+      def merge!(*, &)
+        super.tap { OutputFilter.seen_url(ENV.fetch("DATABASE_URL", nil)) }
+      end
+
+      # @return [ENV]
+      def replace(*)
+        super.tap { OutputFilter.seen_url(ENV.fetch("DATABASE_URL", nil)) }
       end
     end
 
@@ -131,6 +164,7 @@ module Mutineer
       @installed = true
       # What the process that reads this pipe knows, for {before_exec}.
       @install_url = ENV["DATABASE_URL"].to_s
+      seen_url(@install_url)
       hook_fork
       hook_exit!
       @thread = Thread.new { drain } # rubocop:disable ThreadSafety/NewThread
@@ -173,8 +207,9 @@ module Mutineer
 
     # Start a copier in a fork child. The parent's thread was not copied.
     # This process redacts with its own environment, then writes to the
-    # parent's pipe. The parent's read ends are closed so this process does
-    # not steal the parent's bytes.
+    # descriptor it inherited at fork, normally the parent's pipe. The
+    # parent's read ends are closed so this process does not steal the
+    # parent's bytes.
     #
     # @return [void]
     def after_fork!
@@ -185,6 +220,7 @@ module Mutineer
       @fork_child = true
       # The parent's copier redacts with this URL, read before child code runs.
       @parent_url = ENV["DATABASE_URL"].to_s
+      seen_url(@parent_url)
       @installed = false
       @thread = nil
       @stopping = false
@@ -198,12 +234,13 @@ module Mutineer
       silence_stdio
     end
 
-    # In a fork child, put the parent's pipe back on stdout and stderr and
-    # flush this copier. When the program would run with a DATABASE_URL the
-    # parent does not know, its output goes to the null device instead: the
-    # parent could not hide that password. A `--test-command` Ruby process
-    # also puts the captured descriptors back, so the program that replaces
-    # it does not write to a pipe whose reader died. The next Ruby loads its
+    # In a fork child, put the inherited descriptor (normally the parent's
+    # pipe) back on stdout and stderr and flush this copier. When the
+    # program would run with a DATABASE_URL the parent does not know, its
+    # output goes to the null device instead: the parent could not hide that
+    # password. A `--test-command` Ruby process also puts the captured
+    # descriptors back, so the program that replaces it does not write to a
+    # pipe whose reader died. The next Ruby loads its
     # own copier from RUBYOPT (#457). The same null-device rule holds there
     # when the program would run with a URL the tool did not know at start:
     # a program that is not Ruby has no copier.
@@ -314,6 +351,32 @@ module Mutineer
       end
       Kernel.prepend(SystemHook)
       Kernel.singleton_class.prepend(SystemHook)
+      ENV.singleton_class.prepend(EnvHook)
+    end
+
+    # Every DATABASE_URL value this process had when it started the copier
+    # or set through ENV after that. Never cleared: a fork child inherits the
+    # list, and {uninstall} keeps it. {emit} and {diagnostic} redact with
+    # them, so a URL removed before the line was written still hides its
+    # password. Limits (#725): the newline buffer of
+    # {Redaction.take_redactable} does not use this list, and a URL set
+    # outside Ruby's ENV methods is not recorded.
+    #
+    # @return [Array<String>]
+    def seen_urls
+      @seen_urls || []
+    end
+
+    # Add `url` to {seen_urls}. Blank values are ignored. A new frozen array,
+    # so the copier thread never reads one that changes.
+    #
+    # @param url [String, nil]
+    # @return [void]
+    def seen_url(url)
+      value = url.to_s
+      return if value.empty? || seen_urls.include?(value)
+
+      @seen_urls = (seen_urls + [value]).freeze
     end
 
     # @return [void]
@@ -408,7 +471,7 @@ module Mutineer
       text = chunk.dup.force_encoding(Encoding::UTF_8)
       clean = text.dup
       clean.scrub! unless clean.valid_encoding?
-      redacted = Redaction.text(clean)
+      redacted = Redaction.text(clean, urls: seen_urls)
       # Unchanged text keeps the original bytes, including invalid ones.
       # A replaced secret is the redacted UTF-8 string.
       payload = redacted == clean ? chunk : redacted.b
@@ -417,9 +480,34 @@ module Mutineer
       write_out(stream, Redaction::FAILED.b)
     end
 
+    # Write one of Mutineer's own diagnostic lines to standard error, flushed.
+    # With the copier on, the line skips the pipe and goes to the saved
+    # descriptor, so a `$stderr` a test left replaced cannot drop it in a
+    # fork child (see {write_out}).
+    #
+    # @param line [String]
+    # @return [void]
+    def diagnostic(line)
+      target = installed? ? @saved[:stderr] : nil
+      if target
+        target.puts(Redaction.text(line, urls: seen_urls))
+      else
+        STDERR.puts(line)
+        STDERR.flush
+      end
+    rescue Errno::EPIPE, IOError
+      nil
+    end
+
     # Write to `$stdout` or `$stderr` when the caller replaced that variable
     # (a test capture). Otherwise write to the descriptor saved before
     # {install}, never back into the pipe.
+    #
+    # A fork child drops the bytes when it replaced the variable: a late line
+    # must not enter a later test's capture (#579), and the bytes must not
+    # reach the parent either, where a password the child set and removed
+    # would no longer be hidden. The process that installed the copier keeps
+    # the rule above (#717).
     #
     # @param stream [Symbol]
     # @param data [String]
@@ -427,6 +515,8 @@ module Mutineer
     def write_out(stream, data)
       current = stream == :stdout ? $stdout : $stderr
       pipe = @stdio[stream]
+      return if @fork_child && !current.equal?(pipe)
+
       target = current.equal?(pipe) ? @saved[stream] : current
       target&.write(data)
     rescue Errno::EPIPE, IOError

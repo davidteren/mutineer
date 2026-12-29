@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "json"
 require "minitest/mock"
 require "open3"
 require "rbconfig"
@@ -281,6 +282,159 @@ class OutputFilterTest < Minitest::Test
     end
 
     assert_equal "leak [REDACTED] done\n", captured.string
+  end
+
+  # A fork child's copier runs late. Before #579 it wrote a line from the
+  # real descriptor into whatever `$stderr` held then, such as a later
+  # test's capture, which failed that test: a false kill. The child drops
+  # those bytes instead.
+  def test_a_fork_child_does_not_copy_into_a_stream_it_replaced
+    report_r, report_w = IO.pipe
+    out, err = captured do
+      Mutineer::OutputFilter.install
+      pid = fork do
+        report_r.close
+        $stdout = StringIO.new
+        $stderr = StringIO.new
+        STDOUT.puts "late out"
+        STDERR.puts "late err"
+        Mutineer::OutputFilter.uninstall
+        report_w.write("#{$stdout.string}|#{$stderr.string}")
+        report_w.close
+        exit!(0)
+      end
+      report_w.close
+      Process.waitpid(pid)
+    end
+
+    assert_equal "|", report_r.read
+    refute_includes out, "late out"
+    refute_includes err, "late err"
+  ensure
+    [report_r, report_w].each { |io| io.close unless io.closed? }
+  end
+
+  # The fork child drops bytes from a `$stderr` it replaced, but Mutineer's
+  # own error line must still reach the parent (cubic review of #579).
+  def test_a_child_error_line_reaches_the_parent_after_the_block_swaps_stderr
+    result = nil
+    _, err = captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      result = Mutineer::Isolation.run do
+        $stderr = StringIO.new
+        raise "boom"
+      end
+      Mutineer::OutputFilter.uninstall
+    end
+    assert_predicate result, :error?
+    assert_includes err, "[mutineer-child] RuntimeError: boom"
+  end
+
+  # The error line skips the child's copier, so it must redact by itself: a
+  # password in a URL, and the password of the DATABASE_URL set at that time.
+  def test_a_child_error_line_is_redacted_without_the_copier
+    result = nil
+    _, err = captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      result = Mutineer::Isolation.run do
+        $stderr = StringIO.new
+        ENV["DATABASE_URL"] = "postgres://u:Qw3rTy9Zx@h/db"
+        raise "bad postgres://v:Pa55Wx7q@h/db and Qw3rTy9Zx"
+      end
+      Mutineer::OutputFilter.uninstall
+    end
+    assert_predicate result, :error?
+    assert_includes err, "[mutineer-child] RuntimeError: bad"
+    refute_includes err, "Pa55Wx7q"
+    refute_includes err, "Qw3rTy9Zx"
+  end
+
+  # A child sets DATABASE_URL, deletes it, then raises with the bare password.
+  # The error line still hides it: the copier keeps every URL the child set.
+  def test_a_child_error_line_hides_a_password_whose_url_was_deleted
+    result = nil
+    out, err = captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      result = Mutineer::Isolation.run do
+        $stderr = StringIO.new
+        ENV["DATABASE_URL"] = "postgres://u:Zq7xK9wPlm@h/db"
+        message = "connect failed Zq7xK9wPlm"
+        ENV.delete("DATABASE_URL")
+        raise message
+      end
+      Mutineer::OutputFilter.uninstall
+    end
+    assert_predicate result, :error?
+    assert_includes err, "[mutineer-child] RuntimeError: connect failed"
+    refute_includes out + err, "Zq7xK9wPlm"
+  end
+
+  # The URL the process had when it started the copier stays hidden after a
+  # test deletes it.
+  def test_the_installer_hides_a_url_it_had_at_install_after_a_delete
+    saved = ENV.fetch("DATABASE_URL", nil)
+    _, err = captured do
+      ENV["DATABASE_URL"] = "postgres://u:Hk4mPq8Vz@h/db"
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      ENV.delete("DATABASE_URL")
+      STDERR.puts "diag Hk4mPq8Vz end"
+      Mutineer::OutputFilter.uninstall
+    end
+    assert_includes err, "diag "
+    refute_includes err, "Hk4mPq8Vz"
+  ensure
+    saved ? ENV["DATABASE_URL"] = saved : ENV.delete("DATABASE_URL")
+  end
+
+  # A child that replaced `$stderr` drops its descriptor bytes, so a
+  # password it set and removed before the copier read the line never
+  # reaches the parent.
+  def test_a_fork_child_with_a_replaced_stderr_does_not_forward_a_password
+    out, err = captured do
+      Mutineer::OutputFilter.install(streams: [:stderr])
+      pid = fork do
+        $stderr = StringIO.new
+        ENV["DATABASE_URL"] = "postgres://u:Zq7xK9wPlm@h/db"
+        STDERR.puts "diag Zq7xK9wPlm end"
+        ENV.delete("DATABASE_URL")
+        Mutineer::OutputFilter.uninstall
+        exit!(0)
+      end
+      Process.waitpid(pid)
+      Mutineer::OutputFilter.uninstall
+    end
+
+    refute_includes out + err, "Zq7xK9wPlm"
+  end
+
+  # The fixture of #579: a test writes to the real descriptor, then captures
+  # `$stderr` and asserts it is empty. In a plain run it passes, so every
+  # covered mutant survives. Before the fix, the mutant child's copier wrote
+  # the line into the capture, and each mutant was a false kill.
+  def test_a_line_on_the_real_stderr_does_not_kill_a_surviving_mutant
+    Dir.mktmpdir do |proj|
+      File.write(File.join(proj, "calc.rb"), "class Calc; def add(a, b) = a + b; end\n")
+      File.write(File.join(proj, "calc_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "calc"
+        class CalcTest < Minitest::Test
+          def test_add
+            Calc.new.add(1, 2)
+            _out, err = capture_io do
+              STDERR.puts "to the real descriptor" # the constant, not $stderr
+              sleep 0.3
+            end
+            assert_empty err
+          end
+        end
+      RUBY
+      out, err, status = mutineer("run", "calc.rb", "--test", "calc_test.rb", "--jobs", "1", "--format", "json",
+                                  chdir: proj, env: {})
+
+      summary = JSON.parse(out).fetch("summary")
+      assert_equal 0, summary.fetch("killed"), "#{out}\n#{err}\nexit #{status.exitstatus}"
+      assert_operator summary.fetch("survived"), :>, 0
+    end
   end
 
   # A grandchild that inherits the pipe must not make uninstall wait the way

@@ -45,13 +45,17 @@ module Mutineer
   #               load_path directories; boot! unshifts each in turn, #491;
   #               "extra_load_paths" repeats those directories in order for
   #               the coverage cache key; "own_paths" holds the report and the
-  #               baseline, which the cache does not count as changed files, #595)
-  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","copied":["primary"],"unrouted":[]},
-  #               "unmanaged_sources":[]}
+  #               baseline, which the cache does not count as changed files, #595;
+  #               "mutant_sources" holds the sources that hold a mutant under
+  #               --since, or null, and narrows the clean check, #594)
+  #   ready out: {"ready":true,"ruby":"3.3.6","databases":{"names":["primary"],"primary":"primary","copied":["primary"],"unrouted":[],"hash_route":false},
+  #               "unmanaged_sources":[],"active_record":true}
   #              ("unmanaged_sources" lists real paths the reloading autoloader does not manage, under full_reload; otherwise [])
   #              ("copied" names the configs each worker may copy: every SQLite file database on a SQLite primary with Rails 7.1 or later, else the primary; a name in shared_databases stays on its base file, #332)
   #              ("unrouted" labels each registered pool that a worker cannot point at its own copy, #337)
   #              ("databases" is null with no worker-DB adapter, {"error":"...","primary":"primary"|null} when the lookup fails)
+  #              ("active_record" is true when the booted app defines ActiveRecord::Base, #640, #625)
+  #              ("hash_route" is true when the workers connect from a hash, #695)
   #              (or {"ready":false,"error":"...","kind":"locked"|"error"} then exit;
   #               "locked": another Mutineer run holds the database lock)
   #   provision: {"cmd":"provision","slots":N} -> {"ok":true} or {"ok":false,"error":"...","kind":K}
@@ -140,7 +144,8 @@ module Mutineer
 
         boot!(JSON.parse(boot_line.strip))
         output.puts(JSON.generate("ready" => true, "ruby" => RUBY_VERSION, "databases" => databases,
-                                  "unmanaged_sources" => Array(@unmanaged_sources)))
+                                  "unmanaged_sources" => Array(@unmanaged_sources),
+                                  "active_record" => (defined?(ActiveRecord::Base) ? true : false)))
         output.flush
 
         input.each_line do |line|
@@ -431,7 +436,9 @@ module Mutineer
       # it as `{map, failed_test_files, load_lines, load_methods}` for the tool to select covering tests.
       # Capture forks route to worker 0's DB (isolated, serial). On any failure
       # return an empty map + an error string. The tool then falls back to the
-      # full test set rather than mis-scoring everything as no_coverage.
+      # full test set rather than mis-scoring everything as no_coverage. Before
+      # that reply it runs every --test file once, unmutated, so a red test the
+      # fallback would run stops the run instead of killing each mutant (#729).
       def build_coverage_map
         require_relative "coverage_map"
         root = @cfg["project_root"] || Dir.pwd
@@ -440,13 +447,15 @@ module Mutineer
           load_paths: Array(@cfg["load_paths"]), project_root: root,
           extra_load_paths: Array(@cfg["extra_load_paths"]),
           own_paths: Array(@cfg["own_paths"]), work_tree: @work_tree, # #595
+          mutant_sources: @cfg["mutant_sources"], # nil stays nil: not known (#594)
           boot_path: @cfg["boot"], require_paths: Array(@cfg["require_paths"]),
           strategy: @cfg["strategy"],
           check_every_test: @cfg["check_every_test"] == true,
           framework: @framework, cache_dir: @cfg["cache_dir"] || File.join(root, ".mutineer"),
           capture_timeout: @cfg["capture_timeout"] || CoverageMap::DEFAULT_CAPTURE_TIMEOUT,
           verbose: @cfg["verbose"] == true # the capture warning shows the real error (#517)
-        ).build_via_fork(after_fork: coverage_after_fork)
+        )
+        cmap.build_via_fork(after_fork: coverage_after_fork)
         # Nothing reads Coverage after the map, so a mutant forked from this
         # daemon does not pay for it (#228).
         Coverage.suspend if Coverage.running?
@@ -464,7 +473,27 @@ module Mutineer
       rescue Exception => e # rubocop:disable Lint/RescueException
         error = describe_error(e)
         @errio.puts("[daemon] coverage build failed: #{error}")
-        { "map" => {}, "failed_test_files" => [], "error" => error }
+        { "map" => {}, "failed_test_files" => [], "error" => error }.merge(fallback_clean_check(cmap, e))
+      end
+
+      # The clean check of a failed build: every --test file, run together and
+      # unmutated, because the tool's fallback runs all of them with each
+      # mutant (#729). When it cannot run (no map object, an interrupt, or a
+      # check that raised), the reply says so and the tool stops the run.
+      #
+      # @param cmap [CoverageMap, nil] the map whose build raised, or nil.
+      # @param error [Exception] what the build raised.
+      # @return [Hash] the clean-check keys of the reply.
+      def fallback_clean_check(cmap, error)
+        return { "fallback_unchecked" => true } unless cmap && error.is_a?(StandardError)
+
+        cmap.verify_fallback_clean(after_fork: coverage_after_fork)
+        Coverage.suspend if Coverage.running? # as after a build: mutants need no coverage (#228)
+        { "failed_clean_tests" => cmap.failed_clean_tests, "failed_clean_details" => cmap.failed_clean_details,
+          "clean_timeouts" => cmap.clean_timeouts, "clean_check_seconds" => cmap.clean_check_seconds }
+      rescue StandardError => e
+        @errio.puts("[daemon] fallback clean check failed: #{describe_error(e)}")
+        { "fallback_unchecked" => true }
       end
 
       # `Class: message` for an error the daemon reports, with credentials hidden.

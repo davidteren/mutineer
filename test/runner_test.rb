@@ -33,6 +33,20 @@ class RunnerTest < Minitest::Test
     ).build_or_load
   end
 
+  def test_the_autorun_guard_puts_minitest_autorun_back
+    skip "needs bundle exec" unless Gem.loaded_specs.key?("minitest")
+    before = Minitest.method(:autorun)
+    config = Mutineer::Config.new(sources: [], framework: "minitest")
+    original = Mutineer::Runner.send(:prepare_minitest_autorun!, config)
+    begin
+      assert_equal before.owner, original.owner
+      refute_equal before.source_location, Minitest.method(:autorun).source_location
+    ensure
+      Mutineer::Runner.send(:restore_minitest_autorun!, original)
+    end
+    assert_equal before.source_location, Minitest.method(:autorun).source_location
+  end
+
   def test_mutation_killed_by_strong_suite
     result = Mutineer::Runner.run(plus_mutation, source_file: CALC, coverage_map: coverage_map(STRONG_TEST))
     assert_predicate result, :killed?, "expected killed, got #{result.status} (#{result.details})"
@@ -311,6 +325,15 @@ class RunnerTest < Minitest::Test
     assert_equal :no_coverage, selection(source, "x * 2", {})[1].status
     assert_equal :ran_at_load, selection(source, "x * 2", {}, load_lines: [2])[1].status
     assert_equal :uncapturable, selection(source, "x * 2", {}, load_lines: [2], uncapturable: true)[1].status
+  end
+
+  # #589: a mutant that replaces the whole `base *= 2 if double` changes a
+  # statement that ran when its line ran at load. A mutant inside the branch
+  # still is not ran_at_load.
+  def test_a_mutant_of_a_whole_conditional_statement_is_ran_at_load
+    source = "def f(base, double = true)\n  base *= 2 if double\n  base + 0\nend\n"
+    assert_equal :ran_at_load, selection(source, "base *= 2 if double", {}, load_lines: [2, 3])[1].status
+    assert_equal :no_coverage, selection(source, "base *= 2", {}, load_lines: [2, 3])[1].status
   end
 
   # #187: `x if c` counts its line when `c` is checked, also when `x` never

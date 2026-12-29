@@ -27,7 +27,7 @@ mkdir -p "$SCRATCH/bin"
 cat > "$SCRATCH/bin/mutineer" <<STUB
 #!/usr/bin/env bash
 # The action's version-floor check asks for --version before running.
-if [ "\${1:-}" = "--version" ]; then echo "\${STUB_VERSION:-1.0.0}"; exit 0; fi
+if [ "\${1:-}" = "--version" ]; then [ -n "\${STUB_VERSION_FAIL:-}" ] && exit 1; echo "\${STUB_VERSION:-2.0.0}"; exit 0; fi
 # The action asks \`mutineer config KEY\` for resolved settings (#394).
 # STUB_CONFIG unset: answer with this checkout's real CLI. "old": act as a
 # release without the command. Any other value: print that value.
@@ -147,8 +147,15 @@ run_step case4 GITHUB_EVENT_NAME=pull_request_target GITHUB_BASE_REF=main
 echo; echo "== 5: since=none on a PR (expects --no-since, NO --since) =="
 run_step case5 GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none
 
-echo; echo "== 5b: since: none with a gem older than 1.0.0 (expects exit 2, mutineer never runs) =="
+# The v2 Action stops on a gem below 2.0.0 before mutineer runs (#633).
+v2_stop() { # case name; read right after its run_step
+  if grep -q 'the v2 Action runs only mutineer 2.x' "$SCRATCH/$1/stdout.txt" && [ ! -s "$SCRATCH/stub-args.txt" ]; then echo "  OK: $1 stops at the v2 floor"; else echo "  FAIL: $1 did not stop at the v2 floor"; fi
+}
+
+# No run reaches the older floor for this case now: the v2 floor stops first. #568 removes both.
+echo; echo "== 5b: since: none with gem 0.9.0 (expects exit 2 at the v2 floor) =="
 run_step case5b GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none STUB_VERSION=0.9.0
+v2_stop case5b
 grep -qx 'exit-code=2' "$SCRATCH/case5b/gh-output.txt" && echo "  OK: case5b preflight sets exit-code=2" || echo "  FAIL: case5b left exit-code empty"
 
 echo; echo "== 6: caller output pre-exists (stale) + run dies before writing =="
@@ -529,21 +536,26 @@ echo "  case1 baseline line: $(grep -o 'Baseline: .*' "$SCRATCH/case1/summary.md
 # #343: a baseline with a non-JSON format cannot prove completeness from the
 # report, so the action needs gem 2.0.0 or later (a 2.0.0 prerelease passes).
 cp "$SCRATCH/report.json" "$SCRATCH/base26.json"
-echo; echo "== 26: html format, baseline input, gem 1.0.0 (expects exit 2 before the run) =="
-run_step case26 FORMAT=html BASELINE="$SCRATCH/base26.json"
+# No run reaches the older floor for this case now: the v2 floor stops first. #568 removes both.
+echo; echo "== 26: html format, baseline input, a 1.x gem (expects exit 2 at the v2 floor) =="
+run_step case26 FORMAT=html BASELINE="$SCRATCH/base26.json" STUB_VERSION=1.0.0
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: case26 ran an old gem" || echo "  OK: case26 old gem refused before running"
-grep -q 'needs >= 2.0.0' "$SCRATCH/case26/stdout.txt" && echo "  OK: case26 names 2.0.0" || echo "  FAIL: case26 floor message missing"
+v2_stop case26
 grep -qx 'exit-code=2' "$SCRATCH/case26/gh-output.txt" && echo "  OK: case26 preflight sets exit-code=2" || echo "  FAIL: case26 left exit-code empty"
 
-echo; echo "== 26b: human format, baseline from .mutineer.yml, gem 1.0.0 (expects exit 2) =="
+# No run reaches the older floor for this case now: the v2 floor stops first. #568 removes both.
+echo; echo "== 26b: human format, baseline from .mutineer.yml, a 1.x gem (expects exit 2 at the v2 floor) =="
 ruby -ryaml -e 'File.write(".mutineer.yml", {"baseline" => ARGV[0]}.to_yaml)' -- "$SCRATCH/base26.json"
-run_step case26b FORMAT=human
+run_step case26b FORMAT=human STUB_VERSION=1.0.0
 rm -f .mutineer.yml
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: case26b ran an old gem" || echo "  OK: case26b old gem refused before running"
+v2_stop case26b
 
-echo; echo "== 26c: html format, baseline in extra-args, gem 1.0.0 (expects exit 2) =="
-run_step case26c FORMAT=html EXTRA_ARGS="--baseline=$SCRATCH/base26.json"
+# No run reaches the older floor for this case now: the v2 floor stops first. #568 removes both.
+echo; echo "== 26c: html format, baseline in extra-args, a 1.x gem (expects exit 2 at the v2 floor) =="
+run_step case26c FORMAT=html EXTRA_ARGS="--baseline=$SCRATCH/base26.json" STUB_VERSION=1.0.0
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: case26c ran an old gem" || echo "  OK: case26c old gem refused before running"
+v2_stop case26c
 
 echo; echo "== 26d: html format, baseline, gem 2.0.0 (expects the run, exit 1) =="
 run_step case26d FORMAT=html BASELINE="$SCRATCH/base26.json" STUB_VERSION=2.0.0 STUB_EXIT=1
@@ -553,11 +565,11 @@ echo; echo "== 26e: html format, baseline, gem 2.0.0.rc1 (expects the run, exit 
 run_step case26e FORMAT=html BASELINE="$SCRATCH/base26.json" STUB_VERSION=2.0.0.rc1 STUB_EXIT=0
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  OK: case26e prerelease ran" || echo "  FAIL: case26e prerelease refused"
 
-echo; echo "== 26f: html format, no baseline, gem 1.0.0 (expects the run, no floor) =="
+echo; echo "== 26f: html format, no baseline, gem 2.0.0 (expects the run, exit 0) =="
 run_step case26f FORMAT=html STUB_EXIT=0
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  OK: case26f ran without a baseline" || echo "  FAIL: case26f refused without a baseline"
 
-echo; echo "== 26g: json format, baseline, gem 1.0.0 (expects the run, no floor for json) =="
+echo; echo "== 26g: json format, baseline, gem 2.0.0 (expects the run, exit 1) =="
 run_step case26g BASELINE="$SCRATCH/base26.json" STUB_EXIT=1
 [ -s "$SCRATCH/stub-args.txt" ] && echo "  OK: case26g json ran" || echo "  FAIL: case26g json refused"
 
@@ -565,9 +577,9 @@ echo; echo "== 26h: a gem version with % and a newline is escaped in the floor m
 run_step case26h FORMAT=html BASELINE="$SCRATCH/base26.json" STUB_VERSION=$'9%\nX'
 grep -q 'resolved mutineer 9%25%0AX, but a baseline' "$SCRATCH/case26h/stdout.txt" && echo "  OK: case26h version escaped" || echo "  FAIL: case26h version not escaped"
 
-echo; echo "== 26i: the since floor escapes a gem version with % and a newline too =="
-run_step case26i SINCE=none STUB_VERSION=$'0%\nX'
-grep -q 'resolved mutineer 0%25%0AX, but the action' "$SCRATCH/case26i/stdout.txt" && echo "  OK: case26i version escaped" || echo "  FAIL: case26i version not escaped"
+echo; echo "== 26i: the v2 floor prints only the version token of a value with % and a newline =="
+run_step case26i SINCE=none STUB_VERSION=$'0.9%\nX'
+if grep -q 'resolved mutineer 0.9, but the v2 Action' "$SCRATCH/case26i/stdout.txt" && ! grep -qE '0\.9%|^X' "$SCRATCH/case26i/stdout.txt"; then echo "  OK: case26i prints only the version token"; else echo "  FAIL: case26i printed more than the version token"; fi
 
 echo; echo "== 27: an untrustworthy run (2.0, exit 3) =="
 run_step case27 STUB_EXIT=3
@@ -610,3 +622,90 @@ jq '.summary.tests_narrowed = true' "$SCRATCH/report.json" > "$SCRATCH/report-na
 run_step case30 STUB_EXIT=0 STUB_REPORT="$SCRATCH/report-narrowed.json"
 grep -q '^Tests: this run used only the test files paired' "$SCRATCH/case30/summary.md" && echo "  OK: case30 narrowed run has a Tests line" || echo "  FAIL: case30 no Tests line"
 grep -q '^Tests:' "$SCRATCH/case1/summary.md" && echo "  FAIL: case1 gained a Tests line" || echo "  OK: case1 has no Tests line"
+
+# The v2 Action installs only a 2.x gem (#633). Step 0 runs with a stub
+# `gem` that records its arguments.
+echo; echo "== 31: install step pins 2.x when version is blank (#633) =="
+ruby -ryaml -e 'puts YAML.load_file("'"$ROOT"'/action.yml").dig("runs","steps",0,"run")' > "$SCRATCH/install.sh"
+mkdir -p "$SCRATCH/gembin"
+cat > "$SCRATCH/gembin/gem" <<STUB
+#!/usr/bin/env bash
+printf '%s|' "\$@" > "$SCRATCH/gem-args.txt"
+STUB
+chmod +x "$SCRATCH/gembin/gem"
+run_install() { # version input
+  : > "$SCRATCH/gem-args.txt"
+  env -i PATH="$SCRATCH/gembin:$PATH" HOME="$HOME" VERSION="$1" bash -e -o pipefail "$SCRATCH/install.sh" >/dev/null 2>&1
+  cat "$SCRATCH/gem-args.txt"
+}
+[ "$(run_install "")" = "install|mutineer|-v|~> 2.0|--no-document|" ] && echo "  OK: blank version installs ~> 2.0" || echo "  FAIL: blank version args: $(run_install "")"
+[ "$(run_install "2.0.1")" = "install|mutineer|-v|2.0.1|--no-document|" ] && echo "  OK: written version passed as given" || echo "  FAIL: written version args: $(run_install "2.0.1")"
+
+# The run step stops on a 1.x gem, before mutineer runs (#633). A
+# prerelease of 2.0 counts as 2.0; the last 1.x still stops.
+echo; echo "== 32: a 1.x gem stops the v2 Action (#633) =="
+run_step case32 STUB_EXIT=0 STUB_VERSION=1.12.0
+grep -q 'davidteren/mutineer@v1' "$SCRATCH/case32/stdout.txt" && echo "  OK: 1.x message names @v1" || echo "  FAIL: 1.x message misses @v1"
+grep -qx 'exit-code=2' "$SCRATCH/case32/gh-output.txt" && echo "  OK: case32 preflight sets exit-code=2" || echo "  FAIL: case32 left exit-code empty"
+grep -q "'version' input" "$SCRATCH/case32/stdout.txt" && echo "  OK: gem-install 1.x message names the 'version' input" || echo "  FAIL: gem-install 1.x message misses the 'version' input"
+[ -s "$SCRATCH/stub-args.txt" ] && echo "  FAIL: a 1.x gem ran" || echo "  OK: a 1.x gem never runs"
+run_step case32b STUB_EXIT=0 STUB_VERSION=2.0.0.rc1
+run_step case32c STUB_EXIT=0 STUB_VERSION=1.99.0
+run_step case32e STUB_EXIT=0 STUB_VERSION='mutineer 1.12.0'
+mkdir -p "$SCRATCH/bundlebin"
+cat > "$SCRATCH/bundlebin/bundle" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = "exec" ] && shift
+exec "$@"
+STUB
+chmod +x "$SCRATCH/bundlebin/bundle"
+run_step case32d STUB_EXIT=0 STUB_VERSION=1.12.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"
+grep 'davidteren/mutineer@v1' "$SCRATCH/case32d/stdout.txt" | grep -q 'in the Gemfile' && echo "  OK: Gemfile 1.x message names @v1" || echo "  FAIL: Gemfile 1.x message misses @v1 or the Gemfile"
+grep -q "'version' input" "$SCRATCH/case32d/stdout.txt" && echo "  FAIL: Gemfile 1.x message names the 'version' input" || echo "  OK: Gemfile 1.x message does not name the 'version' input"
+
+# The CLI of a 2.x gem expands a glob in `test` that bash leaves as typed (#646).
+# MARKS comes from the CLI's Pairing::TEST_GLOB_MARK (the Ruby test sets it).
+# It does not guard the Action's own mark list: the v2 floor stops an older gem
+# before that list, and #568 removes it. Only the five plain characters below
+# are compared with the CLI's marks.
+echo; echo "== 33: a glob that matched no file runs on 2.x and stops at the v2 floor on 1.x (#646) =="
+rm -rf glob33 && mkdir -p glob33/dir && : > 'glob33/a[b_test.rb' && : > glob33/m1_test.rb
+glob_case() { # label, tests value, gem version, expected exit
+  run_step "g33-$1" STUB_EXIT=0 STUB_VERSION="$3" TESTS="$2" > "$SCRATCH/g33.out"
+  if grep -q "exit=$4\$" "$SCRATCH/g33.out" && { [ "$4" != 2 ] || v2_stop "g33-$1" | grep -q OK; }; then echo "  GLOB-OK: $1"; else echo "  FAIL: $1 expected exit $4, got $(head -1 "$SCRATCH/g33.out")"; fi
+}
+marks="${MARKS:-}"
+[ -n "$marks" ] || echo "  FAIL: MARKS is empty (run through test/action_harness_test.rb)"
+# No old row reaches the 1.9.0 glob floor now: the v2 floor stops first. #568 removes both.
+i=0
+while [ $i -lt ${#marks} ]; do
+  c="${marks:$i:1}"
+  glob_case "mark$i-old" "glob33/no${c}pe_test.rb" 1.8.0 2
+  glob_case "mark$i-new" "glob33/no${c}pe_test.rb" 2.0.0 0
+  i=$((i + 1))
+done
+for c in ']' '}' '!' '+' '^'; do
+  case "$marks" in *"$c"*) echo "  FAIL: '$c' is now a mark; update this list" ;; esac
+  glob_case "plain-$c" "glob33/no${c}pe_test.rb" 2.0.0 0
+done
+glob_case existing-bracket-file 'glob33/a[b_test.rb' 2.0.0 0
+glob_case matched-glob 'glob33/m*_test.rb' 2.0.0 0
+glob_case directory 'glob33/dir' 2.0.0 0
+glob_case missing-plain 'glob33/missing_test.rb' 2.0.0 0
+# No run reaches the older floor for this case now: the v2 floor stops first. #568 removes both.
+run_step case33 STUB_EXIT=0 STUB_VERSION=1.8.0 TESTS='glob33/**/*_test.rb'
+v2_stop case33
+grep -qx 'exit-code=2' "$SCRATCH/case33/gh-output.txt" && echo "  OK: case33 preflight sets exit-code=2" || echo "  FAIL: case33 left exit-code empty"
+# The CLI expands a leading ~ before it checks a path; bash does not.
+mkdir -p "$SCRATCH/home33" && : > "$SCRATCH/home33/t[x]_test.rb"
+run_step case33b STUB_EXIT=0 STUB_VERSION=2.0.0 HOME="$SCRATCH/home33" TESTS='~/t[x]_test.rb' > "$SCRATCH/g33.out"
+grep -q 'exit=0$' "$SCRATCH/g33.out" && echo "  OK: a ~/ test file with a bracket runs on 2.0.0" || echo "  FAIL: a ~/ test file with a bracket was stopped"
+# A failed --version probe must not claim the gem is too old.
+run_step case33c STUB_EXIT=0 STUB_VERSION_FAIL=1 TESTS='glob33/no*pe_test.rb' > "$SCRATCH/g33.out"
+if grep -q 'exit=0$' "$SCRATCH/g33.out" && ! grep -q '1.9.0 or later' "$SCRATCH/case33c/stdout.txt"; then echo "  OK: a failed version probe skips the glob check"; else echo "  FAIL: a failed version probe stopped the run: $(cat "$SCRATCH/g33.out")"; fi
+grep -q '::warning::mutineer: could not read the gem version' "$SCRATCH/case33c/stdout.txt" && echo "  OK: a failed version probe warns" || echo "  FAIL: a failed version probe gave no warning"
+run_step case33d GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main SINCE=none STUB_EXIT=0 STUB_VERSION_FAIL=1
+grep -q 'needs >= 1.0.0' "$SCRATCH/case33d/stdout.txt" && echo "  FAIL: a failed version probe hit the since floor" || echo "  OK: a failed version probe skips the since floor"
+run_step case33e GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main STUB_EXIT=0 STUB_VERSION_FAIL=1
+grep -q 'needs >= 1.0.0' "$SCRATCH/case33e/stdout.txt" && echo "  FAIL: a failed version probe hit the PR since floor" || echo "  OK: a failed version probe skips the PR since floor"
+rm -rf glob33
