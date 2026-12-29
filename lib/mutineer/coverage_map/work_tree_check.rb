@@ -142,10 +142,16 @@ module Mutineer
         moved = changed_since_record(candidates.reject { |rel| scoped.include?(rel) }).to_set
         candidates.each_with_object({}) do |raw, changes|
           rel = WorkTree.json_name(raw)
+          # Either record can hold a name with invalid bytes replaced by
+          # `?` and a nil fingerprint. Once git stops listing the raw path,
+          # the converted name alone cannot identify a reach sentinel.
+          if rel.include?("?") && rel.match?(REACH_SENTINEL) &&
+             [saved, @work_tree["dirty"]].any? { |dirty| dirty.key?(rel) && dirty[rel].nil? }
+            changes[rel] = :no_print
+            next
+          end
           # A name that is not UTF-8 never matches (KTD9).
           current = rel.equal?(raw) ? WorkTree.fingerprint(@project_root, rel) : nil
-          # Two names can convert alike. Match the directory of a reach
-          # sentinel by its raw bytes, never by a converted name.
           next if (saved[rel] && saved[rel] == current && !moved.include?(rel)) ||
                   (rel.equal?(raw) && (own_rels.include?(rel) || saved_own.include?(rel))) || own_path?(raw)
 

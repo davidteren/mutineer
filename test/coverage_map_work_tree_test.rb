@@ -722,6 +722,28 @@ class CoverageMapWorkTreeTest < Minitest::Test
     ENV.delete("MUTINEER_READS")
   end
 
+  # Stub only the git listing so the test also runs on filesystems that
+  # refuse invalid UTF-8. The fixture has returned to HEAD by the next scan.
+  def test_a_converted_reach_name_in_either_record_cannot_identify_the_cache
+    write_app
+    cache = "x?"
+    name = "mutineer-reach-20261127-1-abc.touch"
+    rel = "#{cache}/#{name}"
+    record = Mutineer::WorkTree.stub(:changed_since, ["x\xFF/#{name}".b]) { Mutineer::WorkTree.record(@root) }
+    assert_equal({ rel => nil }, record.fetch("dirty"))
+
+    build(cache: cache, work_tree: record)
+    saved = build(cache: cache)
+    assert_equal :full, kind(saved)
+    assert_includes saved.err, "#{rel} cannot be fingerprinted"
+
+    write(rel, "1")
+    assert_equal :hit, kind(build(cache: cache)), "a literal question mark with a fingerprint is unambiguous"
+    at_boot = build(cache: cache, work_tree: record)
+    assert_equal :full, kind(at_boot)
+    assert_includes at_boot.err, "#{rel} cannot be fingerprinted"
+  end
+
   # The report does not exist yet when the first run saves its map. Through a
   # project root reached by a symlink, it still saves as the path git lists.
   def test_a_report_that_does_not_exist_yet_is_saved_as_an_own_path_through_a_symlinked_root
