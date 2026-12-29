@@ -1,0 +1,27 @@
+docs/cli.md
+  s_f4d2ae1a7c42e1::t_5555ac6d811e89 155
+lib/mutineer/cli.rb
+  s_f4d2ae1a7c42e1::t_febd40835947ea 192,326-394
+test/config_test.rb
+  s_f4d2ae1a7c42e1::t_51311269056102 123-124,243,252-253,475-478,899,928-1058
+test/docs_contract_test.rb
+  s_f4d2ae1a7c42e1::t_73d9c40c2b5c80 234-263,266-277
+test/isolation_test.rb
+  s_f4d2ae1a7c42e1::t_51ef38a037ce4f 230-231,233-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e4f200cb74d1eb8ea360a3b9e65f7e1241faac5d",
+  "prompts": {},
+  "sessions": {
+    "s_f4d2ae1a7c42e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbd171b0-3d04-4830-af75-d21354326bf0",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
