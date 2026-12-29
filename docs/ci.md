@@ -108,7 +108,7 @@ The composite action (`action.yml`) runs the CLI:
     threshold: "90"
 ```
 
-On `pull_request` this normally checks changed lines only; if the PR base cannot be resolved, the Action warns and falls back to a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
+On `pull_request` this normally checks changed lines only. If the PR base cannot be resolved (the Action also tries the base branch tip), it warns and supplies no `--since` override. A `since:` setting in `.mutineer.yml` can still apply. With none, the run is a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
 
 **Default change:** `pull_request` events use changed lines against the exact PR base commit. This excludes `pull_request_target`.
 The Action fetches the commit for shallow checkouts, falling back to the base branch tip.
@@ -230,7 +230,7 @@ With `use-bundler: "true"`, `Gemfile.lock` picks the gem and `version` is not us
 When the `version` input or `Gemfile.lock` gives 2.0 or later, the step stops with exit 2.
 Use `davidteren/mutineer@v2` for mutineer 2.0 or later.
 When `mutineer --version` gives no version, the step warns that it cannot check, skips the version floors, and runs, so mutineer reports its own error.
-On a self-hosted runner, a 2.x gem that is already installed runs instead of the new 1.x gem and stops the step too (issue #693). Uninstall the 2.x gem, or set `use-bundler: true` with a Gemfile that pins 1.x.
+On a self-hosted runner, a 2.x gem that is already installed does not stop the step when the Action can pin the 1.x gem: without `use-bundler`, the Action runs the newest installed 1.x gem that satisfies the `version` input (issue #693). A range that fits both 1.x and 2.x, such as `>= 1.8`, runs a 1.x gem that is already installed there. When no installed 1.x gem fits the range (a hosted runner, or a self-hosted runner that starts empty), the install step installs the newest gem that fits, so after 2.0 is published such a range stops the step (issue #789). If the Action cannot pin an installed 1.x gem, it runs the plain mutineer command, as before 1.15.0. A 2.x gem then stops the step, and the message says what to do.
 Bash expands a glob in `test` and in `extra-args`.
 `**` matches one directory level.
 That limit is issue #406 (Action globs match one directory level), planned for 2.0.
