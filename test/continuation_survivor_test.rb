@@ -112,7 +112,6 @@ class ContinuationSurvivorTest < Minitest::Test
     end
   ensure
     saved&.each { |name, value| daemon.instance_variable_set(name, value) }
-    Object.send(:remove_const, :ContinuationLoad) if defined?(ContinuationLoad)
   end
 
   # #733: a request with no payload runs the tests unmutated, so the
@@ -181,6 +180,7 @@ class ContinuationSurvivorTest < Minitest::Test
   # writes the sentinel; job_result reads the same file the in-process child
   # writes.
   def test_the_daemon_payload_scores_a_reached_survivor_and_an_unreached_one
+    original = ContinuationReach if defined?(ContinuationReach)
     source = File.read(SOURCE)
     subject = Mutineer::Project.discover([SOURCE]).find { |item| item.name == :adult? }
     mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).fetch(0)
@@ -230,6 +230,7 @@ class ContinuationSurvivorTest < Minitest::Test
     end
   ensure
     Object.send(:remove_const, :ContinuationReach) if defined?(ContinuationReach)
+    Object.const_set(:ContinuationReach, original) if original
   end
 
   # A regular file in place of the cache folder refuses a probe even for
@@ -260,7 +261,6 @@ class ContinuationSurvivorTest < Minitest::Test
   # A direct map uses the caller's working directory. Following the link
   # before `..` puts the cache and the probe in real/cache.
   def test_a_direct_map_places_the_probe_beside_coverage_through_dot_dot
-    require SOURCE
     subject = Mutineer::Project.discover([SOURCE]).find { |item| item.name == :adult? }
     mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, File.read(SOURCE)).fetch(0)
     Dir.mktmpdir do |dir|
@@ -293,14 +293,24 @@ class ContinuationSurvivorTest < Minitest::Test
       create = Mutineer::ReachProbe.method(:sentinel)
       observed = File.join(cache, "probe-dir")
       fail_probe = ->(dir) { File.write(observed, dir); create.call(LOAD_SOURCE) }
-      aggregate, sources, = Mutineer::ReachProbe.stub(:sentinel, fail_probe) do
-        Dir.chdir(__dir__) { Mutineer::Runner.execute(config) }
+      # Runner.execute requires LOAD_SOURCE. Keep the fixture out of the parent.
+      report = File.join(cache, "report.json")
+      pid = fork do
+        aggregate, sources, = Mutineer::ReachProbe.stub(:sentinel, fail_probe) do
+          Dir.chdir(__dir__) { Mutineer::Runner.execute(config) }
+        end
+        File.open(report, "w") do |out|
+          Mutineer::Reporter.new(aggregate, sources, matrix: Mutineer::KillMatrix.new(aggregate.results))
+                            .report(out: out, err: StringIO.new, format: "json")
+        end
+        exit!(0)
+      rescue StandardError => e
+        warn e.full_message
+        exit!(1)
       end
+      assert wait_child(pid).success?, "the probe creation run failed"
       assert_equal cache, File.read(observed), "the worker uses the project cache even from another directory"
-      out = StringIO.new
-      Mutineer::Reporter.new(aggregate, sources, matrix: Mutineer::KillMatrix.new(aggregate.results))
-                        .report(out: out, err: StringIO.new, format: "json")
-      doc = JSON.parse(out.string)
+      doc = JSON.parse(File.read(report))
 
       assert_equal [1, 1, 1], doc.fetch("summary").values_at("attempted", "no_verdict", "errored")
       entry = doc.fetch("no_verdict").fetch(0)

@@ -517,7 +517,6 @@ class ClassMacroLoadTest < Minitest::Test
         File.symlink("records", "cache")
         root = File.join(dir, "app")
         source = File.join(root, "prices.rb")
-        require source
         subject = Mutineer::Project.discover([source]).first
         mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, File.read(source)).first
         map = Mutineer::CoverageMap.new(source_paths: [source], test_paths: ["prices_test.rb"],
@@ -541,8 +540,6 @@ class ClassMacroLoadTest < Minitest::Test
         end
       end
     end
-  ensure
-    Object.send(:remove_const, :ProbePrices) if defined?(ProbePrices)
   end
 
   # Writes a project of `files` (relative path to text) and yields its real
