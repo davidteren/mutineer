@@ -278,6 +278,13 @@ class OutputFilterTest < Minitest::Test
     assert_equal cases.transform_values(&:last), actual
   end
 
+  def test_exit_bang_in_another_ractor_keeps_its_status
+    code = 'Mutineer::OutputFilter.install(streams: [:stderr]); Ractor.new { Process.exit!(3) }; sleep 10'
+    out, status = Open3.capture2e(RbConfig.ruby, "-W0", "-I", LIB, "-rmutineer/output_filter", "-e", code)
+
+    assert_equal 3, status.exitstatus, out
+  end
+
   def test_all_exit_bang_forms_flush_buffered_redacted_stdio
     ENV["DATABASE_URL"] = "postgres://u:s3cret@h/db"
     forms = {

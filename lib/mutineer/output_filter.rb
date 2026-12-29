@@ -109,11 +109,12 @@ module Mutineer
     # separate, so all three are wrapped.
     module ExitHook
       # Forwards all arguments unchanged so bare `exit!` keeps Ruby's default
-      # status (`false`, exit code 1).
+      # status (`false`, exit code 1). Only the main Ractor can reach the
+      # copier, so an `exit!` in another Ractor exits without the flush.
       #
       # @return [void] does not return.
       def exit!(*)
-        OutputFilter.uninstall
+        OutputFilter.uninstall if OutputFilter.main_ractor?
         super
       end
     end
@@ -380,6 +381,15 @@ module Mutineer
       return if value.empty? || seen_urls.include?(value)
 
       @seen_urls = (seen_urls + [value]).freeze
+    end
+
+    # Whether this is the main Ractor, the only one that can reach the state of
+    # this module. {CommandRedact} loads this file in an app's older Ruby:
+    # `Ractor.main?` needs Ruby 3.4, and Ruby 2.7 has no Ractor.
+    #
+    # @return [Boolean]
+    def main_ractor?
+      !defined?(Ractor) || Ractor.current == Ractor.main
     end
 
     # Wrap Kernel#exit!, Kernel.exit!, and Process.exit! once per process.
