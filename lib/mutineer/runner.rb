@@ -366,10 +366,10 @@ module Mutineer
       restore_minitest_autorun!(autorun_original)
     end
 
-    # A `--matrix` error or timeout that carries no {Kills} row (the worker
-    # crashed or was stopped, or its result was lost) gets an empty, incomplete
-    # row: its tests never reported, so a blind test may have killed it, and the
-    # report must say so.
+    # A `--matrix` error or timeout without a {Kills} row gets an empty,
+    # incomplete row. The worker could not create a reach probe, crashed,
+    # was stopped or lost its result. The report cannot say which tests
+    # would have caught the mutant.
     #
     # @param result [Mutineer::Result] a worker's result.
     # @return [Mutineer::Result]
@@ -614,24 +614,29 @@ module Mutineer
       # A :maybe mutant records whether the mutated expression ran (#345). So
       # does a mutant in a block whose call ran at load (#493).
       candidate = JobPlan.stored_block_candidate?(kind, source_file, mutation, subject, source, coverage_map)
-      sentinel = kind == :maybe || candidate ? ReachProbe.sentinel : nil
-      reach_key = sentinel && ReachProbe.reach_key
       begin
+        cache_dir = coverage_map&.cache_dir
+        if kind == :maybe || candidate
+          # A direct map writes a relative cache path from the working directory.
+          cache_dir = cache_dir ? File.absolute_path(cache_dir) : File.join(coverage_map.project_root, ".mutineer")
+          reach_path = ReachProbe.sentinel(cache_dir)
+          reach_key = ReachProbe.reach_key
+        end
         # The reload text is built once, before the fork, so the parent checks
         # the text that the child loads. It is the same text the daemon loads: a
         # hook-block def placed (#297), a live superclass kept (#492, #512, #503). Under
         # redefine the child builds the def text itself
         # ({Isolation.apply_surgical}), from the same values.
         unless strategy == "redefine"
-          placement = JobPlan.placement_record(subject, coverage_map&.cache_dir)
-          reload_code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source, reach_path: sentinel&.path,
-                                                                                          reach_key: reach_key,
-                                                                                          placement_path: placement)
+          placement = JobPlan.placement_record(subject, cache_dir)
+          reload_code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source,
+                                                     reach_path: reach_path, reach_key: reach_key,
+                                                     placement_path: placement)
         end
         # No conclusive probe in that text means no evidence, so the verdict
         # stays. A candidate is never a hook-block def.
         probed = candidate && ReachProbe.conclusive?(
-          reload_code || Isolation.mutated_def(mutation, subject, source, reach_path: sentinel.path,
+          reload_code || Isolation.mutated_def(mutation, subject, source, reach_path: reach_path,
                                                                           reach_key: reach_key), reach_key
         )
 
@@ -643,17 +648,17 @@ module Mutineer
           if strategy == "redefine"
             # Load each enclosing def too: its body holds the original nested def,
             # which a call to it would define again over the mutant (#290).
-            Isolation.apply_surgical(mutation, subject, source, reach_path: sentinel&.path, reach_key: reach_key)
+            Isolation.apply_surgical(mutation, subject, source, reach_path: reach_path, reach_key: reach_key)
             s = subject
             while (s = s.enclosing_subject)
-              Isolation.apply_surgical(mutation, s, source, reach_path: sentinel&.path, reach_key: reach_key)
+              Isolation.apply_surgical(mutation, s, source, reach_path: reach_path, reach_key: reach_key)
             end
           else
             Isolation.apply_whole_file(reload_code, source_file, hook_def: hook_def)
           end
           # A reload can run the expression while the file loads. That is not
           # a test reaching it (#345).
-          ReachProbe.forget_load(sentinel.path, reach_key) if sentinel
+          ReachProbe.forget_load(reach_path, reach_key) if reach_path
           if channel
             # --matrix: every covering test runs, and each outcome goes to the parent.
             TestRunners.for(framework).run(abs_tests, record_to: channel)
@@ -665,14 +670,16 @@ module Mutineer
         seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
         result = relative_kills(result, coverage_map.project_root)
         result = JobPlan.load_verdict(result, source_file, mutation, subject, source, coverage_map)
-        reached = ReachProbe.reached?(sentinel)
+        reached = result.survived? && (kind == :maybe || probed) && ReachProbe.reached?(reach_path)
         result = JobPlan.selection_verdict(kind, result, reached: reached)
         result = JobPlan.stored_block_verdict(result, candidate: candidate, probed: probed, reached: reached)
         # Last: a mutant whose def the load skipped has no verdict (#712).
         result = JobPlan.placement_verdict(kind, result, subject, placement) unless strategy == "redefine"
         result.with(seconds: seconds)
+      rescue ReachProbe::SentinelError => error
+        Result.error(error.message).with(seconds: seconds, kills: result&.kills)
       ensure
-        ReachProbe.close_sentinel(sentinel)
+        FileUtils.rm_f(reach_path) if reach_path
         FileUtils.rm_f(placement) if placement
       end
     end

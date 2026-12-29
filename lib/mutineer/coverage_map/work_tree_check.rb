@@ -241,13 +241,16 @@ module Mutineer
       # is in the cache folder, and a run at the same time can have one.
       PLACEMENT_RECORD = %r{(?:\A|/)mutineer-placement\d{8}-[^/]*\.log\z}
 
+      # A reach sentinel of a concurrent run in a custom cache folder (#781).
+      REACH_SENTINEL = %r{(?:\A|/)mutineer-reach-\d{8}-\d+-[^/]+\.touch\z}
+
       # True for a path in a place where Mutineer keeps its own state, which
       # the tests of a project do not read: the `.mutineer` folder of the
       # project root, `.mutineer.yml` in the project root (Config's file
       # name), a file-swap lock or backup beside a source
       # (FileSwap::LOCK_DIR_NAME, FileSwap::BACKUP_SUFFIX), a mutant temp
-      # file ({MUTANT_TEMP}), the callback-growth log ({CALLBACK_LOG}), and a
-      # placement record ({PLACEMENT_RECORD}).
+      # file ({MUTANT_TEMP}), the callback-growth log ({CALLBACK_LOG}), a
+      # placement record ({PLACEMENT_RECORD}) or a reach sentinel ({REACH_SENTINEL}).
       #
       # @api private
       # @param rel [String] path relative to the project root.
@@ -255,7 +258,7 @@ module Mutineer
       def own_path?(rel)
         rel == ".mutineer.yml" || rel.start_with?(".mutineer/") || "/#{rel}".include?("/.mutineer/file-swap-locks/") ||
           rel.end_with?(".mutineer-backup") || rel.match?(MUTANT_TEMP) || rel.match?(CALLBACK_LOG) ||
-          rel.match?(PLACEMENT_RECORD)
+          rel.match?(PLACEMENT_RECORD) || rel.match?(REACH_SENTINEL)
       end
 
       # The files this run writes or reads for itself, relative to the project

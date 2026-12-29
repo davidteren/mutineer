@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **The reach probe now uses the coverage cache folder (#781).**
+  With both in-process strategies and `--daemon`, a test that checks for leftover temp files could kill a mutant just because Mutineer put its probe in the temp folder. A mutant that needs the probe scores `error` if Mutineer cannot create it in the cache folder or check it for a survivor.
+
 ## [1.14.0] - 2026-12-23
 
 ### Added

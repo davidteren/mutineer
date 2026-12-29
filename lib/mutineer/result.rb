@@ -6,7 +6,8 @@ module Mutineer
   #   survived     - every test passed, so the mutation went undetected.
   #   error        - the child crashed (unhandled exception), or a Minitest
   #                  run's first failure was a database connection or lock
-  #                  error (#296): exit status 2.
+  #                  error (#296): exit status 2. Also a failure to create a
+  #                  reach probe file or check it for a survivor (#781).
   #   timeout      - the parent stopped a child that overran its wall clock.
   #   skipped      - the mutated source failed to re-parse (invalid); no fork.
   #   no_coverage  - no test exercises the mutated line; not run, not scored.
@@ -86,7 +87,8 @@ module Mutineer
   # `seconds` is the wall-clock time of the mutant's run step, set by the
   # backend after the verdict is final (#495). It is nil when no time was
   # measured: a verdict made before any run (skipped, a coverage-selection
-  # verdict, unplaceable, ignored), or a worker that crashed before it reported.
+  # verdict, unplaceable, ignored, or a reach probe creation error), or a
+  # worker that crashed before it reported.
   # A verdict changed after the run (a survivor made no_coverage or ran_at_load,
   # or a mutant that reload did not place made unplaceable)
   # keeps the run's time.

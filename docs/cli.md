@@ -285,8 +285,9 @@ These changes are not seen, and the map is reused ([#602](https://github.com/dav
   project root (the cache, the baseline), the cache file in another `--cache-dir`, the `--output` report, the
   `--baseline` file, the `--coverage-from` file, the file-swap locks and `.mutineer-backup` files beside each
   source, the mutant temp files (`mutineer_mutant…` or `mutineer_daemon…`, ending in `.rb`) beside each source,
-  the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project, and
-  the placement record of a reload mutant (`mutineer-placement…`, ending in `.log`) in the cache folder. A
+  the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project,
+  the placement record of a reload mutant (`mutineer-placement…`, ending in `.log`), and the reach probe
+  (`mutineer-reach-…`, ending in `.touch`) in the cache folder, including a custom `--cache-dir` (#781). A
   project whose tests read one of these files keeps the gap for it. The exception is such a file outside the
   root `.mutineer/` folder (the report, the baseline, the `--coverage-from` file, or the cache file in another
   `--cache-dir`) whose path is not UTF-8: git lists it and it cannot be fingerprinted, so every run captures
@@ -301,6 +302,11 @@ tests it kept, when the tests it dropped pair with no source by convention. The 
 so the map equals a capture of the narrowed list. Either way, the narrowed run saves its map over the full-run
 one, and the next full run captures the dropped tests again. Pass `--cache-dir .mutineer/since` to the narrowed
 runs to keep both maps (#552). A run with `--baseline` does not narrow, so it uses the full-run cache key.
+
+Keep the cache folder writable while the mutants run. With either in-process strategy and with `--daemon`,
+Mutineer can use a file there to check whether a test reached a mutation on a later line of a statement or
+inside a block whose call ran at load. If Mutineer cannot create the file or cannot check it to decide a
+survivor's verdict, the mutant scores `error` (#781). `--test-command` uses no reach probe.
 
 Before the mutants run, Mutineer checks that the unchanged tests pass:
 

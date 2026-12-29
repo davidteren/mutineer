@@ -1454,10 +1454,11 @@ module Mutineer
       @agg.errored_count + @agg.timeout_count + @agg.uncapturable_count
     end
 
-    # Mutants that were actually run. Deliberately not `total`: no_coverage,
-    # skipped-invalid and ignored mutants are not counted (a #254 no_coverage
-    # mutant ran its statement's tests but is not a verdict), so counting them
-    # would dilute the share and let a broken run slip under the limit.
+    # The denominator of the no-verdict share includes errors before the
+    # tests start, such as a failure to create a reach probe file (#781).
+    # Counting every mutant would dilute the share and let a broken run
+    # slip under the limit. The count excludes a #254 no_coverage mutant
+    # even when it ran its statement's tests.
     #
     # skipped-invalid is excluded from both sides: it means a mutant did not
     # re-parse and was correctly never run, which is a validity outcome rather
