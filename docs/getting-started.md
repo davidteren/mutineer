@@ -129,11 +129,11 @@ Run a folder:
 RAILS_ENV=test bundle exec mutineer run app/models --rails
 ```
 
-For Minitest or RSpec with one database (SQLite file, PostgreSQL, or MySQL 8), `--daemon` runs one worker per CPU.
+For Minitest or RSpec with one database (SQLite file, PostgreSQL, or MySQL 8), `--daemon` runs one worker per CPU by default. `--jobs N` asks for another number. Mutineer starts no more workers than there are mutants, and `--fail-fast` always runs one worker.
 MySQL versions before 8.0 stop the run. For MariaDB, MySQL 9 or later, or an unreadable version, Mutineer warns and continues.
 
-With multiple databases, Mutineer runs one worker by default and copies only the primary.
-On Rails 7.1 or later, you can run in parallel if all secondary databases are unused and listed in `shared_databases`.
+With multiple databases, Mutineer copies only the primary and runs one worker by default, whatever `--jobs` says.
+On Rails 7.1 or later, you can run in parallel if all secondary databases are unused and listed in `shared_databases`. CI tests this on SQLite files only.
 A mutant scores `error` if a shared database runs SQL during its tests or a connection pool for it stays connected afterward, even if the app opened the connection at boot.
 On Rails 7.0, every parallel mutant scores `error` with this setting.
 

@@ -160,7 +160,7 @@ Loading the schema removes copied rows from tables it defines.
 | Missing file or `structure.sql` | Leaves the copy unchanged. |
 | `schema_dump: false` | Leaves the copy unchanged unless `SCHEMA` is set. |
 
-Minitest and RSpec support **SQLite files**, **PostgreSQL**, and **MySQL 8**.
+`--daemon` supports **SQLite files**, **PostgreSQL**, and **MySQL 8**, with Minitest and RSpec.
 
 | Database | Worker provisioning and cleanup |
 | --- | --- |
@@ -405,4 +405,4 @@ A verdict that can be wrong is marked.
 
 Each `error` verdict leaves the score's denominator, so the score stays honest, but real kills can drop out of it.
 
-For Ruby ≥ 3.4 with Minitest and a supported database, or RSpec with one PostgreSQL database, use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. Other setups use `--rails` without `--daemon`.
+For Ruby ≥ 3.4 with Minitest or RSpec and a [supported database](https://github.com/davidteren/mutineer#is-it-production-ready), use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. Other setups use `--rails` without `--daemon`.
