@@ -23,6 +23,8 @@ module Mutineer
     # returns; a slow reader blocks that write, and the bytes are not dropped.
     QUIET_POLL = 0.05
 
+    @seen_urls = []
+
     # Runs {after_fork!} in the child. Kernel#fork, Kernel.fork, and
     # Process.fork are separate, so all three are wrapped.
     module ForkHook
@@ -105,12 +107,16 @@ module Mutineer
     end
 
     # Flushes the copier before exit!. exit! skips at_exit, and a forked
-    # test exits that way.
+    # test exits that way. Kernel#exit!, Kernel.exit!, and Process.exit! are
+    # separate, so all three are wrapped.
     module ExitHook
-      # @param status [Boolean, Integer]
-      # @return [void]
-      def exit!(status = true)
-        OutputFilter.uninstall
+      # Forwards all arguments unchanged so bare `exit!` keeps Ruby's default
+      # status (`false`, exit code 1). Only the main Ractor can reach the
+      # copier, so an `exit!` in another Ractor exits without the flush.
+      #
+      # @return [void] does not return.
+      def exit!(*)
+        OutputFilter.uninstall if OutputFilter.main_ractor?
         super
       end
     end
@@ -362,29 +368,45 @@ module Mutineer
     # {Redaction.take_redactable} does not use this list, and a URL set
     # outside Ruby's ENV methods is not recorded.
     #
-    # @return [Array<String>]
+    # @return [Array<String>] a copy, so the copier thread never reads an
+    #   array that changes.
     def seen_urls
-      @seen_urls || []
+      @seen_urls.dup
     end
 
-    # Add `url` to {seen_urls}. Blank values are ignored. A new frozen array,
-    # so the copier thread never reads one that changes.
+    # Add `url` to {seen_urls}. Blank values are ignored. One append, which a
+    # signal handler that sets a URL cannot interrupt; a mutex would raise in
+    # that handler. A Ractor other than the main one cannot reach the list, so
+    # a URL set there is not recorded (#727).
     #
     # @param url [String, nil]
     # @return [void]
     def seen_url(url)
-      value = url.to_s
-      return if value.empty? || seen_urls.include?(value)
+      return unless main_ractor?
 
-      @seen_urls = (seen_urls + [value]).freeze
+      value = url.to_s
+      @seen_urls << value unless value.empty? || @seen_urls.include?(value)
     end
 
+    # Whether this is the main Ractor, the only one that can reach the state of
+    # this module. {CommandRedact} loads this file in an app's older Ruby:
+    # `Ractor.main?` needs Ruby 3.4, and Ruby 2.7 has no Ractor.
+    #
+    # @return [Boolean]
+    def main_ractor?
+      !defined?(Ractor) || Ractor.current == Ractor.main
+    end
+
+    # Wrap Kernel#exit!, Kernel.exit!, and Process.exit! once per process.
+    #
     # @return [void]
     def hook_exit!
       return if @exit_hooked
 
       @exit_hooked = true
-      Kernel.prepend(ExitHook)
+      [Kernel, Kernel.singleton_class, Process.singleton_class].each do |target|
+        target.prepend(ExitHook)
+      end
     end
 
     # Read both pipes until they close, or until {uninstall} has closed this

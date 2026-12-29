@@ -29,6 +29,10 @@ All notable changes to this project are documented here. The format is based on
   On a self-hosted runner with a Mutineer 2.x gem installed, the step ran the newest gem and stopped with an error. Without `use-bundler`, the Action now runs the newest installed 1.x gem that satisfies `version`. When it cannot select that gem, a 2.x gem stops the step as before, and the error says what to do. With `use-bundler: "true"`, the version still comes from the Gemfile.
 - **Five docs pages say what 1.x does.**
   `docs/cli.md` keeps `.mutineer/baseline.json` out of the `.gitignore` example, `docs/ci.md` says what the Action runs when it cannot resolve the PR base, `docs/json-schema.md` describes `token` as the report writes it, `docs/comparison.md` names the RSpec daemon, and `SECURITY.md` gives an email route.
+- **A test can set `DATABASE_URL` inside a Ractor, and a URL set in a signal handler keeps its password hidden (#727).**
+  Under Mutineer, setting `DATABASE_URL` in a Ractor other than the main one raised `Ractor::IsolationError`, so the clean check failed. A URL set there is not recorded for the redaction. A URL that a signal handler set while the main thread set another one could get lost, and its password was then not hidden.
+- **A bare `exit!` under the output filter now exits with status 1, and `Kernel.exit!` and `Process.exit!` flush buffered output before exiting.**
+  The output filter's `exit!` hook defaulted the status argument to `true` (status 0) instead of Ruby's `false` (status 1), and wrapped only `Kernel#exit!`. The hook now forwards arguments unchanged and wraps `Kernel#exit!`, `Kernel.exit!`, and `Process.exit!`. A mutant that ends its test process with a bare `exit!` no longer counts as survived, so a score can rise.
 
 ## [1.14.0] - 2026-12-23
 
