@@ -1,0 +1,25 @@
+.expectation-fit/decisions/daemon-and-worker-databases.md
+  s_f4d2ae1a7c42e1::t_58e173460179e0 13
+CHANGELOG.md
+  s_f4d2ae1a7c42e1::t_921d5bcd04a47a 11-12
+docs/getting-started.md
+  s_f4d2ae1a7c42e1::t_7e17ababcfd326 132,135-136
+docs/rails-setup.md
+  s_f4d2ae1a7c42e1::t_72f3572022a893 163,408
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26a3fa7434c401ca5907e772156efba8149fb33d",
+  "prompts": {},
+  "sessions": {
+    "s_f4d2ae1a7c42e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbd171b0-3d04-4830-af75-d21354326bf0",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
