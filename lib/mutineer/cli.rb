@@ -189,65 +189,7 @@ module Mutineer
       # can tell a typed `false`/`nil` from an absent flag by whether the key exists.
       opts = {}
       show_operators = false
-
-      parser = OptionParser.new do |o|
-        o.banner = BANNER
-        o.on("--version") do
-          puts Mutineer::VERSION
-          exit 0
-        end
-        o.on("--help") do
-          puts BANNER
-          exit 0
-        end
-        o.on("--list-operators") { show_operators = true }
-        o.on("--dry-run") { opts[:dry_run] = true }
-        o.on("--capture-only") { opts[:capture_only] = true }
-        # A typed --no-* beats the .mutineer.yml key, so a file key that
-        # conflicts with another flag can be turned off for one run.
-        o.on("--[no-]fail-fast") { |on| opts[:fail_fast] = on }
-        o.on("--[no-]matrix") { |on| opts[:matrix] = on }
-        o.on("--[no-]allow-empty") { |on| opts[:allow_empty] = on }
-        o.on("--[no-]since-paired-tests") { |on| opts[:since_paired_tests] = on }
-        o.on("--only NAME") { |v| opts[:only] = v }
-        o.on("--since REF") { |v| opts[:since] = Config.parse(:since, v) }
-        # A typed "no" must beat a .mutineer.yml `since:` key: the key is present
-        # with a nil value, and nil is a value.
-        o.on("--no-since") { opts[:since] = nil }
-        o.on("--test PATH") { |v| (opts[:tests] ||= []) << v }
-        o.on("--operators LIST") do |v|
-          opts[:operators] = Config.parse(:operators, v.split(",").map(&:strip))
-        end
-        o.on("--threshold FLOAT") { |v| opts[:threshold] = Config.parse(:threshold, v) }
-        o.on("--jobs N") { |v| opts[:jobs] = Config.parse(:jobs, v) }
-        o.on("--timeout SECONDS") { |v| opts[:timeout] = Config.parse(:timeout, v) }
-        o.on("--capture-timeout SECONDS") { |v| opts[:capture_timeout] = Config.parse(:capture_timeout, v) }
-        o.on("--cache-dir DIR") { |v| opts[:cache_dir] = Config.parse(:cache_dir, v) }
-        # Repeats add to the flag's list. The whole list replaces the file's (#491).
-        o.on("-I DIR", "--load-path DIR") do |v|
-          (opts[:extra_load_paths] ||= []).concat(Config.parse(:extra_load_paths, v))
-        end
-        o.on("--coverage-from FILE") { |v| opts[:coverage_from] = Config.parse(:coverage_from, v) }
-        o.on("--strategy STRAT") { |v| opts[:strategy] = Config.parse(:strategy, v) }
-        o.on("--framework NAME") { |v| opts[:framework] = Config.parse(:framework, v) }
-        o.on("--boot FILE") { |v| opts[:boot] = v }
-        o.on("--rails") { opts[:rails] = true }
-        o.on("--verbose") { opts[:verbose] = true }
-        o.on("--debug") { opts[:verbose] = true } # alias of --verbose
-        o.on("--format FORMAT") { |v| opts[:format] = Config.parse(:format, v) }
-        o.on("--output FILE") { |v| opts[:output] = v }
-        # --baseline-epsilon is CLI-only.
-        o.on("--baseline FILE") { |v| opts[:baseline] = v }
-        o.on("--baseline-epsilon FLOAT") { |v| opts[:baseline_epsilon] = Config.parse(:baseline_epsilon, v) }
-        # Run the target suite as a subprocess in the app's OWN runtime so
-        # mutineer (Ruby >= 3.4) can mutation-test apps pinned to an older Ruby.
-        o.on("--test-command CMD") { |v| opts[:test_command] = v }
-        # Boot the app ONCE in a persistent daemon and fork per mutant, with
-        # per-worker DB isolation so --jobs N is safe under Rails.
-        # A typed --no-daemon beats a .mutineer.yml `daemon: true`, and pins the
-        # serial --rails path before 2.0 makes the daemon the default.
-        o.on("--[no-]daemon") { |on| opts[:daemon] = on }
-      end
+      parser = run_option_parser(opts) { show_operators = true }
 
       begin
         parser.parse!(argv)
@@ -379,6 +321,75 @@ module Mutineer
       # does not keep this project's passwords.
       OutputFilter.uninstall if filter_owned
       Redaction.extra_urls = previous_urls unless previous_urls.nil?
+    end
+
+    # Builds the OptionParser for `mutineer run` and top-level options.
+    # Populates `opts` with only the fields the user typed, so {Config.resolve}
+    # can distinguish an explicit `false`/`nil` from an absent flag.
+    #
+    # @api private
+    # @param opts [Hash{Symbol => Object}] hash populated with parsed options.
+    # @yield called when `--list-operators` is parsed.
+    # @return [OptionParser]
+    def self.run_option_parser(opts = {}, &on_list_operators)
+      OptionParser.new do |o|
+        o.banner = BANNER
+        o.on("--version") do
+          puts Mutineer::VERSION
+          exit 0
+        end
+        o.on("--help") do
+          puts BANNER
+          exit 0
+        end
+        o.on("--list-operators") { on_list_operators&.call }
+        o.on("--dry-run") { opts[:dry_run] = true }
+        o.on("--capture-only") { opts[:capture_only] = true }
+        # A typed --no-* beats the .mutineer.yml key, so a file key that
+        # conflicts with another flag can be turned off for one run.
+        o.on("--[no-]fail-fast") { |on| opts[:fail_fast] = on }
+        o.on("--[no-]matrix") { |on| opts[:matrix] = on }
+        o.on("--[no-]allow-empty") { |on| opts[:allow_empty] = on }
+        o.on("--[no-]since-paired-tests") { |on| opts[:since_paired_tests] = on }
+        o.on("--only NAME") { |v| opts[:only] = v }
+        o.on("--since REF") { |v| opts[:since] = Config.parse(:since, v) }
+        # A typed "no" must beat a .mutineer.yml `since:` key: the key is present
+        # with a nil value, and nil is a value.
+        o.on("--no-since") { opts[:since] = nil }
+        o.on("--test PATH") { |v| (opts[:tests] ||= []) << v }
+        o.on("--operators LIST") do |v|
+          opts[:operators] = Config.parse(:operators, v.split(",").map(&:strip))
+        end
+        o.on("--threshold FLOAT") { |v| opts[:threshold] = Config.parse(:threshold, v) }
+        o.on("--jobs N") { |v| opts[:jobs] = Config.parse(:jobs, v) }
+        o.on("--timeout SECONDS") { |v| opts[:timeout] = Config.parse(:timeout, v) }
+        o.on("--capture-timeout SECONDS") { |v| opts[:capture_timeout] = Config.parse(:capture_timeout, v) }
+        o.on("--cache-dir DIR") { |v| opts[:cache_dir] = Config.parse(:cache_dir, v) }
+        # Repeats add to the flag's list. The whole list replaces the file's (#491).
+        o.on("-I DIR", "--load-path DIR") do |v|
+          (opts[:extra_load_paths] ||= []).concat(Config.parse(:extra_load_paths, v))
+        end
+        o.on("--coverage-from FILE") { |v| opts[:coverage_from] = Config.parse(:coverage_from, v) }
+        o.on("--strategy STRAT") { |v| opts[:strategy] = Config.parse(:strategy, v) }
+        o.on("--framework NAME") { |v| opts[:framework] = Config.parse(:framework, v) }
+        o.on("--boot FILE") { |v| opts[:boot] = v }
+        o.on("--rails") { opts[:rails] = true }
+        o.on("--verbose") { opts[:verbose] = true }
+        o.on("--debug") { opts[:verbose] = true } # alias of --verbose
+        o.on("--format FORMAT") { |v| opts[:format] = Config.parse(:format, v) }
+        o.on("--output FILE") { |v| opts[:output] = v }
+        # --baseline-epsilon is CLI-only.
+        o.on("--baseline FILE") { |v| opts[:baseline] = v }
+        o.on("--baseline-epsilon FLOAT") { |v| opts[:baseline_epsilon] = Config.parse(:baseline_epsilon, v) }
+        # Run the target suite as a subprocess in the app's OWN runtime so
+        # mutineer (Ruby >= 3.4) can mutation-test apps pinned to an older Ruby.
+        o.on("--test-command CMD") { |v| opts[:test_command] = v }
+        # Boot the app ONCE in a persistent daemon and fork per mutant, with
+        # per-worker DB isolation so --jobs N is safe under Rails.
+        # A typed --no-daemon beats a .mutineer.yml `daemon: true`, and pins the
+        # serial --rails path before 2.0 makes the daemon the default.
+        o.on("--[no-]daemon") { |on| opts[:daemon] = on }
+      end
     end
 
     # Settings `mutineer config` prints. The GitHub Action asks for these
