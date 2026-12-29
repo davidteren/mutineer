@@ -73,6 +73,22 @@ class ConfigTest < Minitest::Test
     end
   end
 
+  # `false` is not a mapping either, so it is not read as an empty file.
+  def test_file_that_is_not_a_mapping_warns_and_names_2_0
+    ["- a\n- b\n", "false\n"].each do |yaml|
+      with_config(yaml) do |path|
+        _, err = capture_io { @hash = Config.from_file(path) }
+        assert_includes err, "expected a YAML mapping"
+        assert_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+        assert_empty @hash
+      end
+    end
+    with_config("") do |path|
+      assert_silent { @hash = Config.from_file(path) }
+      assert_empty @hash
+    end
+  end
+
   def test_unknown_operator_warning_suggests_a_close_name_and_names_2_0
     with_config("operators: [comparsion, arithmetic]\n") do |path|
       _, err = capture_io { @hash = Config.from_file(path) }
@@ -851,6 +867,17 @@ class ConfigTest < Minitest::Test
     err = rails_notice({ rails: true, tests: ["test/a_test.rb"] })
     assert_equal 1, err.scan(RAILS_2_0_NOTICE).size
     assert_includes err, "--no-daemon"
+    refute_includes err, "STABILITY.md"
+  end
+
+  def test_rails_2_0_notice_points_a_written_timeout_to_the_2_0_changes
+    base = { rails: true, tests: ["test/a_test.rb"] }
+    err = rails_notice(base.merge(timeout: 30))
+    assert_equal 1, err.scan(RAILS_2_0_NOTICE).size
+    assert_includes err, "This run sets --timeout:"
+    assert_includes err, "https://github.com/davidteren/mutineer/blob/main/STABILITY.md"
+    assert_includes rails_notice(base, { timeout: 30 }), "This run sets timeout in .mutineer.yml:"
+    assert_empty rails_notice(base.merge(daemon: true, timeout: 30))
   end
 
   def test_no_rails_2_0_notice_when_the_user_chose_or_cannot_use_the_daemon
@@ -861,7 +888,9 @@ class ConfigTest < Minitest::Test
     refute_includes rails_notice({ rails: true, tests: ["spec/a_spec.rb"] }), RAILS_2_0_NOTICE
     refute_includes rails_notice(base.merge(test_command: "bin/rails test %{files}")), RAILS_2_0_NOTICE
     refute_includes rails_notice(base.merge(matrix: true)), RAILS_2_0_NOTICE
-    refute_includes rails_notice(base.merge(fail_fast: true)), RAILS_2_0_NOTICE
+    refute_includes rails_notice(base.merge(coverage_from: "cov.json")), RAILS_2_0_NOTICE
+    refute_includes rails_notice(base.merge(strategy: "redefine")), RAILS_2_0_NOTICE
+    refute_includes rails_notice(base, { strategy: "redefine" }), RAILS_2_0_NOTICE
     refute_includes rails_notice({ tests: ["test/a_test.rb"] }), RAILS_2_0_NOTICE
   end
 
@@ -871,6 +900,13 @@ class ConfigTest < Minitest::Test
     [1, 4].each do |jobs|
       assert_includes rails_notice({ rails: true, tests: ["test/a_test.rb"], jobs: jobs }), RAILS_2_0_NOTICE
     end
+  end
+
+  # 2.0 runs --fail-fast in the daemon with one worker.
+  def test_rails_2_0_notice_covers_fail_fast
+    err = rails_notice({ rails: true, tests: ["test/a_test.rb"], fail_fast: true })
+    assert_includes err, RAILS_2_0_NOTICE
+    assert_includes err, "unless --jobs 1 or --fail-fast"
   end
 
   def test_no_daemon_does_not_tell_the_user_to_use_the_daemon
