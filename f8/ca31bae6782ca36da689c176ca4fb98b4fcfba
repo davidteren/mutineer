@@ -1,0 +1,19 @@
+lib/mutineer/output_filter.rb
+  s_f4d2ae1a7c42e1::t_d8197bc6a4ee6b 380,385
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8ca31bae6782ca36da689c176ca4fb98b4fcfba",
+  "prompts": {},
+  "sessions": {
+    "s_f4d2ae1a7c42e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbd171b0-3d04-4830-af75-d21354326bf0",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
