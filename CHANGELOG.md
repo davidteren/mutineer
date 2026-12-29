@@ -27,6 +27,8 @@ All notable changes to this project are documented here. The format is based on
   On a self-hosted runner with a Mutineer 2.x gem installed, the step ran the newest gem and stopped with an error. Without `use-bundler`, the Action now runs the newest installed 1.x gem that satisfies `version`. When it cannot select that gem, a 2.x gem stops the step as before, and the error says what to do. With `use-bundler: "true"`, the version still comes from the Gemfile.
 - **Five docs pages say what 1.x does.**
   `docs/cli.md` keeps `.mutineer/baseline.json` out of the `.gitignore` example, `docs/ci.md` says what the Action runs when it cannot resolve the PR base, `docs/json-schema.md` describes `token` as the report writes it, `docs/comparison.md` names the RSpec daemon, and `SECURITY.md` gives an email route.
+- **A bare `exit!` under the output filter now exits with status 1, and `Kernel.exit!` and `Process.exit!` flush buffered output before exiting.**
+  The output filter's `exit!` hook defaulted the status argument to `true` (status 0) instead of Ruby's `false` (status 1), and wrapped only `Kernel#exit!`. The hook now forwards arguments unchanged and wraps `Kernel#exit!`, `Kernel.exit!`, and `Process.exit!`. A mutant that ends its test process with a bare `exit!` no longer counts as survived, so a score can rise.
 - **`mutineer triage --version` and `mutineer init --version` print the version and exit 0 (#796).**
   Both commands stopped with exit 1 and no version. They now match `mutineer run --version`.
 
