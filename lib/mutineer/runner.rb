@@ -617,9 +617,9 @@ module Mutineer
       begin
         cache_dir = coverage_map&.cache_dir
         if kind == :maybe || candidate
-          # A direct map writes a relative cache path from the working directory.
-          cache_dir = cache_dir ? File.absolute_path(cache_dir) : File.join(coverage_map.project_root, ".mutineer")
-          reach_path = ReachProbe.sentinel(cache_dir)
+          # Pass a direct map's directory as supplied, including any symlink before `..`.
+          reach_path = ReachProbe.sentinel(cache_dir || File.join(coverage_map.project_root, ".mutineer"))
+          cache_dir = File.dirname(reach_path)
           reach_key = ReachProbe.reach_key
         end
         # The reload text is built once, before the fork, so the parent checks

@@ -144,11 +144,10 @@ module Mutineer
           rel = WorkTree.json_name(raw)
           # A name that is not UTF-8 never matches (KTD9).
           current = rel.equal?(raw) ? WorkTree.fingerprint(@project_root, rel) : nil
-          # A converted name (not UTF-8) never equals an own path: two names can
-          # convert alike. {#own_path?} reads only ASCII parts with no `?`, so it
-          # gives the converted name the answer of the raw one.
+          # Two names can convert alike. Match the directory of a reach
+          # sentinel by its raw bytes, never by a converted name.
           next if (saved[rel] && saved[rel] == current && !moved.include?(rel)) ||
-                  (rel.equal?(raw) && (own_rels.include?(rel) || saved_own.include?(rel))) || own_path?(rel)
+                  (rel.equal?(raw) && (own_rels.include?(rel) || saved_own.include?(rel))) || own_path?(raw)
 
           if scoped.include?(rel)
             changes[rel] = :during_run unless cache_sees_change?(cached, rel)
@@ -251,14 +250,19 @@ module Mutineer
       # (FileSwap::LOCK_DIR_NAME, FileSwap::BACKUP_SUFFIX), a mutant temp
       # file ({MUTANT_TEMP}), the callback-growth log ({CALLBACK_LOG}), a
       # placement record ({PLACEMENT_RECORD}) or a reach sentinel ({REACH_SENTINEL}).
+      # Compare the parent directory, so a symlink to the cache works even
+      # after the other run has removed its sentinel. A direct map uses a
+      # relative cache directory from the working directory, as {#cache_path} does.
       #
       # @api private
-      # @param rel [String] path relative to the project root.
+      # @param rel [String] path relative to `root`.
+      # @param root [String] the project root or the load directory being scanned.
       # @return [Boolean]
-      def own_path?(rel)
+      def own_path?(rel, root = @project_root)
         rel == ".mutineer.yml" || rel.start_with?(".mutineer/") || "/#{rel}".include?("/.mutineer/file-swap-locks/") ||
           rel.end_with?(".mutineer-backup") || rel.match?(MUTANT_TEMP) || rel.match?(CALLBACK_LOG) ||
-          rel.match?(PLACEMENT_RECORD) || rel.match?(REACH_SENTINEL)
+          rel.match?(PLACEMENT_RECORD) ||
+          (rel.match?(REACH_SENTINEL) && File.identical?(File.join(root.b, File.dirname(rel.b)), @cache_dir))
       end
 
       # The files this run writes or reads for itself, relative to the project

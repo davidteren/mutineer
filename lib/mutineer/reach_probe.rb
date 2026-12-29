@@ -49,8 +49,11 @@ module Mutineer
     # @return [String] absolute path for the child to write.
     # @raise [SentinelError] when the cache folder cannot take the file.
     def self.sentinel(cache_dir)
-      dir = File.expand_path(cache_dir)
-      FileUtils.mkdir_p(dir)
+      # A direct map opens its cache relative to the working directory.
+      # Resolve a symlink before `..`, as opening coverage.json does. The
+      # runner and daemon already supply expanded paths for configured runs.
+      FileUtils.mkdir_p(cache_dir)
+      dir = File.absolute_path(cache_dir) == cache_dir ? cache_dir : File.realpath(cache_dir)
       Tempfile.create(["mutineer-reach-", ".touch"], dir).tap(&:close).path
     rescue SystemCallError, ArgumentError => error
       raise SentinelError, "could not create the reach probe in the cache folder (#{error.class})"

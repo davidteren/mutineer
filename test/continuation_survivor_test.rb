@@ -257,16 +257,46 @@ class ContinuationSurvivorTest < Minitest::Test
     end
   end
 
+  # A direct map uses the caller's working directory. Following the link
+  # before `..` puts the cache and the probe in real/cache.
+  def test_a_direct_map_places_the_probe_beside_coverage_through_dot_dot
+    require SOURCE
+    subject = Mutineer::Project.discover([SOURCE]).find { |item| item.name == :adult? }
+    mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, File.read(SOURCE)).fetch(0)
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p("real/child")
+        File.symlink("real/child", "link")
+        map = Mutineer::CoverageMap.new(source_paths: [SOURCE], test_paths: [REACH], project_root: ROOT,
+                                        cache_dir: "link/../cache").build_or_load
+        assert File.file?("real/cache/coverage.json")
+        probe = nil
+        create = Mutineer::ReachProbe.method(:sentinel)
+        result = Mutineer::ReachProbe.stub(:sentinel, ->(folder) { probe = create.call(folder) }) do
+          Mutineer::Runner.run(mutation, source_file: SOURCE, subject: subject, coverage_map: map)
+        end
+        assert_equal :survived, result.status, result.details
+        refute_nil probe
+        assert File.identical?("real/cache", File.dirname(probe))
+        refute File.exist?(probe)
+      end
+    end
+  end
+
   # #781: let coverage save normally, then point just the probe at a regular
   # file. The worker reports the error before the fork that would run tests.
   def test_a_probe_creation_error_keeps_the_mutant_and_an_empty_matrix_row
     Dir.mktmpdir do |cache|
+      relative = Pathname(cache).relative_path_from(Pathname(ROOT)).to_s
       config = Mutineer::Config.new(sources: [LOAD_SOURCE], tests: [LOAD_REACH], operators: %w[comparison],
-                                    cache_dir: cache, project_root: ROOT, matrix: true, jobs: 1)
+                                    cache_dir: relative, project_root: ROOT, matrix: true, jobs: 1)
       create = Mutineer::ReachProbe.method(:sentinel)
-      aggregate, sources, = Mutineer::ReachProbe.stub(:sentinel, ->(_dir) { create.call(LOAD_SOURCE) }) do
-        Mutineer::Runner.execute(config)
+      observed = File.join(cache, "probe-dir")
+      fail_probe = ->(dir) { File.write(observed, dir); create.call(LOAD_SOURCE) }
+      aggregate, sources, = Mutineer::ReachProbe.stub(:sentinel, fail_probe) do
+        Dir.chdir(__dir__) { Mutineer::Runner.execute(config) }
       end
+      assert_equal cache, File.read(observed), "the worker uses the project cache even from another directory"
       out = StringIO.new
       Mutineer::Reporter.new(aggregate, sources, matrix: Mutineer::KillMatrix.new(aggregate.results))
                         .report(out: out, err: StringIO.new, format: "json")

@@ -597,6 +597,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       "tmp2/mutineer-callback-growth20261127-1-abc.log" => :hit, "tmp2/mutineer-callback-growth.log" => :full,
       "cov/mutineer-placement20261127-1-abc.log" => :hit, "cov/mutineer-placement.log" => :full,
       "cov/mutineer-reach-20261127-1-abc.touch" => :hit, "cov/mutineer-reach-20261127-app.touch" => :full,
+      "cov/fixtures/mutineer-reach-20261127-1-abc.touch" => :full,
       "app/.mutineer.yml" => :full, "test/.mutineer/options.yml" => :full
     }.each do |rel, expect|
       teardown
@@ -605,7 +606,7 @@ class CoverageMapWorkTreeTest < Minitest::Test
       write(rel, "a\n")
       commit_all unless rel.start_with?(".mutineer/", "lib/.mutineer/")
       ENV["MUTINEER_READS"] = rel
-      own = { own_paths: [path("report.json")] }
+      own = { cache: "cov", own_paths: [path("report.json")] }
       build(**own)
       write(rel, "b\n")
       run = build(**own)
@@ -614,6 +615,54 @@ class CoverageMapWorkTreeTest < Minitest::Test
     ensure
       ENV.delete("MUTINEER_READS")
     end
+  end
+
+  # Git lists the real cache directory. The page test reads a fixture
+  # with the same basename as another run's probe through cards.yml.
+  def test_only_the_reach_sentinel_in_the_configured_cache_is_ignored
+    write_app
+    FileUtils.mkdir_p(path("cov"))
+    File.symlink("cov", path("cache"))
+    probe = Mutineer::ReachProbe.sentinel(path("cache"))
+    fixture = "test/fixtures/#{File.basename(probe)}"
+    File.rename(path("test/fixtures/cards.yml"), path(fixture))
+    File.symlink(File.basename(probe), path("test/fixtures/cards.yml"))
+
+    first = build(cache: "cache")
+    refute first.map.map.key?(STRICT_LINE)
+    File.write(probe, "1")
+    assert_equal :hit, kind(build(cache: "cache"))
+
+    File.delete(probe)
+    write(fixture, "mode: strict\n")
+    run = build(cache: "cache")
+    assert_equal :full, kind(run)
+    assert_equal [format(CHANGED, fixture)], lines(run)
+    assert_equal ["test/page_test.rb"], run.map.map[STRICT_LINE]
+  end
+
+  # The map opens real/cov/coverage.json. Expanding the directory as
+  # text instead would hide a fixture in cov and count a real probe.
+  def test_a_direct_map_excludes_only_the_physical_cache_through_dot_dot
+    write_app
+    FileUtils.mkdir_p(path("real/child"))
+    File.symlink("real/child", path("link"))
+    cache = "link/../cov"
+    fixture = "cov/mutineer-reach-20261127-1-abc.touch"
+    write(fixture, "a")
+    ENV["MUTINEER_READS"] = fixture
+    build(cache: cache)
+    assert File.file?(path("real/cov/coverage.json"))
+
+    write(fixture, "b")
+    run = build(cache: cache)
+    assert_equal :full, kind(run)
+    assert_equal [format(CHANGED, fixture)], lines(run)
+
+    Mutineer::ReachProbe.sentinel(path("real/cov"))
+    assert_equal :hit, kind(build(cache: cache))
+  ensure
+    ENV.delete("MUTINEER_READS")
   end
 
   # The report of the last run is an own file of the saved map, so a run that
