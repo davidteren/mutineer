@@ -373,12 +373,13 @@ module Mutineer
     # Add `url` to {seen_urls}. Blank values are ignored. One append, which a
     # signal handler that sets a URL cannot interrupt; a mutex would raise in
     # that handler. A Ractor other than the main one cannot reach the list, so
-    # a URL set there is not recorded (#727).
+    # a URL set there is not recorded (#727). `Ractor.main?` needs Ruby 3.4, and
+    # {CommandRedact} loads this file in an app's older Ruby.
     #
     # @param url [String, nil]
     # @return [void]
     def seen_url(url)
-      return unless Ractor.main?
+      return unless Ractor.current == Ractor.main
 
       value = url.to_s
       @seen_urls << value unless value.empty? || @seen_urls.include?(value)

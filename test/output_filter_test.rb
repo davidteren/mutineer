@@ -736,6 +736,21 @@ class OutputFilterTest < Minitest::Test
     assert_equal "lost: 0\n", out
   end
 
+  # --test-command loads the copier in the app's Ruby. Before 3.4 that Ruby
+  # has no Ractor.main?, and a failed install would print the password (#727).
+  def test_command_redact_hides_a_password_on_a_ruby_without_ractor_main_predicate
+    code = <<~RUBY
+      Ractor.singleton_class.send(:undef_method, :main?) if Ractor.respond_to?(:main?)
+      require #{File.join(LIB, "mutineer", "command_redact.rb").dump}
+      ENV["DATABASE_URL"] = "postgres://u:s3cret@h/db"
+      puts "saw s3cret tail"
+    RUBY
+    out, status = Open3.capture2e({ "DATABASE_URL" => nil, "RUBYOPT" => nil }, RbConfig.ruby, "-e", code)
+
+    assert_predicate status, :success?, out
+    assert_includes out, "saw [REDACTED] tail"
+  end
+
   # A command started from a deleted directory must still start.
   def test_command_redact_starts_when_the_working_directory_is_gone
     Dir.mktmpdir do |tmp|
