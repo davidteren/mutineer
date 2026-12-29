@@ -356,9 +356,10 @@ Add the contents of `.mutineer/` and any in-project `--cache-dir` directory to `
 ```gitignore
 .mutineer/*
 !.mutineer/baseline.json
+**/.mutineer/file-swap-locks/
 ```
 
-Keep the rest of `.mutineer/` ignored: `--test-command` writes locks there beside each source file.
+The last line ignores the locks that `--test-command` leaves beside source files in subfolders.
 If your `.gitignore` has a `.mutineer/` line, replace it: git cannot re-include a file when its folder is ignored.
 
 ### Tests of the changed sources
