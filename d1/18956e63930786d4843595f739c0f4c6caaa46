@@ -1,0 +1,47 @@
+SECURITY.md
+  s_f4d2ae1a7c42e1::t_0683616807d547 25-27
+STABILITY.md
+  s_f4d2ae1a7c42e1::t_ee9db3fefea1d4 108-114,124,133-134,141,143-144,157-160,163-164,168-172,182-188
+action.yml
+  s_f4d2ae1a7c42e1::t_49c25359c321ee 119-126,176-177,247-256,261-275,282-285,293-297,575
+docs/ci.md
+  s_f4d2ae1a7c42e1::t_33d839fdae814a 111,233
+docs/cli.md
+  s_f4d2ae1a7c42e1::t_f7a8cc04f9c0d1 348,351-352,355-356
+docs/comparison.md
+  s_f4d2ae1a7c42e1::t_8a0d60ae5d7075 9,54
+docs/json-schema.md
+  s_f4d2ae1a7c42e1::t_4a6a8990dea53a 106
+lib/mutineer/cli.rb
+  s_f4d2ae1a7c42e1::t_e96206dfe628ee 511,586-600,639,789-807,1381-1382,1393-1396,1403,1416
+lib/mutineer/config.rb
+  s_f4d2ae1a7c42e1::t_31411e3f81ea71 236-237,240,314-318,325-326,328-331,333
+test/action_harness_test.rb
+  s_f4d2ae1a7c42e1::t_00f2695070a834 17-18,41-43,82,84-98
+test/cli_test.rb
+  s_f4d2ae1a7c42e1::t_b7d398570175b0 2545,2548-2552,2562,2573,4071-4108,4170-4196
+test/config_test.rb
+  s_f4d2ae1a7c42e1::t_e0e9f5e1fbd1a2 76-91,870-880,891-893,905-911
+test/docs_contract_test.rb
+  s_f4d2ae1a7c42e1::t_11eaa1b6dd7cee 209-213
+test/fixtures/action_harness.sh
+  s_f4d2ae1a7c42e1::t_69e3ed3ef78e63 20,23-32,35-36,42-44,75-76,82,532,590-641
+CHANGELOG.md
+  s_f4d2ae1a7c42e1::t_dd5989f7604251 9-23,26-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d118956e63930786d4843595f739c0f4c6caaa46",
+  "prompts": {},
+  "sessions": {
+    "s_f4d2ae1a7c42e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbd171b0-3d04-4830-af75-d21354326bf0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
