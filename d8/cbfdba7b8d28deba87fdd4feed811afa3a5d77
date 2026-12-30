@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_e7a3039a4c7100::t_2fd65046e75add 13-14
+lib/mutineer/config.rb
+  s_e7a3039a4c7100::t_8a47193cd85173 229-230,269-271
+test/cli_test.rb
+  s_e7a3039a4c7100::t_cbefb5a69eeac5 961-970
+test/config_test.rb
+  s_e7a3039a4c7100::t_81def10c06044a 453-470
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8cbfdba7b8d28deba87fdd4feed811afa3a5d77",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
