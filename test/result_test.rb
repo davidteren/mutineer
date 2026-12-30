@@ -101,6 +101,16 @@ class ResultTest < Minitest::Test
     Mutineer::Subject.new(file: file, namespace: ["X"], name: :m, singleton: false, def_node: nil)
   end
 
+  # A report prints what a verdict carries. A new verdict has no mutant yet, so
+  # `details`, the subject, the mutation and the id are null, never a filler.
+  def test_a_new_verdict_carries_no_mutant_and_no_details
+    %i[killed survived error timeout skipped no_coverage uncapturable unplaceable ran_at_load ignored].each do |name|
+      result = Mutineer::Result.public_send(name)
+
+      assert_equal [nil] * 4, [result.details, result.subject, result.mutation, result.id], name.to_s
+    end
+  end
+
   def test_each_factory_has_a_distinct_status
     statuses = [
       Mutineer::Result.killed, Mutineer::Result.survived, Mutineer::Result.error,
