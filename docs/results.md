@@ -53,7 +53,7 @@ Equivalent mutants survive without changing behaviour. Suppression excludes them
 
 | Method | Usage |
 | --- | --- |
-| Inline | Add `# mutineer:disable-line`. Scope it with an operator: `# mutineer:disable-line comparison`. This suppresses every mutant of that operator on the line; use an `ignore:` id to suppress only one. A colon after `disable-line` is also accepted; there, a list with no known operator disables the whole line, with a warning. |
+| Inline | Add `# mutineer:disable-line`. Scope it with an operator: `# mutineer:disable-line comparison`. This suppresses every mutant of that operator on the line, so review each one first. When one of them is not equivalent, use an `ignore:` id for the equivalent one instead. A colon after `disable-line` is also accepted; there, a list with no known operator, or with other text after it, disables the whole line, with a warning. |
 | Inline reason | Add a reason after `--`: `# mutineer:disable-line comparison -- the test checks only 20`. |
 | Config | Add a bare mutant id or an `id` mapping with an optional `reason` under `.mutineer.yml` `ignore:`. |
 | Reports | JSON lists each survivor's `id`. JSON and HTML show suppression reasons. Markers without reasons store none. |

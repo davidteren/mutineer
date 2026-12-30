@@ -17,9 +17,9 @@ All notable changes to this project are documented here. The format is based on
 - **A score drop equal to `--baseline-epsilon` no longer fails the `--baseline` gate.**
   A baseline of 66.7, a score of 66.6 and an epsilon of 0.1 counted as a score drop, because of floating-point arithmetic.
 - **`# mutineer:disable-line: comparison` now disables only `comparison`.**
-  With the colon, Mutineer did not read the list and disabled every operator on the line, with no warning. A score can now be lower. Text that is not a list of names, such as `disable-line(comparison)`, still disables the whole line, and so does a list after the colon with no known operator. Both now print a warning when the comment follows code.
+  With the colon, Mutineer did not read the list and disabled every operator on the line, with no warning. A score can now be lower. Text that is not a list of names, such as `disable-line(comparison)`, still disables the whole line, and so does a list after the colon with no known operator or with other text after it, such as `comparison/arithmetic`. Both now print a warning when the comment follows code.
 - **`--since` now sees a change in a source that is a tracked symlink.**
-  Git stores a symlink as the path it points to, so a changed line in the target gave no changed line, and a failing gate could pass. Mutineer now follows the links to the real file and reads its diff. When one of those links is new or names another target, every line counts as changed. A target outside the repository prints the "git diff failed" warning.
+  Git stores a symlink as the path it points to, so a changed line in the target gave no changed line, and a failing gate could pass. Mutineer now follows the links to the real file and reads its diff. When one of those links is new, names another target or replaced a file or a folder, every line counts as changed. This includes a link above the project folder in the same repository. A target outside the repository prints the "git diff failed" warning.
 
 ## [1.15.0] - 2026-12-30
 
