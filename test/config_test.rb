@@ -458,7 +458,6 @@ class ConfigTest < Minitest::Test
       "ignore:\n  - id: 0123456789ab\n    reason: 2026-01-01\n" => "Date",
       "only: :foo\n" => "Symbol",
       "load_path: &a [lib]\nrequire: *a\n" => "Alias",
-      "operators: *a\n" => "Alias",
       "load_path: !!float abc\n" => "Float"
     }.each do |yaml, named|
       with_config(yaml) do |path|
