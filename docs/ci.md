@@ -13,6 +13,8 @@ Use changed lines for faster CI checks and a saved baseline to catch regressions
 bundle exec mutineer run lib --since origin/main
 ```
 
+Your git settings do not change which lines `--since` reads. Mutineer turns off colour, external diff tools, textconv filters and joined hunks, and reads a file marked `-diff` as text.
+
 Untracked files are scored in full unless Git ignores them. Override `.mutineer.yml`’s `since:` for one run:
 
 ```sh

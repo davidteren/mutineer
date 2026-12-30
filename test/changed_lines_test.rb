@@ -201,6 +201,60 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # A git setting that changes the text of `git diff` must not change the lines
+  # read from it. With no hunk header, --since would drop every mutant and pass
+  # the gate.
+  def test_git_diff_reads_the_changed_lines_under_git_settings_that_change_the_diff_text
+    {
+      "color.diff" => ["config", "color.diff", "always"],
+      "color.ui" => ["config", "color.ui", "always"],
+      "diff.external" => ["config", "diff.external", "true"],
+      "textconv" => ["config", "diff.one.textconv", "echo same"],
+      "binary attribute" => nil
+    }.each do |name, setting|
+      in_repo do |root|
+        git(root, *setting) if setting
+        attributes = { "textconv" => "*.rb diff=one\n", "binary attribute" => "*.rb -diff\n" }[name]
+        File.write(File.join(root, ".git/info/attributes"), attributes) if attributes
+        File.write(File.join(root, "old.rb"), "1\n2 changed\n3\n")
+
+        assert_equal Set[2], CL.parse(CL.git_diff("HEAD", File.join(root, "old.rb"), root)), name
+      end
+    end
+  end
+
+  def test_git_diff_reads_the_changed_lines_under_git_diff_environment_variables
+    { "GIT_EXTERNAL_DIFF" => "true", "GIT_DIFF_OPTS" => "--unified=3" }.each do |name, value|
+      in_repo do |root|
+        File.write(File.join(root, "old.rb"), "1\n2 changed\n3\n")
+        with_env(name => value) do
+          assert_equal Set[2], CL.parse(CL.git_diff("HEAD", File.join(root, "old.rb"), root)), name
+        end
+      end
+    end
+  end
+
+  # Joined hunks would count the unchanged lines between two edits as changed.
+  def test_git_diff_keeps_hunks_apart_under_diff_inter_hunk_context
+    in_repo do |root|
+      git(root, "config", "diff.interHunkContext", "5")
+      File.write(File.join(root, "old.rb"), "1 changed\n2\n3 changed\n")
+
+      assert_equal Set[1, 3], CL.parse(CL.git_diff("HEAD", File.join(root, "old.rb"), root))
+    end
+  end
+
+  # `diff.relative` drops every path outside the folder git runs in.
+  def test_git_diff_reads_a_file_outside_the_project_root_under_diff_relative
+    in_repo do |root|
+      git(root, "config", "diff.relative", "true")
+      Dir.mkdir(File.join(root, "app"))
+      File.write(File.join(root, "old.rb"), "1\n2 changed\n3\n")
+
+      assert_equal Set[2], CL.parse(CL.git_diff("HEAD", File.join(root, "old.rb"), File.join(root, "app")))
+    end
+  end
+
   private
 
   def git(root, *args)

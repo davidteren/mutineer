@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A git setting can no longer empty the `--since` diff and pass the gate.**
+  With `color.diff=always`, `color.ui=always`, `diff.external`, `GIT_EXTERNAL_DIFF`, a textconv filter or a `-diff` attribute, Mutineer found no changed line, ran no mutant and exited 0. With `diff.relative`, a source outside the current folder had the same result. `diff.interHunkContext` and `GIT_DIFF_OPTS` did the opposite: unchanged lines counted as changed. Mutineer now sets the diff options itself. A run that these settings affected can now report a lower score.
+
 ## [1.15.0] - 2026-12-30
 
 ### Changed
