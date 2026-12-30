@@ -1145,7 +1145,7 @@ module Mutineer
           unknown_names = dropped.to_a.reject { |o| MutatorRegistry::ALL.key?(o) }
           warn "mutineer: the text after disable-line at #{file}:#{line} is not an operator list, so every operator " \
                "is disabled on that line#{unknown_names.map { |o| Mutineer.did_you_mean(o, MutatorRegistry::ALL.keys) }.join}; " \
-               "write `disable-line comparison, arithmetic -- why` for those operators, or `disable-line -- why` for all"
+               "write `disable-line comparison, arithmetic -- why` for a list of operators, or `disable-line -- why` for all"
         end
         unknown = ops.to_a.reject { |o| MutatorRegistry::ALL.key?(o) }
         unknown.each do |o|
