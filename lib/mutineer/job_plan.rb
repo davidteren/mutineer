@@ -1103,11 +1103,10 @@ module Mutineer
     # sits on the same physical line as the code it silences). `ops` is `:all`
     # or a set of operator symbols. `reason` is the text after `--`, or nil.
     # A bare marker disables every operator on that line; `disable-line a, b`
-    # or `disable-line: a, b` only the listed operators. Other text after the
-    # marker leaves the whole line disabled, with a warning when the comment
-    # follows code. After a colon,
-    # that includes a list that names no known operator, which is prose more
-    # often than a typo. Block-form disable/enable ranges are
+    # or `disable-line: a, b` only the listed operators. Text that is not
+    # a list of names leaves the whole line disabled, with a warning when the
+    # comment follows code. After a colon, that includes a list with no known
+    # operator, which is prose more often than a typo. Block-form disable/enable ranges are
     # intentionally not supported. Only a real `#` comment counts: Prism lists
     # the comments, so the marker text inside a string, heredoc or regex
     # silences nothing (#158).
