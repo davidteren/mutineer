@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require_relative "rspec_daemon_helpers"
 require "mutineer/config"
 require "mutineer/runner"
 require "mutineer/reporter"
@@ -13,6 +14,8 @@ require "json"
 # that made --jobs unsafe under Rails before per-worker DB isolation. Postgres is U10;
 # error/killed/timeout distinctness is covered by the daemon core tests.
 class RailsDogfoodDaemonTest < Minitest::Test
+  include RspecDaemonHelpers
+
   APP = File.expand_path("fixtures/rails_app", __dir__)
 
   def config_for(jobs, model: "order", shared_databases: [])
@@ -53,6 +56,17 @@ class RailsDogfoodDaemonTest < Minitest::Test
     Dir.glob(File.join(APP, "storage", "test.sqlite3-*"))
       .concat(Dir.glob(File.join(APP, "storage", "test.sqlite3_*")))
       .select { |path| File.basename(path).match?(/\Atest\.sqlite3[-_]\d+\z/) }
+  end
+
+  def test_rspec_several_databases_fall_back_unless_extra_is_shared
+    with_env("MUTINEER_SECOND_DB" => "1") do
+      err = assert_rspec_workers(["test-0.sqlite3"])
+      assert_equal 1, err.scan("this app has 2 databases; Mutineer runs one worker.").size
+
+      databases = 4.times.map { |slot| "test-#{slot}.sqlite3" }
+      err = assert_rspec_workers(databases, shared_databases: %w[extra])
+      refute_includes err, "Mutineer runs one worker"
+    end
   end
 
   # More than one database config is only known after boot. The run warns once

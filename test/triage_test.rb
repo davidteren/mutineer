@@ -293,4 +293,14 @@ class TriageTest < Minitest::Test
       assert_equal [string_id], both["ignored"].first["copies"]
     end
   end
+
+  # #796: --version prints the version and exits 0, like `mutineer run --version`.
+  def test_version_prints_the_version_and_exits_zero
+    Dir.mktmpdir("mutineer-triage-version") do |dir|
+      out, err, status = mutineer("triage", "--version", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      assert_equal "#{Mutineer::VERSION}\n", out
+      assert_empty err
+    end
+  end
 end
