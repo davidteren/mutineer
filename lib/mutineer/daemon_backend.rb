@@ -186,8 +186,8 @@ module Mutineer
     # @param abs_tests [Array<String>]
     # @param worker_count [Integer] slots requested before the database count is known.
     # @return [Array] the coverage map (or nil), the worker count to start,
-    #   the prepare daemon, and true when no clean check ran before the
-    #   fallback to every kept test (#733). The caller quits that daemon when a
+    #   the prepare daemon, and true when no clean check ran every kept test
+    #   before the fallback to all of them (#733, #758). The caller quits that daemon when a
     #   serial Rails run ends, once the worker has booted in a serial run
     #   without rails, or after the worker daemons of a parallel run hold
     #   their locks. It is nil when this process could not boot one.
@@ -328,8 +328,9 @@ module Mutineer
     #   (its mutants are no_coverage, as in the full run), not a fallback (#496).
     # @param capture_only [Boolean] a --capture-only run (#739): the messages
     #   say that the run stops, not that every mutant runs.
-    # @param on_unchecked [Proc, nil] called when the map falls back with no
-    #   clean check: the daemon died or failed during the build (#733).
+    # @param on_unchecked [Proc, nil] called when the map falls back and no
+    #   clean check ran every kept test: the daemon died or failed during the
+    #   build (#733), or no test recorded coverage and a capture failed (#758).
     # @return [Mutineer::CoverageMap, nil]
     def self.coverage_map_from_client(client, config, timing = {}, narrowed: false, capture_only: false, on_unchecked: nil)
       data = client.coverage
@@ -383,9 +384,10 @@ module Mutineer
         reason = data.is_a?(Hash) && data["error"] ? data["error"] : "empty map"
         warn_coverage_fallback(reason, narrowed: narrowed, capture_only: capture_only)
         # A reply with an error ran the fallback check (#729). No reply means
-        # the daemon died mid-build (#733). A reply with an empty map and
-        # failed captures is not checked here: issue #758.
-        on_unchecked&.call unless data.is_a?(Hash)
+        # the daemon died mid-build (#733). A build that finished left the
+        # files whose capture failed out of its clean check (#758).
+        checked = data.is_a?(Hash) && (data["error"] || Array(data["failed_test_files"]).empty?)
+        on_unchecked&.call unless checked
         # No narrowing ({job_result} runs every test), but the lines and
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
@@ -416,7 +418,7 @@ module Mutineer
     CLEAN_CHECK_REQUEST_ID = -1
 
     # Runs every kept test unmutated on a worker daemon before any mutant, when
-    # the map build ran no clean check (#733). The fallback runs all of them
+    # the map build did not check them all (#733, #758). The fallback runs all of them
     # with each mutant, so a red one would count as a kill. It waits
     # {CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR} times the capture timeout,
     # the floor of the daemon's own fallback check (#736).

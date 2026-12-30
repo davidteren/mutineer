@@ -510,19 +510,26 @@ class DaemonBackendContractTest < Minitest::Test
   end
 
   # #733: a daemon that dies during the build, or fails to boot, sends no
-  # reply, so no clean check ran. Every reply ran one, so it is not unchecked.
-  def test_a_build_with_no_reply_is_unchecked
+  # reply, so no clean check ran. #758: a finished build leaves the files whose
+  # capture failed out of its check. An error reply, and an empty map with no
+  # failed capture, checked every file.
+  def test_a_build_that_did_not_check_every_file_is_unchecked
     with_jobs do |_jobs, config, _source_map|
       dead = Object.new
       def dead.coverage = nil
       gone = Object.new
       def gone.coverage = raise(Mutineer::DaemonBootError, "daemon is not running")
       reply = { "map" => {}, "failed_test_files" => [], "error" => "boom", "failed_clean_tests" => [] }
-      { dead => true, gone => true, Struct.new(:coverage).new(reply) => false }.each do |client, unchecked|
+      green = { "map" => {}, "failed_test_files" => [], "failed_clean_tests" => [] }
+      failed = green.merge("failed_test_files" => ["test/a_test.rb"])
+      replies = Struct.new(:coverage)
+      { dead => true, gone => true, replies.new(reply) => false, replies.new(green) => false,
+        replies.new(failed) => true, replies.new(failed.merge("load_lines" => ["app/other.rb:1"])) => true }.each do |client, unchecked|
         flagged = false
         capture_io do
-          assert_nil Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {},
-                                                  on_unchecked: -> { flagged = true })
+          map = Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {},
+                                             on_unchecked: -> { flagged = true })
+          assert map.nil? || map.fallback?, client.inspect
         end
         assert_equal unchecked, flagged, client.inspect
       end
