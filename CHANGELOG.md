@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format is based on
   A baseline of 66.7, a score of 66.6 and an epsilon of 0.1 counted as a score drop, because of floating-point arithmetic.
 - **`# mutineer:disable-line: comparison` now disables only `comparison`.**
   With the colon, Mutineer did not read the list and disabled every operator on the line, with no warning. A score can now be lower. Other text after the marker, such as `disable-line(comparison)`, still disables the whole line and now prints a warning.
+- **`--since` now sees a change in a source that is a tracked symlink.**
+  Git stores a symlink as the path it points to, so a changed line in the target gave no changed line, and a failing gate could pass. Mutineer now reads the diff of the target. A new or retargeted link counts every line as changed. A target outside the repository prints the "git diff failed" warning.
 
 ## [1.15.0] - 2026-12-30
 

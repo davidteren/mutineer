@@ -255,7 +255,61 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # git records a symlink as its target path, so a diff of the link says nothing
+  # about the code. A changed line in the target once left --since with no mutant.
+  def test_git_diff_of_a_tracked_symlink_reports_the_changed_lines_of_its_target
+    in_repo do |root|
+      link = symlinked(root)
+      assert_equal Set.new, CL.parse(CL.git_diff("HEAD", link, root))
+
+      File.write(File.join(root, "old.rb"), "1\n2 changed\n3\n")
+      map = CL.for(ref: "HEAD", files: ["app/x.rb"], project_root: root)
+      assert_equal({ link => Set[2] }, map)
+    end
+  end
+
+  # A link that now names another file runs other code at this path.
+  def test_git_diff_of_a_retargeted_symlink_marks_every_line_changed
+    in_repo do |root|
+      link = symlinked(root)
+      File.write(File.join(root, "other.rb"), "a\nb\n")
+      git(root, "add", "other.rb")
+      git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "other")
+      File.delete(link)
+      File.symlink("../other.rb", link)
+
+      assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", link, root))
+    end
+  end
+
+  def test_git_diff_of_a_symlink_out_of_the_repository_warns
+    Dir.mktmpdir do |outside|
+      in_repo do |root|
+        File.write(File.join(outside, "far.rb"), "a\n")
+        link = File.join(root, "far.rb")
+        File.symlink(File.join(outside, "far.rb"), link)
+        git(root, "add", "far.rb")
+        git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "link")
+
+        diff = nil
+        _out, err = capture_io { diff = CL.git_diff("HEAD", link, root) }
+        assert_empty CL.parse(diff)
+        assert_match(/git diff failed for .*far\.rb; its lines will not be mutated/, err)
+      end
+    end
+  end
+
   private
+
+  # A committed link `app/x.rb` to `../old.rb`.
+  def symlinked(root)
+    Dir.mkdir(File.join(root, "app"))
+    link = File.join(root, "app/x.rb")
+    File.symlink("../old.rb", link)
+    git(root, "add", "app/x.rb")
+    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "link")
+    link
+  end
 
   def git(root, *args)
     assert system("git", "-C", root, *args, out: File::NULL, err: File::NULL), "git #{args.first}"

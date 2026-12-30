@@ -62,6 +62,23 @@ module Mutineer
       end
     end
 
+    # Returns the diff text that {parse} reads for one source file. That is
+    # {path_diff} of the file, except for a symlink in the index: git records
+    # its target path, not the code, so the diff of the target gives the lines.
+    # A link that is itself added or retargeted marks every line new.
+    #
+    # @param ref [String] git ref to diff against.
+    # @param abs_file [String] absolute path of the source file.
+    # @param project_root [String] repository root for `git -C`.
+    # @return [String] diff text, or `""` as {path_diff} returns it.
+    def git_diff(ref, abs_file, project_root)
+      diff = path_diff(ref, abs_file, project_root)
+      return diff unless File.symlink?(abs_file) && File.exist?(abs_file) && indexed?(abs_file, project_root)
+      return new_file_diff(abs_file) unless parse(diff).empty?
+
+      path_diff(ref, File.realpath(abs_file), project_root)
+    end
+
     # Returns the stdout of `git -C <root> diff --unified=0 <ref> -- <file>`,
     # with {DIFF_OPTIONS}, `diff.relative` off and `GIT_DIFF_OPTS` unset, so
     # the user's git settings do not change the hunks.
@@ -80,7 +97,7 @@ module Mutineer
     # @param abs_file [String] absolute path of the file being diffed.
     # @param project_root [String] repository root for `git -C`.
     # @return [String] diff text, or `""` on failure (after a stderr warning).
-    def git_diff(ref, abs_file, project_root)
+    def path_diff(ref, abs_file, project_root)
       out, _err, status = Open3.capture3(
         { "GIT_DIFF_OPTS" => nil }, # it overrides --unified
         "git", "--literal-pathspecs", "-C", project_root, "-c", "diff.relative=false",
