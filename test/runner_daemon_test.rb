@@ -54,8 +54,6 @@ class RunnerDaemonTest < Minitest::Test
     _out, err = capture_io do
       assert_raises(SystemExit) { Mutineer::CLI.execute(config_for("order_test.rb")) }
     end
-    refute_match(/--daemon score is a lower bound/, err)
-    refute_match(/no coverage narrowing yet/, err)
     refute_match(/daemon coverage map unavailable/, err)
     assert_match(%r{\[mutineer\] \d+/\d+ mutants \(\d+%\)}, err,
                  "daemon serial path must emit progress on stderr")

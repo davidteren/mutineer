@@ -295,7 +295,7 @@ class RailsWorkerDbTest < Minitest::Test
     error = assert_raises(NotImplementedError) do
       Mutineer::RailsWorkerDb.per_worker_config({ adapter: "mysql", database: "app_test" }, 0)
     end
-    refute_includes error.message, "Postgres per-worker provisioning is not yet supported"
+    assert_includes error.message, 'worker-DB isolation does not support adapter "mysql" yet'
   end
 
   def test_per_worker_config_rejects_memory_database

@@ -1405,7 +1405,7 @@ class CliTest < Minitest::Test
       assert_equal 0, status.exitstatus, err
       assert_includes err, "nothing to test in the changes since HEAD"
       refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
-      refute_includes err, "No mutations generated"
+      refute_includes err, "no mutant"
     end
   end
 
