@@ -158,6 +158,31 @@ class BaselineTest < Minitest::Test
     assert base.diff(current, epsilon: 0.0).score_drop
   end
 
+  # A drop equal to epsilon is inside the tolerance. In floats 66.7 - 0.1 is
+  # 66.60000000000001, so a current score of 66.6 failed the gate.
+  def test_a_drop_equal_to_epsilon_is_tolerated
+    base = Mutineer::Baseline.new(baseline_doc([], score: 66.7))
+    current = agg(*Array.new(333, Mutineer::Result.killed), *Array.new(167, Mutineer::Result.survived)) # 66.6%
+    refute base.diff(current, epsilon: 0.1).score_drop
+    assert base.diff(current, epsilon: 0.09).score_drop
+  end
+
+  # The rule, not one pair: every pair of one-decimal scores whose difference is
+  # the tolerance passes, and the next tenth down fails.
+  def test_the_epsilon_boundary_holds_across_one_decimal_scores
+    [1, 2, 3, 7].each do |tolerance|
+      (tolerance + 1..999).step(37) do |tenths|
+        base = Mutineer::Baseline.new(baseline_doc([], score: tenths / 10.0))
+        at, below = [tenths - tolerance, tenths - tolerance - 1].map do |killed|
+          agg(*Array.new(killed, Mutineer::Result.killed), *Array.new(1000 - killed, Mutineer::Result.survived))
+        end
+        label = "baseline #{tenths / 10.0}, epsilon #{tolerance / 10.0}"
+        refute base.diff(at, epsilon: tolerance / 10.0).score_drop, label
+        assert base.diff(below, epsilon: tolerance / 10.0).score_drop, label
+      end
+    end
+  end
+
   # --- load() shape + error discipline (R8: ConfigError, never exit) ---
 
   def test_load_roundtrips_a_real_report_file
