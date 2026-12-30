@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-30
+
 ### Changed
 
 - **RSpec with `--daemon` is now tested on SQLite files, MySQL 8 and more than one database (#744).**
@@ -3206,6 +3208,7 @@ Rails hardening + CI batch (issues #8–#13), all verified Rails-free.
 - `.mutineer.yml` configuration (CLI > config > default precedence).
 - Byte-correct source handling for multibyte (UTF-8) sources.
 
+[1.15.0]: https://github.com/davidteren/mutineer/releases/tag/v1.15.0
 [1.14.0]: https://github.com/davidteren/mutineer/releases/tag/v1.14.0
 [1.13.0]: https://github.com/davidteren/mutineer/releases/tag/v1.13.0
 [1.12.0]: https://github.com/davidteren/mutineer/releases/tag/v1.12.0
