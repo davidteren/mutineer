@@ -228,6 +228,19 @@ class BaselineTest < Minitest::Test
     end
   end
 
+  # A report needs both its schema version and its survivor list. Half of
+  # that would gate against an empty list, so every survivor reads as new.
+  def test_load_refuses_a_document_with_only_half_the_report_shape
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "half.json")
+      [{ "schema_version" => "1.14" }, { "survivors" => [] }].each do |doc|
+        File.write(path, JSON.generate(doc))
+        err = assert_raises(Mutineer::ConfigError, doc.inspect) { Mutineer::Baseline.load(path) }
+        assert_match(/not a Mutineer JSON report/, err.message)
+      end
+    end
+  end
+
   # A scoped report is refused as a baseline: outside its diff every survivor
   # would read as NEW, so gating against it manufactures false regressions.
   def test_load_refuses_a_scoped_report_as_baseline
@@ -258,6 +271,18 @@ class BaselineTest < Minitest::Test
     Mutineer::Reporter.new(agg(*results), { FILE => SRC })
                       .report(out: out, err: StringIO.new, format: format, baseline: delta)
     out.string
+  end
+
+  # The block a CI log shows: the heading, the new survivor and, when the
+  # scores cannot be compared, a line that says the check did not run.
+  def test_human_baseline_block_says_when_the_score_check_was_skipped
+    base = Mutineer::Baseline.new(baseline_doc([]))
+    results = [Mutineer::Result.killed, survivor("ccc")]
+    text = render(results, base.diff(agg(*results)), format: "human")
+
+    assert_includes text, "\nBaseline comparison\n-------------------\n" \
+                          "killed 1, 1 new survivors vs baseline\n  + Pricing#total (#{FILE}:3) comparison\n" \
+                          "score-drop check skipped (scores not comparable)\nREGRESSION vs baseline\n"
   end
 
   def test_human_report_names_new_survivor

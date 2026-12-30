@@ -24,6 +24,18 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # A git that cannot start (not installed) warns too, and names the error.
+  def test_git_diff_without_git_warns_and_returns_empty
+    path = ENV["PATH"]
+    ENV["PATH"] = ""
+    out = nil
+    _stdout, err = capture_io { out = CL.git_diff("HEAD", File.join(__dir__, "f.rb"), __dir__) }
+    assert_equal "", out
+    assert_match(/git diff failed for .*f\.rb \(Errno::ENOENT\); its lines will not be mutated/, err)
+  ensure
+    ENV["PATH"] = path
+  end
+
   def test_parse_hunk_without_new_count_means_one_line
     diff = "@@ -10 +12 @@\n-old\n+new\n"
     assert_equal Set[12], CL.parse(diff)
