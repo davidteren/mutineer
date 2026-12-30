@@ -1,0 +1,19 @@
+test/pairing_test.rb
+  s_e7a3039a4c7100::t_f983ef0f9e6b13 87-132,218-226,935-956,1306-1309,1350-1354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c75ce20b0298507c3a06569177ee6d296849f24d",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
