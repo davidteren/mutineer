@@ -1,0 +1,21 @@
+lib/mutineer/changed_lines.rb
+  s_e7a3039a4c7100::t_038202a5fe877a 117-118,125-127
+test/changed_lines_test.rb
+  s_e7a3039a4c7100::t_406bafd30a0fcb 375-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "215a694be0c57f74643c01c23b9a8c73cddfd665",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
