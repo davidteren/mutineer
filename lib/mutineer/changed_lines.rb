@@ -80,7 +80,7 @@ module Mutineer
       end
       return new_file_diff(abs_file) if links_to(abs_file).any? { |link| changed_link?(ref, link, project_root) }
 
-      path_diff(ref, File.realpath(abs_file), project_root)
+      path_diff(ref, File.realpath(abs_file), project_root, name: "#{abs_file} (a link)")
     end
 
     # The symlinks the system follows to open a file, each as a path with no
@@ -145,8 +145,9 @@ module Mutineer
     # @param ref [String] git ref to diff against.
     # @param abs_file [String] absolute path of the file being diffed.
     # @param project_root [String] repository root for `git -C`.
+    # @param name [String] how a warning names the file.
     # @return [String] diff text, or `""` on failure (after a stderr warning).
-    def path_diff(ref, abs_file, project_root)
+    def path_diff(ref, abs_file, project_root, name: abs_file)
       out, _err, status = Open3.capture3(
         { "GIT_DIFF_OPTS" => nil }, # it overrides --unified
         "git", "--literal-pathspecs", "-C", project_root, "-c", "diff.relative=false",
@@ -157,14 +158,14 @@ module Mutineer
         return out if indexed?(abs_file, project_root)
         return new_file_diff(abs_file) unless ignored?(abs_file, project_root)
 
-        warn "[mutineer] #{abs_file} is ignored by Git; its lines will not be mutated (--since)"
+        warn "[mutineer] #{name} is ignored by Git; its lines will not be mutated (--since)"
         return ""
       end
 
-      warn "[mutineer] git diff failed for #{abs_file}; its lines will not be mutated (--since)"
+      warn "[mutineer] git diff failed for #{name}; its lines will not be mutated (--since)"
       ""
     rescue StandardError => e
-      warn "[mutineer] git diff failed for #{abs_file} (#{e.class}); its lines will not be mutated (--since)"
+      warn "[mutineer] git diff failed for #{name} (#{e.class}); its lines will not be mutated (--since)"
       ""
     end
 

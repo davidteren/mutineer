@@ -70,15 +70,17 @@ class ContinuationSurvivorTest < Minitest::Test
   # runs. A test file that only takes the false side still runs the guard, so
   # it must run with the mutant too.
   def test_a_one_line_guard_also_runs_the_tests_that_did_not_match_it
-    config = Mutineer::Config.new(
-      sources: [File.expand_path("fixtures/guard_reach.rb", __dir__)],
-      tests: %w[guard_reach_match_test.rb guard_reach_strong_test.rb].map { |t| File.expand_path("fixtures/#{t}", __dir__) },
-      only: "GuardReach.sign", operators: ["comparison"], cache_dir: Dir.mktmpdir("mutineer-cache"),
-      project_root: ROOT
-    )
-    agg, = Mutineer::Runner.execute(config)
+    { %w[match] => :survived, %w[match strong] => :killed }.each do |names, status|
+      config = Mutineer::Config.new(
+        sources: [File.expand_path("fixtures/guard_reach.rb", __dir__)],
+        tests: names.map { |name| File.expand_path("fixtures/guard_reach_#{name}_test.rb", __dir__) },
+        only: "GuardReach.sign", operators: ["comparison"], cache_dir: Dir.mktmpdir("mutineer-cache"),
+        project_root: ROOT
+      )
+      agg, = Mutineer::Runner.execute(config)
 
-    assert_equal [:killed], agg.results.map(&:status)
+      assert_equal [status], agg.results.map(&:status), names.inspect
+    end
   end
 
   # The boundary test is on no line of the clause in each of these shapes, so

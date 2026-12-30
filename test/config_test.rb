@@ -465,6 +465,7 @@ class ConfigTest < Minitest::Test
         err = assert_raises(Mutineer::ConfigError, yaml) { Config.from_file(path) }
         assert_match(/\A\.mutineer\.yml parse error: /, err.message, yaml)
         assert_match(/#{named}/i, err.message, yaml)
+        refute_includes err.message, "Psych::", yaml
       end
     end
   end

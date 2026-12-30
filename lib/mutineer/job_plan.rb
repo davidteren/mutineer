@@ -1134,13 +1134,15 @@ module Mutineer
         # Only spaces or commas after the marker (e.g. `disable-line  -- why`)
         # is a bare marker, not an empty list that silences nothing.
         ops = nil if ops&.empty?
-        ops = nil if m[1]&.include?(":") && ops&.none? { |o| MutatorRegistry::ALL.key?(o) }
+        dropped = ops if m[1]&.include?(":") && ops&.none? { |o| MutatorRegistry::ALL.key?(o) }
+        ops = nil if dropped
         # A comment on its own line has no mutant, so prose there that quotes the marker is not warned about.
         column = comment.location.start_column
         own_line = source.byteslice(comment.location.start_offset - column, column).b.strip.empty?
         if ops.nil? && !own_line && head.sub(/\A.*?disable-line/m, "").match?(/\A[\s,:]*[^\s,:#]/)
           warn "mutineer: the text after disable-line at #{file}:#{line} is not an operator list, so every operator " \
-               "is disabled on that line; write `disable-line comparison`, with a reason after --"
+               "is disabled on that line#{dropped.to_a.map { |o| Mutineer.did_you_mean(o, MutatorRegistry::ALL.keys) }.join}; " \
+               "write `disable-line comparison` for one operator, or `disable-line -- why` for all"
         end
         unknown = ops.to_a.reject { |o| MutatorRegistry::ALL.key?(o) }
         unknown.each do |o|

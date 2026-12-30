@@ -277,8 +277,13 @@ module Mutineer
     def self.parse_yaml(path)
       YAML.safe_load(File.read(path))
     rescue Psych::Exception, ArgumentError => e
-      hint = e.is_a?(Psych::DisallowedClass) || e.is_a?(Psych::BadAlias) ? " (quote a date, a time or a symbol; aliases are not read)" : ""
-      raise ConfigError, "#{File.basename(path)} parse error: #{e.message}#{hint}"
+      problem = case e
+                # Psych's own text tells the reader to pass an option to Psych.
+                when Psych::BadAlias then "aliases are not read; write the value out, or quote it if it starts with `*`"
+                when Psych::DisallowedClass then "#{e.message} (quote a date, a time or a symbol)"
+                else e.message
+                end
+      raise ConfigError, "#{File.basename(path)} parse error: #{problem}"
     end
 
     # Merges the two user layers, CLI over file, then derives what neither wrote.

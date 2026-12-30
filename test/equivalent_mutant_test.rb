@@ -172,6 +172,11 @@ class EquivalentMutantTest < Minitest::Test
     end
   end
 
+  def test_a_misspelt_operator_after_a_colon_gets_a_suggestion
+    _, err = capture_io { Mutineer::JobPlan.suppress_map("a # mutineer:disable-line: comparsion\n", "x.rb") }
+    assert_includes err, 'every operator is disabled on that line (did you mean "comparison"?);'
+  end
+
   # A comment on its own line has no mutant. A doc comment that quotes the
   # marker, as lib/mutineer/result.rb does, must not warn.
   def test_prose_that_quotes_the_marker_on_its_own_line_does_not_warn

@@ -257,7 +257,6 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
-  # `diff.relative` drops every path outside the folder git runs in.
   # Each of these moves the hunks: the same edit gives other changed lines.
   def test_git_diff_gives_the_same_lines_under_settings_that_match_other_lines
     # A method moved below another one, and a copy of a block added above it.
@@ -280,6 +279,7 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # `diff.relative` drops every path outside the folder git runs in.
   def test_git_diff_reads_a_file_outside_the_project_root_under_diff_relative
     in_repo do |root|
       git(root, "config", "diff.relative", "true")
@@ -308,8 +308,7 @@ class ChangedLinesTest < Minitest::Test
     in_repo do |root|
       link = symlinked(root)
       File.write(File.join(root, "other.rb"), "a\nb\n")
-      git(root, "add", "other.rb")
-      git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "other")
+      commit_all(root)
       File.delete(link)
       File.symlink("../other.rb", link)
 
@@ -324,8 +323,7 @@ class ChangedLinesTest < Minitest::Test
       File.write(File.join(root, "other.rb"), "a\nb\n")
       first = File.join(root, "first.rb")
       File.symlink("app/x.rb", first)
-      git(root, "add", "other.rb", "first.rb")
-      git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "chain")
+      commit_all(root)
       assert_equal Set.new, CL.parse(CL.git_diff("HEAD", first, root))
 
       File.delete(link)
@@ -416,13 +414,12 @@ class ChangedLinesTest < Minitest::Test
         File.write(File.join(outside, "far.rb"), "a\n")
         link = File.join(root, "far.rb")
         File.symlink(File.join(outside, "far.rb"), link)
-        git(root, "add", "far.rb")
-        git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "link")
+        commit_all(root)
 
         diff = nil
         _out, err = capture_io { diff = CL.git_diff("HEAD", link, root) }
         assert_empty CL.parse(diff)
-        assert_match(/git diff failed for .*far\.rb; its lines will not be mutated/, err)
+        assert_match(/git diff failed for #{Regexp.escape(link)} \(a link\); its lines will not be mutated/, err)
       end
     end
   end
@@ -434,8 +431,7 @@ class ChangedLinesTest < Minitest::Test
     Dir.mkdir(File.join(root, "app"))
     link = File.join(root, "app/x.rb")
     File.symlink("../old.rb", link)
-    git(root, "add", "app/x.rb")
-    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "link")
+    commit_all(root)
     link
   end
 
