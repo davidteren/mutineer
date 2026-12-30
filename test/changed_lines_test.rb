@@ -361,6 +361,20 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  def test_git_diff_follows_a_link_with_a_non_ascii_name_under_an_ascii_locale
+    in_repo do |root|
+      File.write(File.join(root, "f\u00e9.rb"), "1\n2\n")
+      link = File.join(root, "l\u00e9.rb")
+      File.symlink("f\u00e9.rb", link)
+      commit_all(root)
+      File.write(File.join(root, "f\u00e9.rb"), "1\n2 changed\n")
+      lines = with_ascii_default_external do
+        CL.parse(CL.git_diff("HEAD", link.dup.force_encoding("US-ASCII"), root))
+      end
+      assert_equal Set[2], lines
+    end
+  end
+
   # No file to mutate, and no exception: a link to nothing, and a loop.
   def test_git_diff_of_a_dangling_or_looping_link_has_no_changed_lines
     in_repo do |root|

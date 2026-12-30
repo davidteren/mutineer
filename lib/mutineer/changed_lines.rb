@@ -91,7 +91,7 @@ module Mutineer
     def links_to(abs_file)
       links = []
       current = "/"
-      parts = abs_file.split("/")
+      parts = abs_file.b.split("/") # bytes: a non-ASCII name must not raise when `LANG` is unset
       until parts.empty?
         part = parts.shift
         next if part.empty? || part == "."
@@ -103,7 +103,7 @@ module Mutineer
         end
 
         links << path
-        target = File.readlink(path)
+        target = File.readlink(path).b
         current = "/" if target.start_with?("/")
         parts.unshift(*target.split("/"))
       end
