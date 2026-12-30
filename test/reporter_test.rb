@@ -216,6 +216,15 @@ class ReporterTest < Minitest::Test
     assert_equal 1, reporter(results).exit_code(threshold: 50.0)
   end
 
+  # The limit is "more than 10%": a share of exactly 10% passes, one more fails.
+  def test_exit_code_passes_at_exactly_the_no_verdict_limit
+    at_limit = Array.new(2) { Mutineer::Result.error("flake") } + Array.new(18) { Mutineer::Result.killed }
+    above = Array.new(3) { Mutineer::Result.error("flake") } + Array.new(17) { Mutineer::Result.killed }
+
+    assert_equal 0, reporter(at_limit).exit_code(threshold: 50.0)
+    assert_equal 1, reporter(above).exit_code(threshold: 50.0)
+  end
+
   def test_exit_code_does_not_count_unplaceable_toward_the_no_verdict_limit
     results = Array.new(5) { Mutineer::Result.unplaceable } +
               Array.new(9) { Mutineer::Result.killed } + [Mutineer::Result.survived]

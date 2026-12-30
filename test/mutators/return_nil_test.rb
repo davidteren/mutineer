@@ -48,6 +48,7 @@ class ReturnNilTest < Minitest::Test
 
   def test_all_emitted_mutations_are_valid
     mutations, source = run_mutator("def f\n  return compute(1, 2)\nend\n")
+    refute_empty mutations
     mutations.each { |m| assert m.valid?(source) }
   end
 

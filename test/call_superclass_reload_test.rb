@@ -1075,9 +1075,11 @@ class CallSuperclassReloadTest < Minitest::Test
     %w[lambda_or_builder.rb lambda_or_boot.rb lambda_or_nil.rb lambda_or_nested.rb].each do |file|
       path = File.join(ROOT, file)
       source = File.binread(path)
+      checked = 0
       Mutineer::Project.discover([path]).each do |subject|
         Mutineer::MutatorRegistry::ALL.each_value do |operator|
           operator.new.mutations_for(subject, source).each do |mutation|
+            checked += 1
             mutated = source.byteslice(0...mutation.start_offset) + mutation.replacement +
                       source.byteslice(mutation.end_offset..)
             code, = Mutineer::JobPlan.reload_code(mutated, mutation, subject, source)
@@ -1086,6 +1088,7 @@ class CallSuperclassReloadTest < Minitest::Test
           end
         end
       end
+      assert_operator checked, :>, 0, "#{file} gave no mutant to check"
     end
   end
 
