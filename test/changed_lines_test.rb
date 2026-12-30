@@ -372,6 +372,24 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # A link that leads to the repository is not a link in it. git lists every
+  # tracked file for it, so a change in any file once marked the source as new.
+  def test_git_diff_of_a_symlink_ignores_a_link_that_leads_to_the_repository
+    Dir.mktmpdir do |outside|
+      in_repo do |root|
+        symlinked(root)
+        File.write(File.join(root, "other.rb"), "a\n")
+        commit_all(root)
+        File.write(File.join(root, "other.rb"), "b\n")
+        door = File.join(outside, "door")
+        File.symlink(root, door)
+        [door, root, File.join(door, "app")].each do |project_root|
+          assert_equal Set.new, CL.parse(CL.git_diff("HEAD", File.join(door, "app/x.rb"), project_root)), project_root
+        end
+      end
+    end
+  end
+
   # git has no old version of an untracked link, so all of the code is new.
   def test_git_diff_of_a_link_through_an_untracked_link_marks_every_line_changed
     in_repo do |root|

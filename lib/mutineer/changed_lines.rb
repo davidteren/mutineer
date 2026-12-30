@@ -114,13 +114,17 @@ module Mutineer
 
     # Whether a link names another target than it did at `ref`. A link in the
     # repository that is not in the index counts: git has no old target for it.
-    # A link outside the repository (`/var` on macOS) does not.
+    # A link outside the repository (`/var` on macOS) does not, nor does one
+    # that leads to the project: git matches every tracked file for it.
     #
     # @param ref [String] git ref to diff against.
     # @param link [String] absolute path of the link.
     # @param project_root [String] repository root for `git -C`.
     # @return [Boolean]
     def changed_link?(ref, link, project_root)
+      target = File.join(File.realpath(link), "").b
+      return false if File.join(File.realpath(project_root), "").b.start_with?(target) && !link.b.start_with?(target)
+
       return !parse(path_diff(ref, link, project_root)).empty? if indexed?(link, project_root)
 
       _out, _err, inside = Open3.capture3("git", "--literal-pathspecs", "-C", project_root, "ls-files", "--", link)
