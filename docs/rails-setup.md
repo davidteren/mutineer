@@ -1,6 +1,7 @@
 # Rails setup
 
-Use `--rails` to boot Rails once. Add `--daemon` (Minitest, or RSpec on PostgreSQL) for parallel workers with separate databases; an app with more than one database runs one worker.
+Use `--rails` to boot Rails once. Add `--daemon` for parallel workers with separate test databases in Minitest or RSpec.
+Apps with multiple databases run one worker by default. On Rails 7.1 or later, they can run in parallel if all secondary databases are unused and listed in [`shared_databases`](#more-than-one-database).
 For Ruby older than 3.4, use `--test-command`.
 Start with one model, then follow the [Rails rollout guide](rails.md) to a CI gate.
 
@@ -159,7 +160,7 @@ Loading the schema removes copied rows from tables it defines.
 | Missing file or `structure.sql` | Leaves the copy unchanged. |
 | `schema_dump: false` | Leaves the copy unchanged unless `SCHEMA` is set. |
 
-Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minitest. With RSpec, **PostgreSQL** is supported and tested; the others are not tested ([#744](https://github.com/davidteren/mutineer/issues/744)).
+`--daemon` supports **SQLite files**, **PostgreSQL**, and **MySQL 8**, with Minitest and RSpec.
 
 | Database | Worker provisioning and cleanup |
 | --- | --- |
@@ -404,4 +405,4 @@ A verdict that can be wrong is marked.
 
 Each `error` verdict leaves the score's denominator, so the score stays honest, but real kills can drop out of it.
 
-For Ruby ≥ 3.4 with Minitest and a supported database, or RSpec with one PostgreSQL database, use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. Other setups use `--rails` without `--daemon`.
+For Ruby ≥ 3.4 with Minitest or RSpec and a [supported database](https://github.com/davidteren/mutineer#is-it-production-ready), use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. Other setups use `--rails` without `--daemon`.

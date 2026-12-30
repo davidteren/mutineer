@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **RSpec with `--daemon` is now tested on SQLite files, MySQL 8 and more than one database (#744).**
+  The support matrix lists these cases as supported. Mutineer itself does not change.
 - **`--baseline` with `--fail-fast` now warns: 2.0 refuses the pair.**
   A fail-fast run stops at the first survivor, so it can miss a new one. The warning also prints for `fail_fast: true` in `.mutineer.yml` and with `--dry-run`. The run and its exit code do not change. In 2.0 the run exits 2 before it starts.
 - **A run whose mutants are all in sources with no paired test now names 2.0.**
