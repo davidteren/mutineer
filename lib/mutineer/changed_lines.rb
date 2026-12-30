@@ -124,9 +124,11 @@ module Mutineer
     #
     # @param ref [String] git ref to compare with.
     # @param link [String] absolute path of the link, as {links_to} gives it.
-    # @param top [String] the repository's top folder, which can be above the project.
+    # @param top [String] the repository's top folder, which can be above the project. Empty when git did not name it.
     # @return [Boolean]
     def changed_link?(ref, link, top)
+      return true if top.empty?
+
       folder = File.realpath(File.dirname(link)) # the letter case on disk, as git records it
       parts = [File.basename(link)]
       # Compare folders, not names: macOS can spell one accented name in two ways.

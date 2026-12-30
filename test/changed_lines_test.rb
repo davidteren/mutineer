@@ -409,6 +409,11 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # Without the top folder nothing shows that a link is the old one.
+  def test_a_link_counts_as_changed_when_git_does_not_name_the_top_folder
+    in_repo { |root| assert CL.changed_link?("HEAD", symlinked(root), "") }
+  end
+
   # macOS keeps the accent of this folder name as its own character, and git
   # reports the folder with the joined form, so the two names differ in bytes.
   def test_git_diff_of_a_retargeted_link_in_a_folder_with_a_decomposed_name_marks_every_line_changed
