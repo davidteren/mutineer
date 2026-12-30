@@ -1215,7 +1215,9 @@ module Mutineer
     # @param operator_classes [Array<Class>] resolved operators.
     # @return [Array(Hash{String => Integer, nil}, Array<Hash>, Hash)]
     #   file => count, in source order; `{file:, error:}` failures; and
-    #   `{id_map:, dropped_id_map:, legacy_ignore_matches:}` for those sources.
+    #   `{id_map:, dropped_id_map:, legacy_ignore_matches:, unscoped_mutants:}`.
+    #   `unscoped_mutants` counts both jobs and ignored mutants before `--since`
+    #   across the sources counted successfully, for the empty-run message.
     def self.unpaired_counts(config, operator_classes)
       counts = {}
       failures = []
@@ -1226,6 +1228,7 @@ module Mutineer
       id_map = {}
       dropped_id_map = {}
       legacy_ignore_matches = {}
+      unscoped = 0
 
       config.unpaired_sources.each do |file|
         copy = config.dup
@@ -1237,6 +1240,7 @@ module Mutineer
           failures << { file: file, error: "#{e.class}: #{e.message}" }
           next
         end
+        unscoped += jobs.size + ignored.size
         id_map.merge!(file_extras[:id_map])
         dropped_id_map.merge!(file_extras[:dropped_id_map])
         file_extras[:legacy_ignore_matches].each do |old, hits|
@@ -1256,7 +1260,7 @@ module Mutineer
 
       apply_unpaired_since!(counts, pending_jobs, pending_ignored, pending_map, pending_files, config) if config.since
       [counts, failures, { id_map: id_map, dropped_id_map: dropped_id_map,
-                           legacy_ignore_matches: legacy_ignore_matches }]
+                           legacy_ignore_matches: legacy_ignore_matches, unscoped_mutants: unscoped }]
     end
 
     # Replaces pending unpaired counts with the jobs `--since` keeps.
