@@ -1,0 +1,21 @@
+lib/mutineer/init.rb
+  s_f4d2ae1a7c42e1::t_df3cc8a066b395 6
+lib/mutineer/triage.rb
+  s_f4d2ae1a7c42e1::t_5bf41557018b18 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "560acfc67ef2fe952fc1c14f7adad0b771134ce5",
+  "prompts": {},
+  "sessions": {
+    "s_f4d2ae1a7c42e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbd171b0-3d04-4830-af75-d21354326bf0",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
