@@ -1,0 +1,27 @@
+test/cli_daemon_test.rb
+  s_e7a3039a4c7100::t_adabb47cc8aa7c 70
+test/cli_test.rb
+  s_e7a3039a4c7100::t_9ed8a64e525914 1408
+test/parallel_strategy_test.rb
+  s_e7a3039a4c7100::t_5bc14f70ee66a0 103
+test/path_anchor_test.rb
+  s_e7a3039a4c7100::t_d05b580f42fe8d 127
+test/rails_worker_db_test.rb
+  s_e7a3039a4c7100::t_c558677abe19e8 298
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f42ac854c355e012cd368bde2d92de11f13c0c00",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
