@@ -372,6 +372,40 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # `current` was a tracked folder, so the index still lists the files in it.
+  def test_git_diff_of_a_link_through_a_folder_replaced_by_a_link_marks_every_line_changed
+    in_repo do |root|
+      linked_through_current(root)
+      assert_equal Set.new, CL.parse(CL.git_diff("HEAD", File.join(root, "x.rb"), root))
+
+      FileUtils.rm_r(File.join(root, "current"))
+      File.symlink("v2", File.join(root, "current"))
+      assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", File.join(root, "x.rb"), root))
+    end
+  end
+
+  # The project is a folder of the repository, and the link that changed is
+  # outside the project and leads to it.
+  def test_git_diff_of_a_link_through_a_retargeted_link_outside_the_project_marks_every_line_changed
+    in_repo do |root|
+      %w[legacy engine].each do |dir|
+        FileUtils.mkdir_p(File.join(root, dir, "lib"))
+        File.write(File.join(root, dir, "lib/x.rb"), "#{dir}\n2\n")
+      end
+      current = File.join(root, "current")
+      File.symlink("legacy", current)
+      engine = File.join(root, "engine")
+      link = File.join(engine, "x.rb")
+      File.symlink("../current/lib/x.rb", link)
+      commit_all(root)
+      assert_equal Set.new, CL.parse(CL.git_diff("HEAD", link, engine))
+
+      File.delete(current)
+      File.symlink("engine", current)
+      assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", link, engine))
+    end
+  end
+
   # A link that leads to the repository is not a link in it. git lists every
   # tracked file for it, so a change in any file once marked the source as new.
   def test_git_diff_of_a_symlink_ignores_a_link_that_leads_to_the_repository
@@ -451,6 +485,16 @@ class ChangedLinesTest < Minitest::Test
     File.symlink("../old.rb", link)
     commit_all(root)
     link
+  end
+
+  # A committed link `x.rb` to `current/x.rb`, with `current` and `v2` as folders.
+  def linked_through_current(root)
+    %w[current v2].each do |dir|
+      Dir.mkdir(File.join(root, dir))
+      File.write(File.join(root, dir, "x.rb"), "#{dir}\n2\n")
+    end
+    File.symlink("current/x.rb", File.join(root, "x.rb"))
+    commit_all(root)
   end
 
   def commit_all(root)
