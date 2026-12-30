@@ -1,0 +1,22 @@
+test/daemon_backend_contract_test.rb
+  s_f4d2ae1a7c42e1::t_e6d45b572af286 610,625
+  s_f4d2ae1a7c42e1::t_e6466a1fc90224 605
+lib/mutineer/daemon_backend.rb
+  s_f4d2ae1a7c42e1::t_e6d45b572af286 430,440-441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "70ecf3abe29fab0acfeb71e126950f81660ff806",
+  "prompts": {},
+  "sessions": {
+    "s_f4d2ae1a7c42e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bbd171b0-3d04-4830-af75-d21354326bf0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
