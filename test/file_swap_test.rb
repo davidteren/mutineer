@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "open3"
 require "tmpdir"
+require "mutineer/work_tree"
 require "mutineer/file_swap"
 
 # #27 (U2): on-disk mutant swap must restore the original on every exit path —
@@ -29,6 +31,28 @@ class FileSwapTest < Minitest::Test
     with_file("original\n") do |dir, path|
       Mutineer::FileSwap.with(path, "mutated\n") { :ok }
       assert_empty Dir.glob(File.join(dir, "*#{Mutineer::FileSwap::BACKUP_SUFFIX}"))
+    end
+  end
+
+  def test_cli_gitignore_example_hides_nested_locks_and_keeps_the_baseline
+    rules = File.read("docs/cli.md")[/^```gitignore\n(.+?)^```$/m, 1]
+    refute_nil rules
+    Dir.mktmpdir("mutineer-swap") do |dir|
+      env = Mutineer::WorkTree::GIT_ENV
+      system(env, "git", "init", "--template=", "-q", dir, exception: true)
+      File.write(File.join(dir, ".gitignore"), rules)
+      Dir.mkdir(File.join(dir, "lib"))
+      path = File.join(dir, "lib", "source.rb")
+      File.write(path, "original")
+      Mutineer::FileSwap.with(path, "mutant") { :ok }
+      lock = Dir.glob("lib/.mutineer/file-swap-locks/*", base: dir).fetch(0)
+
+      deep = "app/models/.mutineer/file-swap-locks/example.lock"
+      paths = [lock, deep, ".mutineer/cache", ".mutineer/baseline.json", "lib/.mutineer/notes"]
+      ignored, err, status = Open3.capture3(env, "git", "-c", "core.excludesFile=#{File::NULL}",
+        "check-ignore", "--no-index", "--", *paths, chdir: dir)
+      assert status.success?, err
+      assert_equal [lock, deep, ".mutineer/cache"], ignored.lines(chomp: true)
     end
   end
 

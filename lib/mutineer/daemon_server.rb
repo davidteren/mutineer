@@ -607,7 +607,8 @@ module Mutineer
         return unless path.is_a?(String) && !path.empty?
 
         Thread.current.thread_variable_set(key.to_sym, nil) if key.is_a?(String) && key.match?(/\Amutineer_r[0-9a-f]{16}\z/)
-        File.write(path, "")
+        # A late child must not recreate a file the parent already removed.
+        File.truncate(path, 0)
       end
 
       # Write the tool-built mutated text beside the real source and `load` it,

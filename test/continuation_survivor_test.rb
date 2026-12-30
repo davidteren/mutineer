@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require "json"
+require "minitest/mock"
 require "mutineer/daemon_server"
+require "stringio"
 require "tmpdir"
 
 # #345: a survivor on a continuation line used to be no_coverage, which left
@@ -68,14 +71,17 @@ class ContinuationSurvivorTest < Minitest::Test
     source = File.read(LOAD_SOURCE)
     subject = Mutineer::Project.discover([LOAD_SOURCE]).find { |item| item.name == :adult? }
     mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).fetch(0)
-    sentinel = Mutineer::ReachProbe.sentinel
-    reach_key = Mutineer::ReachProbe.reach_key
-    code = Mutineer::ReachProbe.wrap_mutation(mutation.apply(source), mutation, sentinel.path, reach_key)
     daemon = Mutineer::DaemonServer
     saved = %i[@errio @worker_db @slot_ready @source_dirs @framework @shared_databases].to_h do |name|
       [name, daemon.instance_variable_get(name)]
     end
     Dir.mktmpdir("mutineer-load-daemon") do |dir|
+      sentinel = Mutineer::ReachProbe.sentinel(dir)
+      reach_key = Mutineer::ReachProbe.reach_key
+      code = Mutineer::ReachProbe.wrap_mutation(mutation.apply(source), mutation, sentinel, reach_key)
+      assert_match Mutineer::CoverageMap::WorkTreeCheck::REACH_SENTINEL, File.basename(sentinel)
+      assert_empty File.read(sentinel)
+      refute ObjectSpace.each_object(File).any? { |file| !file.closed? && File.identical?(file, sentinel) }
       err = File.open(File.join(dir, "err"), "w")
       err.sync = true
       daemon.instance_variable_set(:@errio, err)
@@ -90,7 +96,7 @@ class ContinuationSurvivorTest < Minitest::Test
                        "def test_false; refute ContinuationLoad.adult?(false); end\nend\n")
       File.write(reach, "require \"minitest/autorun\"\nclass ContinuationLoadReach < Minitest::Test\n" \
                         "def test_true; assert ContinuationLoad.adult?(true); end\nend\n")
-      payload = { "code" => code, "source_file" => LOAD_SOURCE, "reach_path" => sentinel.path,
+      payload = { "code" => code, "source_file" => LOAD_SOURCE, "reach_path" => sentinel,
                   "reach_key" => reach_key }
 
       missed = daemon.send(:run_mutant, "id" => 1, "worker" => 0, "timeout" => 30, "payload" => payload,
@@ -106,8 +112,6 @@ class ContinuationSurvivorTest < Minitest::Test
     end
   ensure
     saved&.each { |name, value| daemon.instance_variable_set(name, value) }
-    Mutineer::ReachProbe.close_sentinel(sentinel) if defined?(sentinel) && sentinel
-    Object.send(:remove_const, :ContinuationLoad) if defined?(ContinuationLoad)
   end
 
   # #733: a request with no payload runs the tests unmutated, so the
@@ -176,27 +180,153 @@ class ContinuationSurvivorTest < Minitest::Test
   # writes the sentinel; job_result reads the same file the in-process child
   # writes.
   def test_the_daemon_payload_scores_a_reached_survivor_and_an_unreached_one
+    original = ContinuationReach if defined?(ContinuationReach)
     source = File.read(SOURCE)
     subject = Mutineer::Project.discover([SOURCE]).find { |item| item.name == :adult? }
     mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).fetch(0)
-    config = Mutineer::Config.new(sources: [SOURCE], tests: [REACH], project_root: ROOT, framework: "minitest")
-    coverage = Mutineer::CoverageMap.from_data(map: { "x:1" => ["t.rb"] }, failed_test_files: [],
-                                                project_root: ROOT)
-    job = [subject, mutation, "adult"]
+    Dir.mktmpdir do |root|
+      config = Mutineer::Config.new(sources: [SOURCE], tests: [REACH], project_root: root,
+                                    cache_dir: 'nested/cache [é] #{"literal"}', framework: "minitest")
+      coverage = Mutineer::CoverageMap.from_data(map: { "x:1" => ["t.rb"] }, failed_test_files: [],
+                                                  project_root: ROOT)
+      job = [subject, mutation, "adult"]
 
-    reached, code = daemon_result(job, config, coverage, source, call: "ContinuationReach.adult?(20, true)")
-    missed, = daemon_result(job, config, coverage, source, call: "ContinuationReach.adult?(20, false)")
-    killed, = daemon_result(job, config, coverage, source, call: "ContinuationReach.adult?(20, true)",
-                            verdict: "killed")
+      reached, code = daemon_result(job, config, coverage, source, call: "ContinuationReach.adult?(20, true)")
+      missed, = daemon_result(job, config, coverage, source, call: "ContinuationReach.adult?(20, false)")
+      killed, = daemon_result(job, config, coverage, source, call: "ContinuationReach.adult?(20, true)",
+                              verdict: "killed", delete_probe: true)
+      missing, = daemon_result(job, config, coverage, source, call: "", delete_probe: true)
 
-    assert_equal :survived, reached.status
-    assert_includes code, "::IO.sysopen"
-    assert_equal :no_coverage, missed.status
-    assert_equal :killed, killed.status
-    assert_equal :comparison, reached.mutation.operator
-    assert_equal ">=", reached.mutation.replacement
+      assert_equal :survived, reached.status
+      assert_includes code, "::IO.sysopen"
+      assert_equal :no_coverage, missed.status
+      assert_equal :killed, killed.status
+      assert_equal :error, missing.status
+      assert_includes missing.details, "could not check the reach probe"
+      refute_nil missing.seconds
+      assert_equal :comparison, reached.mutation.operator
+      assert_equal ">=", reached.mutation.replacement
+
+      # Interrupt the request after dispatch. The child can still finish
+      # loading, but neither reset may recreate the parent's deleted file.
+      path = key = nil
+      assert_raises(Interrupt) do
+        daemon_result(job, config, coverage, source, call: "") do |payload|
+          path = payload.fetch("reach_path")
+          key = payload.fetch("reach_key")
+          names = Dir.children(File.dirname(path))
+          assert_includes names, File.basename(path)
+          assert names.any? { |name| Mutineer::CoverageMap::WorkTreeCheck::PLACEMENT_RECORD.match?(name) }
+          raise Interrupt
+        end
+      end
+      assert_empty Dir.children(File.dirname(path))
+      [Mutineer::ReachProbe.method(:forget_load), Mutineer::DaemonServer.method(:forget_load_reach)].each do |reset|
+        Thread.current.thread_variable_set(key.to_sym, true)
+        assert_raises(Errno::ENOENT) { reset.call(path, key) }
+        assert_nil Thread.current.thread_variable_get(key.to_sym)
+        refute File.exist?(path)
+      end
+    end
   ensure
     Object.send(:remove_const, :ContinuationReach) if defined?(ContinuationReach)
+    Object.const_set(:ContinuationReach, original) if original
+  end
+
+  # A regular file in place of the cache folder refuses a probe even for
+  # root. Falling back to the temp folder would bring back the false kill.
+  def test_an_unusable_cache_folder_gives_a_probe_error_before_running_the_mutant
+    source = File.read(SOURCE)
+    subject = Mutineer::Project.discover([SOURCE]).find { |item| item.name == :adult? }
+    mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, source).fetch(0)
+    config = Mutineer::Config.new(sources: [SOURCE], tests: [REACH], project_root: ROOT, cache_dir: SOURCE)
+    map = Mutineer::CoverageMap.new(source_paths: [SOURCE], test_paths: [REACH], project_root: ROOT, cache_dir: SOURCE)
+    client = Object.new
+    def client.request(**) = "survived"
+    Mutineer::JobPlan.stub(:coverage_selection, [:maybe, [REACH]]) do
+      results = %w[reload redefine].map do |strategy|
+        Mutineer::Runner.run(mutation, source_file: SOURCE, subject: subject, coverage_map: map, strategy: strategy)
+      end
+      job = [subject, mutation, "adult"]
+      results << Mutineer::DaemonBackend.send(:job_result, job, 0, client, 0, config, map, [REACH], { SOURCE => source })
+      results.each do |result|
+        assert_equal :error, result.status
+        assert_includes result.details, "could not create the reach probe"
+        assert_nil result.seconds
+      end
+      assert_equal "adult", results.last.id
+    end
+  end
+
+  # A direct map uses the caller's working directory. Following the link
+  # before `..` puts the cache and the probe in real/cache.
+  def test_a_direct_map_places_the_probe_beside_coverage_through_dot_dot
+    subject = Mutineer::Project.discover([SOURCE]).find { |item| item.name == :adult? }
+    mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, File.read(SOURCE)).fetch(0)
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p("real/child")
+        File.symlink("real/child", "link")
+        map = Mutineer::CoverageMap.new(source_paths: [SOURCE], test_paths: [REACH], project_root: ROOT,
+                                        cache_dir: "link/../cache").build_or_load
+        assert File.file?("real/cache/coverage.json")
+        probe = nil
+        create = Mutineer::ReachProbe.method(:sentinel)
+        result = Mutineer::ReachProbe.stub(:sentinel, ->(folder) { probe = create.call(folder) }) do
+          Mutineer::Runner.run(mutation, source_file: SOURCE, subject: subject, coverage_map: map)
+        end
+        assert_equal :survived, result.status, result.details
+        refute_nil probe
+        assert File.identical?("real/cache", File.dirname(probe))
+        refute File.exist?(probe)
+      end
+    end
+  end
+
+  # #781: let coverage save normally, then point just the probe at a regular
+  # file. The worker reports the error before the fork that would run tests.
+  def test_a_probe_creation_error_keeps_the_mutant_and_an_empty_matrix_row
+    Dir.mktmpdir do |cache|
+      relative = Pathname(cache).relative_path_from(Pathname(ROOT)).to_s
+      config = Mutineer::Config.new(sources: [LOAD_SOURCE], tests: [LOAD_REACH], operators: %w[comparison],
+                                    cache_dir: relative, project_root: ROOT, matrix: true, jobs: 1)
+      create = Mutineer::ReachProbe.method(:sentinel)
+      observed = File.join(cache, "probe-dir")
+      fail_probe = ->(dir) { File.write(observed, dir); create.call(LOAD_SOURCE) }
+      # Runner.execute requires LOAD_SOURCE. Keep the fixture out of the parent.
+      report = File.join(cache, "report.json")
+      pid = fork do
+        aggregate, sources, = Mutineer::ReachProbe.stub(:sentinel, fail_probe) do
+          Dir.chdir(__dir__) { Mutineer::Runner.execute(config) }
+        end
+        File.open(report, "w") do |out|
+          Mutineer::Reporter.new(aggregate, sources, matrix: Mutineer::KillMatrix.new(aggregate.results))
+                            .report(out: out, err: StringIO.new, format: "json")
+        end
+        exit!(0)
+      rescue StandardError => e
+        warn e.full_message
+        exit!(1)
+      end
+      assert wait_child(pid).success?, "the probe creation run failed"
+      assert_equal cache, File.read(observed), "the worker uses the project cache even from another directory"
+      doc = JSON.parse(File.read(report))
+
+      assert_equal [1, 1, 1], doc.fetch("summary").values_at("attempted", "no_verdict", "errored")
+      entry = doc.fetch("no_verdict").fetch(0)
+      assert_includes entry.fetch("details"), "could not create the reach probe"
+      assert_nil entry.fetch("seconds")
+      assert_equal ["ContinuationLoad.adult?", "comparison", ">", "error"],
+                   entry.values_at("subject", "operator", "token", "status")
+      assert_equal "continuation_load.rb", File.basename(entry.fetch("file"))
+      assert_equal "20 > 17", File.readlines(LOAD_SOURCE).fetch(entry.fetch("line") - 1).strip
+      assert_match(/\A[0-9a-f]{12}\z/, entry.fetch("id"))
+      assert_includes entry.fetch("diff"), "20 >= 17"
+
+      row = entry.slice("subject", "file", "line", "operator", "id", "status")
+      assert_equal [row.merge("ran" => 0, "killed_by" => [], "complete" => false)], doc.dig("matrix", "mutants")
+      assert_equal false, doc.dig("matrix", "complete")
+    end
   end
 
   def rows(aggregate, status)
@@ -214,22 +344,28 @@ class ContinuationSurvivorTest < Minitest::Test
     aggregate
   end
 
-  def daemon_result(job, config, coverage, source, call:, verdict: "survived")
-    code = nil
+  def daemon_result(job, config, coverage, source, call:, verdict: "survived", delete_probe: false, &on_request)
+    code = path = nil
     client = Object.new
     client.define_singleton_method(:request) do |payload:, **|
+      payload = JSON.parse(JSON.generate(payload))
+      on_request&.call(payload)
       code = payload.fetch("code")
+      path = payload.fetch("reach_path")
       file = Tempfile.new(["daemon-reach-", ".rb"])
       file.write("#{code}\n#{call}\n")
       file.close
       Object.send(:remove_const, :ContinuationReach) if defined?(ContinuationReach)
       load file.path
+      File.delete(path) if delete_probe
       verdict
     end
     client.define_singleton_method(:last_cause) { nil }
     result = Mutineer::JobPlan.stub(:coverage_selection, [:maybe, [REACH]]) do
       Mutineer::DaemonBackend.send(:job_result, job, 0, client, 0, config, coverage, [REACH], { SOURCE => source })
     end
+    assert_equal File.expand_path(config.cache_dir, config.project_root), File.dirname(path)
+    refute File.exist?(path), "the daemon request left its reach probe behind"
     [result, code]
   end
 end

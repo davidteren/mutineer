@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format is based on
   The output filter's `exit!` hook defaulted the status argument to `true` (status 0) instead of Ruby's `false` (status 1), and wrapped only `Kernel#exit!`. The hook now forwards arguments unchanged and wraps `Kernel#exit!`, `Kernel.exit!`, and `Process.exit!`. A mutant that ends its test process with a bare `exit!` no longer counts as survived, so a score can rise.
 - **`mutineer triage --version` and `mutineer init --version` print the version and exit 0 (#796).**
   Both commands stopped with exit 1 and no version. They now match `mutineer run --version`.
+- **The reach probe now uses the coverage cache folder (#781).**
+  With both in-process strategies and `--daemon`, a test that checks for leftover temp files could kill a mutant just because Mutineer put its probe in the temp folder. A mutant that needs the probe scores `error` if Mutineer cannot create it in the cache folder or check it for a survivor.
 
 ## [1.14.0] - 2026-12-23
 
