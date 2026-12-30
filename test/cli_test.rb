@@ -2563,15 +2563,40 @@ class CliTest < Minitest::Test
     refute_includes err, "no mutants were generated"
   end
 
-  # A zero count next to a failed count still names every unpaired source.
+  # A failed count takes precedence even if --since filtered out a known mutant.
   def test_empty_run_names_all_unpaired_sources_when_one_count_failed
     _out, err = capture_io do
-      Mutineer::CLI.warn_empty_run(Mutineer::Config.new, {}, { "lib/a.rb" => 0, "lib/b.rb" => nil })
+      Mutineer::CLI.warn_empty_run(Mutineer::Config.new(since: "HEAD"), { unscoped_mutants: 1 },
+                                   { "lib/a.rb" => 0, "lib/b.rb" => nil })
     end
     assert_includes err,
                     "no mutant ran. 2 sources have no paired test; the mutant count is unavailable for 1 of them"
     assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
     refute_includes err, "no mutants were generated"
+  end
+
+  # #788: only the unpaired source has a comparison. Even a suppressed
+  # comparison counts before --since, while the report counts changed jobs.
+  def test_empty_since_run_with_only_an_unpaired_mutant_outside_the_changes
+    ["a > 1", "a > 1 # mutineer:disable-line"].each do |body|
+      with_autopair_project do |proj|
+        orphan = File.join(proj, "lib/orphan.rb")
+        source = "class Orphan\n  def z(a) = #{body}\nend\n"
+        File.write(orphan, source)
+        init_git_project(proj)
+        File.write(orphan, source + "# note\n")
+
+        out, err, status = mutineer("run", "lib", "--since", "HEAD", "--format", "json",
+                                    "--operators", "comparison", chdir: proj)
+        assert_equal 0, status.exitstatus, err
+        assert_includes err, "nothing to test in the changes since HEAD", body
+        refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0, body
+        doc = JSON.parse(out)
+        assert_equal 0, doc["summary"]["total"]
+        assert_equal 0, doc["summary"]["unpaired_mutants"]
+        assert_equal [{ "file" => "lib/orphan.rb", "mutants" => 0 }], doc["unpaired_sources"]
+      end
+    end
   end
 
   def test_since_run_counts_unpaired_mutants_on_changed_lines
@@ -2588,6 +2613,8 @@ class CliTest < Minitest::Test
       doc = JSON.parse(out)
       assert_equal 1, doc["summary"]["unpaired_mutants"]
       assert_equal [{ "file" => "lib/orphan.rb", "mutants" => 1 }], doc["unpaired_sources"]
+      assert_includes err, "no mutant ran. 1 mutant is in a source with no paired test"
+      assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
 
       File.write(File.join(proj, "lib/orphan.rb"), "class Orphan; def z(a); a + 1; end; end\n")
       greeter = File.join(proj, "lib/greeter.rb")

@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A comment-only change in a source with no paired test can now give a clean `--since` result (#788).**
+  In 1.15.0, the CLI could warn about a future 2.0 error when the only mutants were on unchanged lines in those sources.
+  In that case, if every unpaired count is known, the CLI now says there is nothing to test in the changes.
+  The Action reports an empty diff result without guessing which files changed.
+
 ## [1.15.0] - 2026-12-30
 
 ### Changed

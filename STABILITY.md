@@ -133,15 +133,16 @@ Where it prints no warning, the item says documented only.
   A `.mutineer.yml` that is not a YAML mapping is also a config error in 2.0 (exit 2).
   1.x warns and uses no setting from that file. 1.15.0 adds the 2.0 phrase to its warning.
 - **Empty full scans fail.** 1.8.0 warns.
-  Today a full scan with zero mutants exits 0 and warns on stderr.
-  In 2.0 that run fails.
+  When a full scan generates no mutants, 1.8.0 and later 1.x releases warn on stderr and 2.0 fails the run.
   Pass `--allow-empty` (or `allow_empty: true`) when an empty run is expected.
-  It stops the warning in 1.8.0 and keeps the run a success in 2.0.
-  A `--since` run whose changes hold no mutants stays a success.
+  It stops the "no mutants were generated" warning and avoids that failure in 2.0.
+  An empty `--since` run stays a success when the sources had mutants before filtering and every source with no paired test reports zero mutants on changed lines.
+  Before filtering, Mutineer counts mutants in paired and unpaired sources, including ignored mutants.
 - **Exit code 3.** Documented only, except for one case that 1.15.0 warns about.
   1.x has no exit 3.
-  1.15.0 warns when each mutant is in a source with no paired test and `--allow-empty` is not set.
-  2.0 exits 3 for that run.
+  When a run has no results, check the mutant counts for sources with no paired test.
+  If any count is positive or unavailable, 1.15.0 explains why no mutant ran and warns that 2.0 exits 3.
+  In this case, `--allow-empty` or `allow_empty: true` keeps the explanation, omits the 2.0 warning and avoids that failure in 2.0.
   In 2.0 an untrustworthy run exits 3.
   Exit 1 stays the code for tests that are too weak.
 - **Old ids stop matching.** 1.8.0 warns.

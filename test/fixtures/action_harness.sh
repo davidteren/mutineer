@@ -129,6 +129,20 @@ JSON
 run_step case1f STUB_REPORT="$SCRATCH/report-unpaired-scoped.json" STUB_EXIT=0
 grep -qF 'Unpaired: 2 mutant(s) on changed lines not run; 1 source(s) have no paired test.' "$SCRATCH/case1f/summary.md" && echo "  OK: scoped unpaired line names changed lines" || echo "  FAIL: scoped unpaired line misses changed lines"
 
+cat > "$SCRATCH/report-empty-scoped.json" <<'JSON'
+{"schema_version":"1.10","summary":{"total":0,"killed":0,"survived":0,"no_coverage":0,"ignored":0,"no_verdict":0,"score":null,"scoped":true,"unpaired_sources":2,"unpaired_mutants":1},"survivors":[],"unpaired_sources":[{"file":"lib/a.rb","mutants":1},{"file":"lib/b.rb","mutants":null}]}
+JSON
+run_step case1g STUB_REPORT="$SCRATCH/report-empty-scoped.json" STUB_EXIT=0
+summary="$SCRATCH/case1g/summary.md"
+if grep -qF 'Unpaired: 1 mutant(s) on changed lines not run' "$summary" &&
+   grep -qF '1 source(s) not counted' "$summary" &&
+   grep -qF 'This diff has no mutant results.' "$summary" &&
+   ! grep -qF 'No mutants were in scope' "$summary"; then
+  echo "  OK: empty diff report keeps unpaired counts"
+else
+  echo "  FAIL: empty diff report lost or contradicted unpaired counts"
+fi
+
 echo; echo "== 2: PASSING run (expects ::warning annotations, 'passed' summary) =="
 run_step case2 STUB_EXIT=0
 grep -q '::warning file=' "$SCRATCH/case2/stdout.txt" && echo "  OK: passing-run warnings" || echo "  FAIL: no warnings on passing run"

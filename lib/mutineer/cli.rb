@@ -143,8 +143,9 @@ module Mutineer
                              killers (in-process only; not with --daemon, --test-command,
                              --fail-fast or --dry-run; --no-matrix beats a .mutineer.yml
                              matrix:)
-        --allow-empty        A run with no mutants is expected; do not warn (--no-allow-empty
-                             beats a .mutineer.yml allow_empty:)
+        --allow-empty        Expect an empty run. Keep notices about unpaired sources
+                             and changes with nothing to test (--no-allow-empty beats
+                             a .mutineer.yml allow_empty:)
         --verbose            Show full error details: the backtrace and causes of a load
                              failure, the real error of a failed fork capture, the
                              --test-command output, and each errored mutant with its
@@ -1304,19 +1305,19 @@ module Mutineer
       return capture_only(config) if config.capture_only
 
       operator_classes = MutatorRegistry.resolve(config.operators || MutatorRegistry::DEFAULT_NAMES)
-      unpaired, failures, unpaired_ids = JobPlan.unpaired_counts(config, operator_classes)
+      unpaired, failures, unpaired_extras = JobPlan.unpaired_counts(config, operator_classes)
       warn_unpaired_count_failures(failures)
 
       aggregate, source_map, extras = Runner.execute(config)
       # Pairing drops unpaired sources before collect_jobs. Their ids still
       # count, so a real run agrees with a dry run of the same files. The
       # baseline keeps the paired id map: an unpaired mutant is not a survivor.
-      legacy_matches = merged_legacy_matches(extras[:legacy_ignore_matches], unpaired_ids[:legacy_ignore_matches])
+      legacy_matches = merged_legacy_matches(extras[:legacy_ignore_matches], unpaired_extras[:legacy_ignore_matches])
       warn_legacy_ignore_matches(legacy_matches)
       # Matched before --since narrows the jobs, so an entry for a mutant
       # outside the diff is not listed. --only returns an empty list.
-      known = { id_map: extras[:id_map].merge(unpaired_ids[:id_map]),
-                dropped_id_map: extras[:dropped_id_map].merge(unpaired_ids[:dropped_id_map]) }
+      known = { id_map: extras[:id_map].merge(unpaired_extras[:id_map]),
+                dropped_id_map: extras[:dropped_id_map].merge(unpaired_extras[:dropped_id_map]) }
       unmatched_ignores = unmatched_ignore_ids(config, known)
       warn_unmatched_ignores(unmatched_ignores)
       matrix = KillMatrix.new(aggregate.results) if config.matrix
@@ -1354,7 +1355,11 @@ module Mutineer
                       callback_growth: growth_rows, verbose: config.verbose,
                       tests_narrowed: extras.fetch(:tests_narrowed, false),
                       narrowed_clean_failed: extras[:narrowed_clean_failed])
-      warn_empty_run(config, extras, unpaired) if aggregate.total.zero?
+      if aggregate.total.zero?
+        # Only the empty-run message needs the count before --since across all sources.
+        unscoped = extras[:unscoped_mutants].to_i + unpaired_extras[:unscoped_mutants]
+        warn_empty_run(config, extras.merge(unscoped_mutants: unscoped), unpaired)
+      end
       # nil: the run could not create its log, and a stderr line said so.
       warn_callback_growth(growth_rows || [])
 
@@ -1386,11 +1391,10 @@ module Mutineer
       exit [reporter.exit_code(threshold: config.threshold), baseline_exit].max
     end
 
-    # Says why a run has no mutants, on stderr for every format. A --since run
-    # whose sources had mutants before scoping is a stated success: the changes
-    # held no mutable Ruby code. Any other empty run is a likely mistake (wrong
-    # path, operators that never match, no paired test), which 2.0 fails unless
-    # --allow-empty says it is expected.
+    # Explains an empty run on stderr for every format. A positive or unknown
+    # unpaired count takes precedence. Otherwise, a --since run has nothing to
+    # test if any source had mutants before filtering, including a source
+    # with no paired test (#788).
     #
     # @param config [Mutineer::Config] run configuration.
     # @param extras [Hash] the run extras; `:unscoped_mutants` counts the mutants (run and

@@ -1856,8 +1856,9 @@ class RunnerTest < Minitest::Test
       git_commit_all(dir)
       File.write("orphan.rb", File.read("orphan.rb").sub("a + 1", "a + 3"))
       config = Mutineer::Config.new(unpaired_sources: %w[orphan.rb quiet.rb], project_root: dir, since: "HEAD")
-      counts, failures = Mutineer::JobPlan.unpaired_counts(config, arithmetic_ops)
+      counts, failures, extras = Mutineer::JobPlan.unpaired_counts(config, arithmetic_ops)
       assert_empty failures
+      assert_equal 3, extras[:unscoped_mutants]
       assert_equal 1, counts["orphan.rb"]
       assert_equal 0, counts["quiet.rb"]
       assert_equal %w[orphan.rb quiet.rb], counts.keys
@@ -1868,7 +1869,8 @@ class RunnerTest < Minitest::Test
     in_project do |dir|
       File.write("orphan.rb", "class Orphan; def z(a); a + 1 # mutineer:disable-line\n end; end\n")
       config = Mutineer::Config.new(unpaired_sources: ["orphan.rb"], project_root: dir)
-      counts, = Mutineer::JobPlan.unpaired_counts(config, arithmetic_ops)
+      counts, _, extras = Mutineer::JobPlan.unpaired_counts(config, arithmetic_ops)
+      assert_equal 1, extras[:unscoped_mutants]
       assert_equal 0, counts["orphan.rb"]
     end
   end
@@ -1877,7 +1879,8 @@ class RunnerTest < Minitest::Test
     in_project do |dir|
       Dir.mkdir("odd.rb")
       config = Mutineer::Config.new(unpaired_sources: ["odd.rb"], project_root: dir)
-      counts, failures = Mutineer::JobPlan.unpaired_counts(config, arithmetic_ops)
+      counts, failures, extras = Mutineer::JobPlan.unpaired_counts(config, arithmetic_ops)
+      assert_equal 0, extras[:unscoped_mutants]
       assert_nil counts["odd.rb"]
       assert_equal ["odd.rb"], failures.map { |row| row[:file] }
       assert_match(/ParseError/, failures.first[:error])
