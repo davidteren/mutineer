@@ -97,15 +97,16 @@ module Mutineer
     # @param conditional [Boolean] drop code that runs only sometimes.
     # @param upto [Integer, nil] end offset of a mutant: a statement that lies
     #   whole in `offset...upto` is the statement, not a branch inside it.
+    # @param guards [Boolean] take a `case`/`in` guard for a statement, as Prism does.
     # @return [Prism::Node, nil]
-    def self.statement_at(def_node, offset, conditional:, upto: nil)
+    def self.statement_at(def_node, offset, conditional:, upto: nil, guards: false)
       return nil unless def_node&.body
 
       path = path_to(def_node.body, offset) || []
       # A mutant that replaces a whole statement changes that statement, not a branch inside it (#589).
       cut = upto && path.index { |n| n.newline? && n.location.start_offset >= offset && n.location.end_offset <= upto }
       path = path[0..cut] if cut
-      index = (path.size - 1).downto(0).find { |i| path[i].newline? && !guard_part?(path, i) }
+      index = (path.size - 1).downto(0).find { |i| path[i].newline? && (guards || !guard_part?(path, i)) }
       return nil unless index
       return nil if conditional && conditional_code?(path, index)
 
@@ -220,7 +221,8 @@ module Mutineer
     # @param offset [Integer] byte offset of the call.
     # @return [Array<Integer>]
     def self.call_statement_lines(def_node, source, offset)
-      statement = statement_at(def_node, offset, conditional: true)
+      # The line of a guard that ran at load is the only sign that a block in it did.
+      statement = statement_at(def_node, offset, conditional: true, guards: true)
       return [] unless statement
 
       location = statement.location
