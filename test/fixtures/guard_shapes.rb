@@ -1,8 +1,16 @@
 # frozen_string_literal: true
 
 # `case`/`in` guards whose lines Prism and Ruby mark in other ways than
-# GuardReach. Each has one comparison mutant that only the boundary kills.
+# GuardReach. Each guard has one comparison mutant that only the boundary kills.
 class GuardShapes
+  # No guard: the reach probe cannot go around a pattern.
+  def self.pattern(value)
+    case value
+    in 1..9 then :yes
+    else :no
+    end
+  end
+
   def self.parenthesised(value)
     case value
     in Integer => n if (n > 0) then :yes

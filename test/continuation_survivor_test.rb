@@ -83,6 +83,20 @@ class ContinuationSurvivorTest < Minitest::Test
     end
   end
 
+  # A test ran the line of this pattern, so its survivors count. The probe
+  # cannot see a pattern run, so it must not be asked about them.
+  def test_a_survivor_in_a_pattern_on_a_covered_line_counts
+    config = Mutineer::Config.new(
+      sources: [File.expand_path("fixtures/guard_shapes.rb", __dir__)],
+      tests: [File.expand_path("fixtures/guard_shapes_match_test.rb", __dir__)],
+      only: "GuardShapes.pattern", operators: ["literal_mutation"], cache_dir: Dir.mktmpdir("mutineer-cache"),
+      project_root: ROOT
+    )
+    agg, = Mutineer::Runner.execute(config)
+
+    assert_equal({ survived: 3, killed: 2 }, agg.results.map(&:status).tally)
+  end
+
   # The boundary test is on no line of the clause in each of these shapes, so
   # it must come from the lines of the `case`.
   def test_a_guard_of_any_shape_runs_the_tests_that_did_not_match_it
