@@ -8,6 +8,16 @@ load File.expand_path("../../db/schema.rb", __dir__)
 RSpec.describe Order do
   around do |example|
     ActiveRecord::Base.transaction do
+      # Record the database actually queried by the spec, including on a warm cache.
+      if (log = ENV["MUTINEER_ROUTE_LOG"])
+        connection = Order.connection
+        database = if connection.adapter_name == "SQLite"
+                     File.basename(connection.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'"))
+                   else
+                     connection.current_database
+                   end
+        File.open(log, "a") { |file| file.puts(database) }
+      end
       example.run
       raise ActiveRecord::Rollback
     end

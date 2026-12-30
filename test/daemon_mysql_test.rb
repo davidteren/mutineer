@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require_relative "rspec_daemon_helpers"
 require_relative "run_lock_helpers"
 require "mutineer/daemon_client"
 require "mutineer/rails_worker_db"
@@ -13,6 +14,7 @@ require "tmpdir"
 # provides MySQL 8. These tests use the fixture app's mysql2 client.
 class DaemonMysqlTest < Minitest::Test
   include RunLockHelpers
+  include RspecDaemonHelpers
 
   APP = File.expand_path("fixtures/rails_app", __dir__)
   ROOT = File.expand_path("..", __dir__)
@@ -115,6 +117,12 @@ class DaemonMysqlTest < Minitest::Test
       assert_includes err, "provisioned 1 mysql worker database(s) from #{BASE}"
       refute_match(/is not tested with --daemon|is not supported\. --daemon needs MySQL 8\.0|could not read the MySQL server version/, err)
     end
+  end
+
+  def test_rspec_jobs_4_matches_jobs_1
+    databases = 4.times.map { |slot| Mutineer::RailsWorkerDb.mysql_worker_database(BASE, slot) }
+    err = assert_rspec_workers(databases)
+    assert_includes err, "provisioned 4 mysql worker database(s) from #{BASE}"
   end
 
   def test_jobs_8_matches_jobs_1
