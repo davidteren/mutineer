@@ -84,6 +84,52 @@ class PairingTest < Minitest::Test
     end
   end
 
+  def test_the_preferred_framework_wins_when_both_files_exist
+    with_tree("app/models/user.rb", "test/models/user_test.rb", "spec/models/user_spec.rb") do |root|
+      assert_equal "test/models/user_test.rb", infer("app/models/user.rb", root)
+      assert_equal "spec/models/user_spec.rb", infer("app/models/user.rb", root, prefer: "rspec")
+    end
+  end
+
+  def test_rspec_preference_falls_back_to_a_minitest_file
+    with_tree("app/models/user.rb", "test/models/user_test.rb") do |root|
+      assert_equal "test/models/user_test.rb", infer("app/models/user.rb", root, prefer: "rspec")
+    end
+  end
+
+  def test_lib_source_maps_to_a_spec_under_spec_lib
+    with_tree("lib/billing/invoice.rb", "spec/lib/billing/invoice_spec.rb") do |root|
+      assert_equal "spec/lib/billing/invoice_spec.rb", infer("lib/billing/invoice.rb", root, prefer: "rspec")
+    end
+  end
+
+  # Only a lib/ source has the test/lib and spec/lib layouts.
+  def test_a_source_outside_lib_does_not_take_a_test_lib_file
+    with_tree("src/billing.rb", "test/lib/src/billing_test.rb",
+              "app/models/concerns/money.rb", "test/lib/models/money_test.rb") do |root|
+      assert_empty infer_tests("src/billing.rb", root)
+      assert_empty infer_tests("app/models/concerns/money.rb", root)
+    end
+  end
+
+  # A directory with a test file's name is not a test.
+  def test_a_directory_named_like_a_test_is_not_paired_or_expanded
+    with_tree("app/foo/bar.rb", "test/foo/bar_test.rb") do |root|
+      FileUtils.mkdir_p(File.join(root, "test/foo/bar_old_test.rb"))
+      assert_equal ["test/foo/bar_test.rb"], infer_tests("app/foo/bar.rb", root)
+      assert_equal ["test/foo/bar_test.rb"], Mutineer::Pairing.expand_test("test", project_root: root)
+    end
+  end
+
+  def test_nested_concern_leaves_a_namespace_split_to_the_longer_concern
+    source = "app/models/concerns/storage/total.rb"
+    longer = "app/models/concerns/storage/total_sync.rb"
+    with_tree(source, longer, "test/models/storage/total_sync_extra_test.rb") do |root|
+      assert_empty infer_tests(source, root)
+      assert_equal ["test/models/storage/total_sync_extra_test.rb"], infer_tests(longer, root)
+    end
+  end
+
   def test_namespaced_subdirs_preserved
     with_tree("app/services/billing/charge.rb", "test/services/billing/charge_test.rb") do |root|
       assert_equal "test/services/billing/charge_test.rb",
@@ -166,6 +212,15 @@ class PairingTest < Minitest::Test
     with_tree("app/a.rb", "lib/x.rb") do |root|
       got = Mutineer::Pairing.expand_sources(["app", "app/a.rb", "lib/x.rb"], project_root: root)
       assert_equal ["app/a.rb", "lib/x.rb"], got
+    end
+  end
+
+  # A blank --test (an unset CI variable) must not expand to the project root.
+  def test_a_blank_test_value_is_not_the_project_folder
+    with_tree("test/a_test.rb") do |root|
+      [nil, "", "  "].each do |value|
+        assert_equal :blank, Mutineer::Pairing.classify_test_value(value, project_root: root), value.inspect
+      end
     end
   end
 
@@ -877,6 +932,28 @@ class PairingTest < Minitest::Test
     end
   end
 
+  # The same rule for a tests: brace, where an outside match is dropped, not an error.
+  def test_resolve_test_map_drops_a_tests_brace_match_outside_the_root
+    Dir.mktmpdir do |parent|
+      File.write(File.join(parent, "outside_test.rb"), "# test\n")
+      root = File.join(parent, "proj")
+      FileUtils.mkdir_p(File.join(root, "app"))
+      File.write(File.join(root, "app/x.rb"), "def x; 1; end\n")
+      got = resolve_map([{ sources: ["app/x.rb"], tests: ["{..,app}/outside_test.rb"] }], root)
+      assert_empty got[:entries].first[:tests]
+      assert_equal [{ entry: 1, key: "tests", pattern: "{..,app}/outside_test.rb" }], got[:unmatched]
+    end
+  end
+
+  # A link to a deleted file has no code to mutate.
+  def test_resolve_test_map_sources_directory_leaves_out_a_dangling_link
+    with_tree("app/c/a.rb", "test/c_test.rb") do |root|
+      File.symlink("gone.rb", File.join(root, "app/c/b.rb"))
+      got = resolve_map([{ sources: ["app/c"], tests: ["test/c_test.rb"] }], root)
+      assert_equal ["app/c/a.rb"], got[:entries].first[:sources]
+    end
+  end
+
   def test_resolve_test_map_missing_plain_test_path_is_no_match
     with_tree("lib/a.rb") do |root|
       got = resolve_map(
@@ -1226,6 +1303,10 @@ class PairingTest < Minitest::Test
       end
       root = File.realpath(File.join(dir, "proj"))
       File.symlink("tests", File.join(root, "t"))
+      FileUtils.mkdir_p(File.join(root, "checks"))
+      FileUtils.mkdir_p(File.join(root, "deep/er"))
+      FileUtils.touch(File.join(root, "checks/a_test.rb"))
+      File.symlink("../../checks", File.join(root, "deep/er/tests"))
       rows = {
         ["t"] => ["tests"],
         ["t/unit/a_test.rb"] => ["tests"],
@@ -1266,7 +1347,11 @@ class PairingTest < Minitest::Test
         ["lib/a_test.rb"] => [],
         ["lib"] => [],
         ["../other/test/a_test.rb"] => [],
-        ["../nope/test/a_test.rb"] => []
+        ["../nope/test/a_test.rb"] => [],
+        # The other word of a brace is not a test folder.
+        ["test/{tests,fixtures}/**/*_spec.rb"] => ["test"],
+        # A symlinked test folder counts under its own name and its target's.
+        ["deep/*/tests/*_test.rb"] => ["deep/er/tests", "checks"]
       }
       rows.each do |list, want|
         assert_equal want.to_set, Mutineer::Pairing.test_list_folders(list, root, [root]), list.inspect
