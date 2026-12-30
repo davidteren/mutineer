@@ -14,9 +14,9 @@ class RailsCallbackRestoreTest < Minitest::Test
   PROBE = File.expand_path("support/rails_callback_restore_probe.rb", __dir__)
 
   def test_a_real_rails_skip_carries_a_proc_and_keeps_an_independent_symbol
-    # The whole environment of the child: without unsetenv_others a key left out
-    # here is inherited, such as the BUNDLE_LOCKFILE that `bundle exec` sets.
-    env = ENV.to_h.reject { |key, _| key.start_with?("BUNDLE_", "BUNDLER_", "GEM_") || %w[RUBYOPT RUBYLIB].include?(key) }
+    # The environment from before `bundle exec`, so the gem's BUNDLE_LOCKFILE does not reach the fixture, while a
+    # setting of the job such as BUNDLE_WITH=postgres does. unsetenv_others: a key left out would be inherited.
+    env = Bundler.original_env.except("RUBYOPT", "RUBYLIB")
     env["BUNDLE_GEMFILE"] = File.join(APP, "Gemfile")
     out, err, status = Open3.capture3(env, "bundle", "exec", "ruby", PROBE, chdir: APP, unsetenv_others: true)
     assert status.success?, "#{err}\n#{out}"
