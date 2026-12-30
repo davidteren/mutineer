@@ -450,6 +450,24 @@ class ConfigTest < Minitest::Test
     end
   end
 
+  # Each of these is valid YAML that safe_load refuses. A refusal that escaped
+  # printed a backtrace and exited 1, the code of a failed gate.
+  def test_from_file_rejects_yaml_that_safe_load_refuses
+    {
+      "since: 2026-01-01\n" => "Date",
+      "ignore:\n  - id: 0123456789ab\n    reason: 2026-01-01\n" => "Date",
+      "only: :foo\n" => "Symbol",
+      "load_path: &a [lib]\nrequire: *a\n" => "Alias",
+      "operators: *a\n" => "Alias"
+    }.each do |yaml, named|
+      with_config(yaml) do |path|
+        err = assert_raises(Mutineer::ConfigError, yaml) { Config.from_file(path) }
+        assert_match(/\A\.mutineer\.yml parse error: /, err.message, yaml)
+        assert_match(/#{named}/i, err.message, yaml)
+      end
+    end
+  end
+
   def test_from_file_warns_on_unknown_operator_and_drops_it
     with_config("operators: [arithmetic, bogus]\n") do |path|
       _, err = capture_io { @hash = Config.from_file(path) }

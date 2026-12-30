@@ -226,7 +226,8 @@ module Mutineer
     # empty operator list would run nothing and exit 0. Pass
     # +defer_operators: true+ only when the command line replaces that list, so
     # a blank or all-unknown file list does not block +--operators+. A YAML
-    # syntax error raises ConfigError: never a silent fallback to defaults, and
+    # syntax error, and a value safe_load refuses (a date, a time, a symbol or
+    # an alias), raise ConfigError: never a silent fallback to defaults, and
     # never an exit from the lib layer.
     #
     # @param path [String] config file path.
@@ -265,8 +266,9 @@ module Mutineer
         out[field] = parsed
       end
       out
-    rescue Psych::SyntaxError => e
-      raise ConfigError, "#{File.basename(path)} parse error: #{e.message}"
+    rescue Psych::Exception => e # a syntax error, or a value safe_load refuses
+      hint = e.is_a?(Psych::SyntaxError) ? "" : " (quote a date, a time or a symbol; aliases are not read)"
+      raise ConfigError, "#{File.basename(path)} parse error: #{e.message}#{hint}"
     end
 
     # Merges the two user layers, CLI over file, then derives what neither wrote.
