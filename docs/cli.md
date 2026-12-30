@@ -319,7 +319,8 @@ folder is read-only), every mutant runs every `--test` file the run kept. The da
 together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
 run that check, the run stops with exit 1. When the daemon fails to boot with an error, or dies during the
 build, the first worker daemon runs that check before any mutant (#733). It also does so when no test recorded
-coverage and a capture failed, because the build's own check leaves that file out (#758). That check waits at least five
+coverage and the capture of a test file failed, because the build's own check leaves that file out (#758). When
+`since_paired_tests` narrowed the test list, that case stops the run at once instead. The worker's check waits at least five
 times `--capture-timeout`, so a slow green suite can finish. The daemon's own check waits at least that
 long too, and longer when the deadline from the measured tests is larger (#736).
 A boot timeout stops the run. A test file that was

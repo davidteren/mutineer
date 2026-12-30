@@ -215,6 +215,8 @@ class RunnerDaemonTest < Minitest::Test
         error = assert_raises(Mutineer::SmokeCheckError) { Mutineer::Runner.execute(config) }
       end
       assert_includes error.message, "Failed: #{Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL}"
+      assert_includes err, "(no test recorded coverage, and capture failed for test/models/#{File.basename(test_file)}); " \
+                           "checking the unmutated tests first, then running every mutant"
       refute_match(%r{\[mutineer\] \d+/\d+ mutants}, err, "no mutant runs")
     end
   ensure

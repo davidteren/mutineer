@@ -526,12 +526,13 @@ class DaemonBackendContractTest < Minitest::Test
       { dead => true, gone => true, replies.new(reply) => false, replies.new(green) => false,
         replies.new(failed) => true, replies.new(failed.merge("load_lines" => ["app/other.rb:1"])) => true }.each do |client, unchecked|
         flagged = false
-        capture_io do
+        _out, err = capture_io do
           map = Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {},
                                              on_unchecked: -> { flagged = true })
           assert map.nil? || map.fallback?, client.inspect
         end
         assert_equal unchecked, flagged, client.inspect
+        assert_equal unchecked, err.include?("; checking the unmutated tests first, then running every mutant"), err
       end
     end
   end

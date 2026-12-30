@@ -203,7 +203,8 @@ module Mutineer
       rescue DaemonBootTimeout
         raise
       rescue DaemonBootError => e
-        warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: config.capture_only)
+        warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: config.capture_only,
+                                                           unchecked: true)
         # No daemon listed a Rails app's databases, so no second worker may
         # share them. A --boot app without --rails has no database routing,
         # and it keeps its worker count with no shared-store warning (#696).
@@ -381,13 +382,15 @@ module Mutineer
       end
 
       unless data && !(data["map"] || {}).empty?
-        reason = data.is_a?(Hash) && data["error"] ? data["error"] : "empty map"
-        warn_coverage_fallback(reason, narrowed: narrowed, capture_only: capture_only)
+        failed = data.is_a?(Hash) ? Array(data["failed_test_files"]) : []
+        reason = (data["error"] if data.is_a?(Hash)) ||
+                 (failed.any? ? "no test recorded coverage, and capture failed for #{failed.join(", ")}" : "empty map")
         # A reply with an error ran the fallback check (#729). No reply means
         # the daemon died mid-build (#733). A build that finished left the
         # files whose capture failed out of its clean check (#758).
-        checked = data.is_a?(Hash) && (data["error"] || Array(data["failed_test_files"]).empty?)
-        on_unchecked&.call unless checked
+        unchecked = !data.is_a?(Hash) || (data["error"].nil? && failed.any?)
+        warn_coverage_fallback(reason, narrowed: narrowed, capture_only: capture_only, unchecked: unchecked)
+        on_unchecked&.call if unchecked
         # No narrowing ({job_result} runs every test), but the lines and
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
@@ -409,7 +412,7 @@ module Mutineer
     rescue DaemonBootTimeout
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e
-      warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: capture_only)
+      warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: capture_only, unchecked: true)
       on_unchecked&.call
       nil
     end
@@ -437,7 +440,7 @@ module Mutineer
                 CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       verdict = client.request(id: CLEAN_CHECK_REQUEST_ID, payload: nil, tests: abs_tests, timeout: seconds)
-      # Added: a build with failed captures already ran a check of the other files (#758).
+      # Added: a build with failed captures may have timed a check of the other files (#758).
       timing[:clean_check_seconds] = timing[:clean_check_seconds].to_f + (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
       return if verdict == "survived"
 
@@ -463,15 +466,18 @@ module Mutineer
     # @param capture_only [Boolean] a --capture-only run (#739): it runs no
     #   mutant, so the line says that the run stops. An empty map can
     #   still be on disk, so the line does not say that none was saved.
+    # @param unchecked [Boolean] the first worker runs those tests unmutated
+    #   before any mutant, and a red one stops the run (#733, #758).
     # @return [void]
-    def self.warn_coverage_fallback(reason = "unknown", narrowed: false, capture_only: false)
+    def self.warn_coverage_fallback(reason = "unknown", narrowed: false, capture_only: false, unchecked: false)
       if capture_only
         warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); --capture-only stops."
         return
       end
       tests = narrowed ? "the test files since_paired_tests kept" : "the full --test set"
+      first = unchecked ? "checking the unmutated tests first, then " : ""
       # A missing file gets the dropped RUBYOPT/RUBYLIB note, as a mutant does (#500).
-      warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); running every " \
+      warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); #{first}running every " \
            "mutant against #{tests} (score not comparable to an in-process run)."
     end
     private_class_method :warn_coverage_fallback
