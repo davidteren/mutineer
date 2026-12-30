@@ -3,6 +3,7 @@
 require "optparse"
 require_relative "config"
 require_relative "mutator_registry"
+require_relative "version"
 
 module Mutineer
   # Writes a starter `.mutineer.yml` and prints the first run command.

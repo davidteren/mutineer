@@ -3,6 +3,7 @@
 require "json"
 require "optparse"
 require "yaml"
+require_relative "version"
 
 module Mutineer
   # Prints `.mutineer.yml` `ignore:` entries for survivors in a JSON report,
