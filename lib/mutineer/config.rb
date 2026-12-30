@@ -234,7 +234,7 @@ module Mutineer
     # @param defer_operators [Boolean] keep an empty operator list for a CLI override.
     # @return [Hash{Symbol => Object}]
     def self.from_file(path, defer_operators: false)
-      raw = YAML.safe_load(File.read(path))
+      raw = parse_yaml(path)
       raw = {} if raw.nil? # an empty file
       name = File.basename(path)
       unless raw.is_a?(Hash)
@@ -266,8 +266,18 @@ module Mutineer
         out[field] = parsed
       end
       out
-    rescue Psych::Exception => e # a syntax error, or a value safe_load refuses
-      hint = e.is_a?(Psych::SyntaxError) ? "" : " (quote a date, a time or a symbol; aliases are not read)"
+    end
+
+    # Reads the YAML of a config file.
+    #
+    # @param path [String] config file path.
+    # @return [Object] the parsed document.
+    # @raise [ConfigError] on a syntax error, a value safe_load refuses, or a
+    #   tag that does not fit its value (`!!float abc`, an ArgumentError).
+    def self.parse_yaml(path)
+      YAML.safe_load(File.read(path))
+    rescue Psych::Exception, ArgumentError => e
+      hint = e.is_a?(Psych::DisallowedClass) || e.is_a?(Psych::BadAlias) ? " (quote a date, a time or a symbol; aliases are not read)" : ""
       raise ConfigError, "#{File.basename(path)} parse error: #{e.message}#{hint}"
     end
 
