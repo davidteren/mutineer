@@ -65,7 +65,8 @@ module Mutineer
     # Returns the diff text that {parse} reads for one source file. That is
     # {path_diff} of the file, except for a symlink in the index: git records
     # its target path, not the code, so the diff of the target gives the lines.
-    # A link that is itself added or retargeted marks every line new.
+    # A link that is itself added or retargeted marks every line new. A target
+    # that is a link too is read the same way, one link at a time.
     #
     # @param ref [String] git ref to diff against.
     # @param abs_file [String] absolute path of the source file.
@@ -76,7 +77,9 @@ module Mutineer
       return diff unless File.symlink?(abs_file) && File.exist?(abs_file) && indexed?(abs_file, project_root)
       return new_file_diff(abs_file) unless parse(diff).empty?
 
-      path_diff(ref, File.realpath(abs_file), project_root)
+      target = File.expand_path(File.readlink(abs_file), File.realpath(File.dirname(abs_file)))
+      # The real folder: git reads no path that goes through a symlinked one.
+      git_diff(ref, File.join(File.realpath(File.dirname(target)), File.basename(target)), project_root)
     end
 
     # Returns the stdout of `git -C <root> diff --unified=0 <ref> -- <file>`,

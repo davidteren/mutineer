@@ -294,6 +294,23 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # The first link still names the second one, so only the second has a diff.
+  def test_git_diff_of_a_link_to_a_retargeted_link_marks_every_line_changed
+    in_repo do |root|
+      link = symlinked(root)
+      File.write(File.join(root, "other.rb"), "a\nb\n")
+      first = File.join(root, "first.rb")
+      File.symlink("app/x.rb", first)
+      git(root, "add", "other.rb", "first.rb")
+      git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "chain")
+      assert_equal Set.new, CL.parse(CL.git_diff("HEAD", first, root))
+
+      File.delete(link)
+      File.symlink("../other.rb", link)
+      assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", first, root))
+    end
+  end
+
   def test_git_diff_of_a_symlink_out_of_the_repository_warns
     Dir.mktmpdir do |outside|
       in_repo do |root|
