@@ -12,7 +12,7 @@ Changes that still pass reveal possible test gaps. This is **mutation testing**.
 **Features**
 
 - **Minitest and RSpec.** Detected from test filenames; override with `--framework`.
-- **Rails support.** `--rails` boots once. With `--daemon`, each worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database (RSpec: PostgreSQL only).
+- **Rails support.** `--rails` boots once. With `--daemon`, each worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database.
 - **Focused tests.** Runs tests that reach each changed line, likely and fast tests first. Stops at the first failure by default.
 - **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs. When tests change, run a full scan (`--no-since`).
 - **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and one runtime gem dependency (`prism`).
@@ -75,18 +75,17 @@ In the Status column, `supported` means parallel runs work and `serial only` run
 | Ruby | Database | Framework | Parallelism | Status |
 | --- | --- | --- | --- | --- |
 | 3.4 or later | SQLite file | Minitest | supported with `--daemon` | supported |
-| 3.4 or later | SQLite file | RSpec | not tested | not tested |
+| 3.4 or later | SQLite file | RSpec | supported with `--daemon` | supported |
 | 3.4 or later | PostgreSQL | Minitest | supported with `--daemon` | supported |
 | 3.4 or later | PostgreSQL | RSpec | supported with `--daemon` | supported |
 | 3.4 or later | MySQL 8 | Minitest | supported with `--daemon` | supported |
-| 3.4 or later | MySQL 8 | RSpec | not tested | not tested |
+| 3.4 or later | MySQL 8 | RSpec | supported with `--daemon` | supported |
 | 3.4 or later | MariaDB | Minitest | not tested | not tested |
 | 3.4 or later | MySQL 9 or later | Minitest | not tested | not tested |
 | 3.4 or later | SQLite in memory | Minitest | not supported | serial only |
 | 3.4 or later | SQLite in memory | RSpec | not supported | serial only |
-| 3.4 or later | more than one database | Minitest | one worker | serial only |
-| 3.4 or later | more than one database, Rails 7.1 or later, the extra ones in `shared_databases` | Minitest | supported with `--daemon` | supported, unless the test environment registers a pool for a shared database |
-| 3.4 or later | more than one database | RSpec | not tested | not tested |
+| 3.4 or later | more than one database | Minitest or RSpec | one worker | serial only |
+| 3.4 or later | more than one database, Rails 7.1 or later, the extra ones in `shared_databases` | Minitest or RSpec | supported with `--daemon` | supported, unless the test environment registers a pool for a shared database |
 
 This matrix is for a Rails app on Ruby 3.4 or later. A plain Ruby project
 with no database runs in parallel with either framework.
