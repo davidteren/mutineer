@@ -221,6 +221,7 @@ class ChangedLinesTest < Minitest::Test
       "color.diff" => ["config", "color.diff", "always"],
       "color.ui" => ["config", "color.ui", "always"],
       "diff.external" => ["config", "diff.external", "true"],
+      "diff.orderFile" => ["config", "diff.orderFile", "no-such-file"],
       "textconv" => ["config", "diff.one.textconv", "echo same"],
       "binary attribute" => nil
     }.each do |name, setting|
@@ -257,6 +258,28 @@ class ChangedLinesTest < Minitest::Test
   end
 
   # `diff.relative` drops every path outside the folder git runs in.
+  # Each of these moves the hunks: the same edit gives other changed lines.
+  def test_git_diff_gives_the_same_lines_under_settings_that_match_other_lines
+    # A method moved below another one, and a copy of a block added above it.
+    old = "def a\n  1\nend\n\ndef b\n  2\nend\n\ndef c\n  3\nend\n"
+    new = "def b\n  2\nend\n\ndef n\n  1\nend\n\ndef a\n  1\nend\n\ndef c\n  3\nend\n"
+    lines = lambda do |*setting|
+      in_repo do |root|
+        file = File.join(root, "old.rb")
+        File.write(file, old)
+        commit_all(root)
+        git(root, "config", *setting) unless setting.empty?
+        File.write(file, new)
+        CL.parse(CL.git_diff("HEAD", file, root))
+      end
+    end
+    default = lines.call
+    refute_empty default
+    [%w[diff.algorithm patience], %w[diff.algorithm histogram], %w[diff.indentHeuristic false]].each do |setting|
+      assert_equal default, lines.call(*setting), setting.join("=")
+    end
+  end
+
   def test_git_diff_reads_a_file_outside_the_project_root_under_diff_relative
     in_repo do |root|
       git(root, "config", "diff.relative", "true")

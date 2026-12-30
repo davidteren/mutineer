@@ -22,8 +22,10 @@ module Mutineer
     # `git diff` options that keep the user's settings out of the text {parse}
     # reads. Colour, an external diff tool, a textconv filter or a file marked
     # `-diff` each leave no `@@` line to read, so `--since` would see no change.
-    # Joined hunks would count unchanged lines as changed.
-    DIFF_OPTIONS = %w[--unified=0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --text].freeze
+    # Joined hunks would count unchanged lines as changed. Another diff algorithm
+    # matches other lines. `-O` stops a missing `diff.orderFile` from failing the diff.
+    DIFF_OPTIONS = [*%w[--unified=0 --inter-hunk-context=0 --diff-algorithm=default --no-color --no-ext-diff
+                        --no-textconv --text], "-O#{File::NULL}"].freeze
 
     module_function
 
@@ -126,7 +128,8 @@ module Mutineer
     end
 
     # Returns the stdout of `git -C <root> diff --unified=0 <ref> -- <file>`,
-    # with {DIFF_OPTIONS}, `diff.relative` off and `GIT_DIFF_OPTS` unset, so
+    # with {DIFF_OPTIONS}, git's defaults for `diff.relative` and
+    # `diff.indentHeuristic`, and `GIT_DIFF_OPTS` unset, so
     # the user's git settings do not change the hunks.
     # A file that is not in the index has no usable diff, so `new_file_diff`
     # supplies one that marks every line new. That includes a file the ref still
@@ -147,7 +150,7 @@ module Mutineer
       out, _err, status = Open3.capture3(
         { "GIT_DIFF_OPTS" => nil }, # it overrides --unified
         "git", "--literal-pathspecs", "-C", project_root, "-c", "diff.relative=false",
-        "diff", *DIFF_OPTIONS, ref, "--", abs_file,
+        "-c", "diff.indentHeuristic=true", "diff", *DIFF_OPTIONS, ref, "--", abs_file,
         binmode: true # the hunk regex must not trip on a changed line's non-ASCII bytes
       )
       if status.success?
