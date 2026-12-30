@@ -427,7 +427,7 @@ module Mutineer
     # @param client [Mutineer::DaemonClient] a booted worker daemon.
     # @param config [Mutineer::Config]
     # @param abs_tests [Array<String>] every kept test.
-    # @param timing [Hash] the run's phase seconds; gets `:clean_check_seconds`.
+    # @param timing [Hash] the run's phase seconds; this adds to `:clean_check_seconds`.
     # @return [void]
     # @raise [Mutineer::SmokeCheckError] when a test fails, the run times out, or
     #   the check cannot run.
@@ -437,7 +437,8 @@ module Mutineer
                 CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       verdict = client.request(id: CLEAN_CHECK_REQUEST_ID, payload: nil, tests: abs_tests, timeout: seconds)
-      timing[:clean_check_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      # Added: a build with failed captures already ran a check of the other files (#758).
+      timing[:clean_check_seconds] = timing[:clean_check_seconds].to_f + (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
       return if verdict == "survived"
 
       if verdict == "error"

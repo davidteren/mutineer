@@ -602,11 +602,12 @@ class DaemonBackendContractTest < Minitest::Test
             client.define_singleton_method(:last_cause) { "gone" }
             client.define_singleton_method(:request) do |id:, payload:, tests:, timeout:, worker: 0|
               sent << [id, payload, tests, timeout, worker]
+              sleep 0.001 if id.negative? # the clock ticks in microseconds on macOS
               id.negative? ? verdict : "killed"
             end
             args = path == :run_serial ? [jobs, config, %w[/t/a_test.rb], nil, source_map] :
                                          [jobs, 2, config, %w[/t/a_test.rb], nil, source_map]
-            timing = {}
+            timing = { clean_check_seconds: 100.0 } # the build's own check (#758)
             run = lambda do
               Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
                 Mutineer::DaemonBackend.send(path, *args, nil, timing, clean_check: true)
@@ -621,7 +622,7 @@ class DaemonBackendContractTest < Minitest::Test
               assert_equal 3, sent.size
             end
             assert_equal [-1, nil, %w[/t/a_test.rb], 15, 0], sent.first, "#{path} #{verdict}"
-            assert_kind_of Float, timing[:clean_check_seconds], "#{path} #{verdict}: the check counts as clean check time"
+            assert_operator timing[:clean_check_seconds], :>, 100.0, "#{path} #{verdict}: the check adds to clean check time"
           end
         end
     end
