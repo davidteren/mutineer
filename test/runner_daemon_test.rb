@@ -162,8 +162,8 @@ class RunnerDaemonTest < Minitest::Test
   end
 
   # #491 AE1: the probe test needs extra_load_path/ on $LOAD_PATH. A RUBYOPT
-  # -I does not reach the daemon (#100), so without load_path every mutant
-  # errors with the note. With it the daemon scores each mutant and still
+  # -I does not reach the daemon (#100), so without load_path the run stops
+  # with the note before any mutant (#758). With it the daemon scores each mutant and still
   # gets no user RUBYOPT.
   def load_path_config(**settings)
     Mutineer::Config.new(
@@ -181,20 +181,46 @@ class RunnerDaemonTest < Minitest::Test
     without = with_load = nil
     capture_subprocess_io do
       with_env(user_env) do
-        without, = Mutineer::Runner.execute(load_path_config)
+        without = assert_raises(Mutineer::SmokeCheckError) { Mutineer::Runner.execute(load_path_config) }
         with_load, = Mutineer::Runner.execute(load_path_config(extra_load_paths: ["extra_load_path"]))
       end
     end
 
-    assert_equal [:error], without.results.map(&:status).uniq
-    assert_equal "LoadError: cannot load such file -- load_path_probe (the daemon does not pass your RUBYOPT to the app; " \
-                 "if the missing file is in a directory set there, add that directory to load_path: in " \
-                 ".mutineer.yml, or pass -I DIR to mutineer (it replaces that list), see #{Mutineer::DaemonClient::LOAD_PATH_GUIDE})",
-                 without.results.first.details
+    assert_includes without.message,
+                    "LoadError: cannot load such file -- load_path_probe (the daemon does not pass your RUBYOPT to the app; " \
+                    "if the missing file is in a directory set there, add that directory to load_path: in " \
+                    ".mutineer.yml, or pass -I DIR to mutineer (it replaces that list), see #{Mutineer::DaemonClient::LOAD_PATH_GUIDE})"
 
     assert_equal({ killed: 1, no_coverage: 7 }, with_load.results.map(&:status).tally,
                  "the probe test covers and kills only the subtotal_cents mutant")
     refute_includes File.read(env_log), "extra_load_path", "the daemon still drops the user's RUBYOPT (#100)"
+  end
+
+  # #758: every capture fails (the test ends its process with status 1), so the
+  # map is empty and each mutant would run that test. Unchecked, it killed all
+  # of them. The worker now runs it unmutated first, and the run stops.
+  def test_a_red_test_whose_capture_failed_stops_the_run_and_kills_nothing
+    test_file = File.join(APP, "test/models/exits_in_capture_#{Process.pid}_test.rb")
+    File.write(test_file, <<~RUBY)
+      require "test_helper"
+      class ExitsInCaptureTest < ActiveSupport::TestCase
+        test("ends the process") { Process.exit!(1) }
+      end
+    RUBY
+    Dir.mktmpdir("mutineer-failed-captures") do |cache|
+      config = config_for(File.basename(test_file))
+      config.cache_dir = cache
+      error = nil
+      _out, err = capture_subprocess_io do
+        error = assert_raises(Mutineer::SmokeCheckError) { Mutineer::Runner.execute(config) }
+      end
+      assert_includes error.message, "Failed: #{Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL}"
+      assert_includes err, "(no test recorded coverage, and capture failed for test/models/#{File.basename(test_file)}); " \
+                           "checking the unmutated tests first, then running every mutant"
+      refute_match(%r{\[mutineer\] \d+/\d+ mutants}, err, "no mutant runs")
+    end
+  ensure
+    FileUtils.rm_f(test_file)
   end
 
   # AE2: the CLI with -I gives the same verdicts in-process and under

@@ -203,8 +203,9 @@ edit, an added or removed source line, a load-time method, a change to which tes
 `--require` file, or another project file the tests load still recaptures every test (#421).
 
 A `--capture-only` run saves the map that a full run without `--since` saves for the same sources, tests and
-settings. `--jobs` does not change the saved map. When no test covers a source line, an in-process capture
-exits 0 and saves an empty map, and a `--daemon` capture exits 1 with the reason `empty map`.
+settings. `--jobs` does not change the saved map. When every capture works but no test covers a source line, an
+in-process capture exits 0 and saves an empty map, and a `--daemon` capture exits 1 with the reason `empty map`.
+When a capture failed and no test recorded coverage, both exit 1 and name the files whose capture failed.
 
 The cache key holds, among other inputs, the sources, the tests, the boot file, the `--require` files, the project's Ruby files
 that the tests load, and every file under each `load_path` directory (not only Ruby files). It also holds the test seed: the
@@ -324,9 +325,12 @@ names the failure and the timeout. With `--daemon`, when the map build fails (fo
 folder is read-only), every mutant runs every `--test` file the run kept. The daemon first runs all of them
 together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
 run that check, the run stops with exit 1. When the daemon fails to boot with an error, or dies during the
-build, the first worker daemon runs that check before any mutant (#733). That check waits at least five
-times `--capture-timeout`, so a slow green suite can finish. The daemon's own check waits at least that
-long too, and longer when the deadline from the measured tests is larger (#736).
+build, the first worker daemon runs that check before any mutant (#733). It also does so when no test recorded
+coverage and the capture of a test file failed, because the build's own check leaves that file out (#758). When
+`since_paired_tests` narrowed the test list, that case stops the run at once instead. The check of every kept
+`--test` file, in the daemon or on the worker, waits at least five times `--capture-timeout`, so a slow green
+suite can finish. It waits longer when the build finished and the deadline from the measured tests is larger
+(#736, #758).
 A boot timeout stops the run. A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 
