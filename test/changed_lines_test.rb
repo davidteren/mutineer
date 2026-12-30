@@ -332,6 +332,28 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # An absolute target starts again at the root, so a retargeted link on that
+  # path counts. Read as a relative target, the walk would miss that link.
+  def test_git_diff_of_an_absolute_link_through_a_retargeted_link_marks_every_line_changed
+    in_repo do |root|
+      root = File.realpath(root)
+      %w[v1 v2].each do |dir|
+        FileUtils.mkdir_p(File.join(root, dir))
+        File.write(File.join(root, dir, "x.rb"), "a\nb\n")
+      end
+      current = File.join(root, "current")
+      File.symlink("v1", current)
+      link = File.join(root, "link.rb")
+      File.symlink(File.join(current, "x.rb"), link)
+      commit_all(root)
+      assert_equal Set.new, CL.parse(CL.git_diff("HEAD", link, root))
+
+      File.delete(current)
+      File.symlink("v2", current)
+      assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", link, root))
+    end
+  end
+
   # The system resolves `..` after it follows a folder link, and reads `~` as a
   # name. Text rules name another file, whose diff is empty, so the gate passes.
   def test_git_diff_resolves_a_link_target_as_the_system_does
