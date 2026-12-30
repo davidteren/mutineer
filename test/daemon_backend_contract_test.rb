@@ -539,14 +539,14 @@ class DaemonBackendContractTest < Minitest::Test
 
   # #733: prepare_run gives a build whose daemon died (no coverage reply) the
   # deadline of the worker's check, and a build with a map none. A failed
-  # capture uses the daemon's measured deadline when it is the longer one (#758).
-  def test_prepare_run_flags_a_build_with_no_reply_as_unchecked
+  # capture uses the deadline the daemon sent (#758).
+  def test_prepare_run_gives_an_unchecked_build_the_check_deadline
     Dir.mktmpdir("mutineer-prepare") do |root|
       config = Mutineer::Config.new(sources: [], tests: [], project_root: root, framework: "minitest",
                                     capture_timeout: 5)
       failed = { "map" => {}, "failed_test_files" => ["test/a_test.rb"] }
       { nil => 25, { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] } => nil,
-        failed.merge("fallback_clean_timeout" => 44) => 44, failed.merge("fallback_clean_timeout" => 5) => 25, failed => 25 }
+        failed.merge("fallback_clean_timeout" => 44) => 44 }
         .each do |reply, seconds|
           client = Object.new
           client.define_singleton_method(:start) { self }
@@ -566,9 +566,9 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
-  # #733, #728: execute hands the unchecked flag to both run paths, and the
+  # #733, #728: execute hands the check deadline (nil for none) to both run paths, and the
   # build's narrowed files to the JSON report.
-  def test_execute_passes_the_unchecked_flag_and_the_narrowed_files_on
+  def test_execute_passes_the_check_deadline_and_the_narrowed_files_on
     with_jobs do |jobs, config, source_map|
       map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
                                            narrowed_clean_failed: %w[test/a_test.rb])

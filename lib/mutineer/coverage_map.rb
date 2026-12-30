@@ -302,7 +302,7 @@ module Mutineer
     # @param after_fork [Proc, nil] boot-mode fork hook.
     # @return [void]
     def verify_fallback_clean(after_fork: nil)
-      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork, floor: fallback_clean_timeout)
+      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork, timeout: fallback_clean_timeout)
       if timeout
         record_clean_timeout(FALLBACK_CLEAN_LABEL, timeout)
       elsif !ok

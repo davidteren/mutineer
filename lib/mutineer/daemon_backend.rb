@@ -188,7 +188,7 @@ module Mutineer
     # @return [Array] the coverage map (or nil), the worker count to start,
     #   the prepare daemon, and the deadline in seconds of the clean check a
     #   worker must run before the fallback to every kept test (#733, #758),
-    #   or nil when the build ran it. The caller quits that daemon when a
+    #   or nil when no worker check is needed. The caller quits that daemon when a
     #   serial Rails run ends, once the worker has booted in a serial run
     #   without rails, or after the worker daemons of a parallel run hold
     #   their locks. It is nil when this process could not boot one.
@@ -458,17 +458,16 @@ module Mutineer
     end
     private_class_method :check_fallback_clean!
 
-    # The deadline of {check_fallback_clean!}: the one the daemon measured, and
-    # at least {CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR} capture timeouts, as
-    # for the daemon's own fallback check (#736).
+    # The deadline of {check_fallback_clean!}: the one the daemon sent
+    # ({CoverageMap#fallback_clean_timeout}). With no reply, it is the shortest
+    # one that method gives (#736).
     #
     # @api private
     # @param config [Mutineer::Config]
     # @param measured [Numeric, nil] the reply's deadline; nil with no reply.
     # @return [Numeric] seconds.
     def self.fallback_clean_seconds(config, measured = nil)
-      floor = (config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT) * CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR
-      [floor, measured].compact.max
+      measured || ((config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT) * CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR)
     end
     private_class_method :fallback_clean_seconds
 

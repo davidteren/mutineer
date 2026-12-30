@@ -1416,7 +1416,7 @@ class CoverageMapTest < Minitest::Test
     cmap = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: Dir.pwd)
     cmap.instance_variable_set(:@test_paths, %w[a_test.rb b_test.rb])
     cmap.instance_variable_set(:@capture_timeout, 120)
-    def cmap.combined_clean_pass(paths, _after_fork, floor:) = [false, "", paths.size * 10]
+    def cmap.combined_clean_pass(paths, _after_fork, timeout:) = [false, "", paths.size * 10]
     cmap.verify_fallback_clean
     label = Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
     assert_equal({ label => 20 }, cmap.clean_timeouts)

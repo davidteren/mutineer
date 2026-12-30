@@ -321,9 +321,10 @@ together, unmutated, so a red test stops the run rather than count as a kill (#7
 run that check, the run stops with exit 1. When the daemon fails to boot with an error, or dies during the
 build, the first worker daemon runs that check before any mutant (#733). It also does so when no test recorded
 coverage and the capture of a test file failed, because the build's own check leaves that file out (#758). When
-`since_paired_tests` narrowed the test list, that case stops the run at once instead. Each of these checks waits at least five
-times `--capture-timeout`, so a slow green suite can finish. It waits longer when the build measured the tests
-and the deadline from those times is larger (#736, #758).
+`since_paired_tests` narrowed the test list, that case stops the run at once instead. The check of every kept
+`--test` file, in the daemon or on the worker, waits at least five times `--capture-timeout`, so a slow green
+suite can finish. It waits longer when the build finished and the deadline from the measured tests is larger
+(#736, #758).
 A boot timeout stops the run. A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 
