@@ -203,8 +203,9 @@ edit, an added or removed source line, a load-time method, a change to which tes
 `--require` file, or another project file the tests load still recaptures every test (#421).
 
 A `--capture-only` run saves the map that a full run without `--since` saves for the same sources, tests and
-settings. `--jobs` does not change the saved map. When no test covers a source line, an in-process capture
-exits 0 and saves an empty map, and a `--daemon` capture exits 1 with the reason `empty map`.
+settings. `--jobs` does not change the saved map. When every capture works but no test covers a source line, an
+in-process capture exits 0 and saves an empty map, and a `--daemon` capture exits 1 with the reason `empty map`.
+When a capture failed and no test recorded coverage, both exit 1 and name the files whose capture failed.
 
 The cache key holds, among other inputs, the sources, the tests, the boot file, the `--require` files, the project's Ruby files
 that the tests load, and every file under each `load_path` directory (not only Ruby files). It also holds the test seed: the
