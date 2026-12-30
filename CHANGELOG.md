@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format is based on
   Mutineer printed a backtrace and exited 1, the code for a failed gate. The message now names the file and what YAML could not read.
 - **A score drop equal to `--baseline-epsilon` no longer fails the `--baseline` gate.**
   A baseline of 66.7, a score of 66.6 and an epsilon of 0.1 counted as a score drop, because of floating-point arithmetic.
+- **`# mutineer:disable-line: comparison` now disables only `comparison`.**
+  With the colon, Mutineer did not read the list and disabled every operator on the line, with no warning. A score can now be lower. Other text after the marker, such as `disable-line(comparison)`, still disables the whole line and now prints a warning.
 
 ## [1.15.0] - 2026-12-30
 

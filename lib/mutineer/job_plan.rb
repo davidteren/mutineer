@@ -1099,7 +1099,10 @@ module Mutineer
     # sits on the same physical line as the code it silences). `ops` is `:all`
     # or a set of operator symbols. `reason` is the text after `--`, or nil.
     # A bare marker disables every operator on that line; `disable-line a, b`
-    # only the listed operators. Block-form disable/enable ranges are
+    # or `disable-line: a, b` only the listed operators. Other text after the
+    # marker leaves the whole line disabled, with a warning. After a colon,
+    # that includes a list that names no known operator, which is prose more
+    # often than a typo. Block-form disable/enable ranges are
     # intentionally not supported. Only a real `#` comment counts: Prism lists
     # the comments, so the marker text inside a string, heredoc or regex
     # silences nothing (#158).
@@ -1122,12 +1125,17 @@ module Mutineer
           warn "mutineer: invalid byte in the disable-line marker at #{file}:#{line}; the marker is ignored"
           next
         end
-        m = head.match(/#\s*mutineer:disable-line(?:\s+([\w,\s]+))?/)
+        m = head.match(/#\s*mutineer:disable-line(?:(\s*:\s*|\s+)([\w,\s]+))?/)
 
-        ops = m[1]&.split(",")&.map(&:strip)&.reject(&:empty?)
+        ops = m[2]&.split(",")&.map(&:strip)&.reject(&:empty?)
         # Only spaces or commas after the marker (e.g. `disable-line  -- why`)
         # is a bare marker, not an empty list that silences nothing.
         ops = nil if ops&.empty?
+        ops = nil if m[1]&.include?(":") && ops&.none? { |o| MutatorRegistry::ALL.key?(o) }
+        if ops.nil? && head.sub(/\A.*?disable-line/m, "").match?(/\A[\s,:]*[^\s,:#]/)
+          warn "mutineer: the text after disable-line at #{file}:#{line} is not an operator list, so every operator " \
+               "is disabled on that line; write `disable-line comparison`, with a reason after --"
+        end
         unknown = ops.to_a.reject { |o| MutatorRegistry::ALL.key?(o) }
         unknown.each do |o|
           warn "mutineer: unknown operator #{o.inspect} in #{file}:#{line}#{Mutineer.did_you_mean(o, MutatorRegistry::ALL.keys)} " \
