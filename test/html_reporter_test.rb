@@ -245,4 +245,23 @@ class HtmlReporterTest < Minitest::Test
     refute_includes html, "same value <raw>"
   end
 
+  # A run with no survivor says so, and has no empty table or section.
+  def test_a_report_with_nothing_to_list_says_so_and_has_no_empty_sections
+    html = render([Mutineer::Result.killed])
+    assert_includes html, "<h2>Surviving Mutants</h2>\n<p>None — every covered mutant was killed.</p>"
+    ["Ignored mutants", "Per-source", "Errored mutants"].each { |heading| refute_includes html, heading }
+  end
+
+  # Removed and added lines are coloured. The hunk header is plain text.
+  def test_diff_colours_changed_lines_and_leaves_the_hunk_header_plain
+    html = render([survivor])
+    assert_includes html, "<span class=\"del\">-    if price &gt;= 100</span>"
+    assert_includes html, "<span class=\"add\">+    if price &gt; 100</span>"
+    diff = html[%r{<pre class="diff">(.*?)</pre>}m, 1]
+    assert_match(/^@@ /, diff)
+  end
+
+  def test_errored_card_names_the_method
+    assert_includes render([errored_mutant("RuntimeError: boom")]), "<h3>Pricing#total</h3>"
+  end
 end

@@ -786,6 +786,111 @@ class ReporterTest < Minitest::Test
     assert_includes out.string, "Declined:"
   end
 
+  # The whole human report, as a user reads it: the counts, the score, one line
+  # per source and the survivor. --threshold 0 adds no verdict line.
+  def test_human_report_of_a_two_source_run
+    killed, survived, ignored = [Mutineer::Result.killed, survivor_result, Mutineer::Result.ignored].map do |result|
+      result.with(subject: survivor_result.subject, mutation: survivor_result.mutation, id: "abc123def456")
+    end
+    other_subject = survivor_result.subject.dup
+    other_subject.file = "other.rb"
+    other = killed.with(subject: other_subject)
+    out = StringIO.new
+    Mutineer::Reporter.new(aggregate([survived, killed, ignored, other]), { FILE => SRC, "other.rb" => SRC })
+                      .report(out: out, err: StringIO.new, threshold: 0.0)
+
+    assert_equal <<~TEXT, out.string
+      Mutineer — Mutation Results
+      =========================
+
+      Summary
+      -------
+      Total:        4       Killed:        2
+      Survived:     1       No coverage:   0
+      Skipped:      0       Errored:       0
+      Timeout:      0       (over the time limit)
+      Uncapturable: 0       (tests failed to run)
+      Unplaceable:  0       (not loadable where the tests call it; verify with --test-command)
+      Ran at load:  0       (ran while the app or class loaded; mutineer cannot re-run that; verify with --test-command)
+      Declined:     0       (candidates an operator did not mutate; --dry-run shows the count per operator)
+      Ignored:      1       (equivalent, suppressed)
+      Dropped:      0       (repeats of a kept mutant; see --format json)
+      Unpaired:     0       (mutants not run; 0 sources have no paired test)
+
+      Mutation score: 66.7%  (killed / (killed + survived); 0 no-coverage, 0 uncapturable, 0 unplaceable, 0 ran at load, 0 skipped, 0 errored, 0 timeout, 0 unpaired, 1 ignored excluded)
+
+      Per-source
+      ----------
+      other.rb  100.0%  (1 killed / 0 survived / 0 no-cov)
+      pricing.rb  50.0%  (1 killed / 1 survived / 0 no-cov)
+
+      Surviving Mutants
+      -----------------
+
+      pricing.rb
+        Pricing#total (pricing.rb:3)
+        Operator: comparison  (>= -> >)
+        -     if price >= 100
+        +     if price > 100
+    TEXT
+  end
+
+  # A run with every mutant killed has no survivor or errored heading.
+  def test_human_report_leaves_out_empty_blocks
+    out = StringIO.new
+    Mutineer::Reporter.new(aggregate([Mutineer::Result.killed]), { FILE => SRC })
+                      .report(out: out, err: StringIO.new, verbose: true)
+    refute_includes out.string, "Surviving Mutants"
+    refute_includes out.string, "Errored Mutants"
+  end
+
+  # --threshold 0 (no gate) passes even a run where nothing gave a verdict.
+  def test_no_threshold_passes_a_broken_run
+    broken = reporter(Array.new(5) { Mutineer::Result.error("boom") } + [Mutineer::Result.survived])
+    assert_equal 0, broken.exit_code(threshold: nil)
+    assert_equal 0, broken.exit_code(threshold: 0)
+    assert_equal 1, broken.exit_code(threshold: 0.1)
+  end
+
+  def test_the_gate_message_gives_the_share_of_broken_mutants_and_each_kind
+    results = [Mutineer::Result.killed, Mutineer::Result.error, Mutineer::Result.timeout,
+               Mutineer::Result.uncapturable]
+    out = StringIO.new
+    err = StringIO.new
+    reporter(results).report(out: out, err: err, threshold: 50.0)
+    text = out.string + err.string
+    assert_includes text, "3 of 4 attempted mutants produced no verdict (75.0%, limit 10%)"
+    assert_includes text, "1 errored, 1 timeout, 1 uncapturable"
+  end
+
+  # A run where only captures failed says so, not that there was nothing to test.
+  def test_nil_score_from_uncapturable_mutants_alone_is_reported_as_broken
+    out = StringIO.new
+    err = StringIO.new
+    reporter([Mutineer::Result.uncapturable]).report(out: out, err: err, threshold: 50.0)
+    assert_includes out.string + err.string, "1 uncapturable"
+  end
+
+  # The unrun warning is for a share above the limit, not at it.
+  def test_no_unrun_warning_at_exactly_the_limit
+    results = Array.new(18) { Mutineer::Result.killed } + Array.new(2) { Mutineer::Result.unplaceable }
+    err = StringIO.new
+    reporter(results).report(out: StringIO.new, err: err)
+    refute_includes err.string, "were not run"
+  end
+
+  def test_unpaired_line_counts_the_sources_it_could_not_count
+    one, = unpaired_report([Mutineer::Result.killed], { "lib/a.rb" => nil })
+    assert_includes one, "(mutants not run; 1 source has no paired test; 1 source not counted)\n"
+    two, = unpaired_report([Mutineer::Result.killed], { "lib/a.rb" => nil, "lib/b.rb" => nil })
+    assert_includes two, "(mutants not run; 2 sources have no paired test; 2 sources not counted)\n"
+  end
+
+  def test_matrix_without_redundant_tests_has_no_redundant_note
+    test = ["t.rb", "T#test", "T#test"]
+    refute_includes matrix_report([row(survivor_result, [], [test])]), "Delete redundant tests"
+  end
+
   private
 
   def matrix_report(results)
