@@ -643,7 +643,7 @@ runs:
                       + (if .baseline.regressed then ": REGRESSED." else "." end))
                else empty end),
               (if ((.summary.scoped // false) and .summary.total == 0) then
-                 "", "No mutants were in scope for this diff (docs- or test-only changes), so the gate is vacuous for this PR; a full scan (e.g. the baseline refresh on main) is the backstop."
+                 "", "This diff has no mutant results. Check the job log and any unpaired counts above. Run a full scan to check code outside the diff."
                else empty end),
               (if (.survivors | length) > 0 then "", "### Surviving mutants", "" else empty end),
               (.survivors[:20][]

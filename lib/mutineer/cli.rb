@@ -143,8 +143,9 @@ module Mutineer
                              killers (in-process only; not with --daemon, --test-command,
                              --fail-fast or --dry-run; --no-matrix beats a .mutineer.yml
                              matrix:)
-        --allow-empty        A run with no mutants is expected; do not warn (--no-allow-empty
-                             beats a .mutineer.yml allow_empty:)
+        --allow-empty        Expect an empty run. Keep notices about unpaired sources
+                             and changes with nothing to test (--no-allow-empty beats
+                             a .mutineer.yml allow_empty:)
         --verbose            Show full error details: the backtrace and causes of a load
                              failure, the real error of a failed fork capture, the
                              --test-command output, and each errored mutant with its
