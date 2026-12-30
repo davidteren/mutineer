@@ -1,0 +1,23 @@
+test/html_reporter_test.rb
+  s_e7a3039a4c7100::t_401fd5ceb7a099 248-266
+test/json_reporter_test.rb
+  s_e7a3039a4c7100::t_f1d00788fa036a 1191-1233
+test/reporter_test.rb
+  s_e7a3039a4c7100::t_9a0bf1c3e88f5e 789-893
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "41845ae9d88b593fe83bd30ab6996da11704c118",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
