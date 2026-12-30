@@ -1142,9 +1142,10 @@ module Mutineer
         column = comment.location.start_column
         own_line = source.byteslice(comment.location.start_offset - column, column).b.strip.empty?
         if ops.nil? && !own_line && head.sub(/\A.*?disable-line/m, "").match?(/\A[\s,:]*[^\s,:#]/)
+          unknown_names = dropped.to_a.reject { |o| MutatorRegistry::ALL.key?(o) }
           warn "mutineer: the text after disable-line at #{file}:#{line} is not an operator list, so every operator " \
-               "is disabled on that line#{dropped.to_a.map { |o| Mutineer.did_you_mean(o, MutatorRegistry::ALL.keys) }.join}; " \
-               "write `disable-line comparison` for one operator, or `disable-line -- why` for all"
+               "is disabled on that line#{unknown_names.map { |o| Mutineer.did_you_mean(o, MutatorRegistry::ALL.keys) }.join}; " \
+               "write `disable-line comparison, arithmetic -- why` for those operators, or `disable-line -- why` for all"
         end
         unknown = ops.to_a.reject { |o| MutatorRegistry::ALL.key?(o) }
         unknown.each do |o|
