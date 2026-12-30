@@ -47,39 +47,25 @@ class StatementLinesTest < Minitest::Test
   end
 
   # Prism marks a `case`/`in` guard as a statement, and Ruby does not count it.
-  # The `case` is the statement, so its lines are those a test may have run.
-  def test_a_case_in_guard_has_the_lines_of_the_case_only_when_asked
+  # The lines of the `case` are those a test may have run.
+  def test_the_pattern_and_guard_of_an_in_clause_have_the_lines_of_the_case
     source = <<~'RUBY'
       def f(cursor)
-        case cursor
-        in [ a, b ] if a > 0
-          :page
+        x = case cursor
+        in [ a, b ] if (a > 0) && list.any? { |v| v > b }
+          c
         end
+        d
       end
     RUBY
     def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
-    { "a > 0" => "guard", "a, b" => "pattern of a guarded clause" }.each do |snippet, part|
-      offset = source.index(snippet)
-
-      assert_empty Mutineer::StatementLines.for(def_node, source, offset), part
-      assert_equal [2, 3, 4, 5], Mutineer::StatementLines.for(def_node, source, offset, loose: true), part
+    { "a, b" => "pattern", "a > 0" => "parenthesised guard", "v > b" => "block in a guard" }.each do |snippet, part|
+      assert_equal [2, 3, 4, 5], Mutineer::StatementLines.in_pattern_lines(def_node, source.index(snippet)), part
     end
-  end
-
-  # A statement nested in a guard is still a statement: Ruby counts its line.
-  def test_a_statement_in_a_block_in_a_guard_keeps_its_own_line
-    source = <<~'RUBY'
-      def f(x, list)
-        case x
-        in y if list.any? { |v|
-          v > y }
-          :found
-        end
-      end
-    RUBY
-    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
-
-    assert_equal [4], Mutineer::StatementLines.for(def_node, source, source.index("v > y"), loose: true)
+    ["cursor\n", "c\n  end", "d\nend"].each do |snippet|
+      assert_empty Mutineer::StatementLines.in_pattern_lines(def_node, source.index(snippet)), snippet
+    end
+    assert_empty Mutineer::StatementLines.in_pattern_lines(nil, 0)
   end
 
   # #289: Ruby counts only the block opener of a call split across lines in a

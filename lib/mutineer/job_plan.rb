@@ -894,6 +894,8 @@ module Mutineer
     # code of the statement that runs only sometimes (the right side of a
     # multi-line `a && b`, #254), and a first or last line that holds other
     # code (the opener of a one-line block, #289), but never the `def` line.
+    # A mutant in the pattern or guard of an `in` clause also gets the tests of
+    # its `case` ({StatementLines.in_pattern_lines}).
     # Those tests may not have run the mutant, so the answer is
     # `[:maybe, abs_test_paths]`. {selection_verdict} keeps a survivor that
     # the probe saw run, and leaves one it did not see as no_coverage (#345).
@@ -919,19 +921,16 @@ module Mutineer
       line   = Parser.line_at(source, mutation.start_offset)
       chosen = coverage_map.tests_for(source_file, line)
       kind   = :run
-      if !chosen.empty? && subject
-        # The line of an `in` clause does not count for each test that ran its guard.
-        lines = StatementLines.in_pattern_lines(subject.def_node, source, mutation.start_offset)
-        chosen |= lines.flat_map { |l| coverage_map.tests_for(source_file, l) }
-      elsif subject
+      if subject
+        tests_on = ->(lines) { lines.flat_map { |l| coverage_map.tests_for(source_file, l) }.uniq }
         # A multi-line statement has a count on one of its lines only.
-        lines = StatementLines.for(subject.def_node, source, mutation.start_offset)
-        chosen = lines.flat_map { |l| coverage_map.tests_for(source_file, l) }.uniq
+        chosen = tests_on.call(StatementLines.for(subject.def_node, source, mutation.start_offset)) if chosen.empty?
         if chosen.empty?
-          lines = StatementLines.for(subject.def_node, source, mutation.start_offset, loose: true)
-          chosen = lines.flat_map { |l| coverage_map.tests_for(source_file, l) }.uniq
+          chosen = tests_on.call(StatementLines.for(subject.def_node, source, mutation.start_offset, loose: true))
           kind = :maybe
         end
+        # An `in` clause does not count for each test that ran its guard.
+        chosen |= tests_on.call(StatementLines.in_pattern_lines(subject.def_node, mutation.start_offset))
       end
       if chosen.empty?
         # Method BODY range, not the whole def: the def/end lines are "covered" at

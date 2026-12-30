@@ -81,6 +81,20 @@ class ContinuationSurvivorTest < Minitest::Test
     assert_equal [:killed], agg.results.map(&:status)
   end
 
+  # The boundary test is on no line of the clause in each of these shapes, so
+  # it must come from the lines of the `case`.
+  def test_a_guard_of_any_shape_runs_the_tests_that_did_not_match_it
+    source = File.expand_path("fixtures/guard_shapes.rb", __dir__)
+    match, boundary = %w[match boundary].map { |name| File.expand_path("fixtures/guard_shapes_#{name}_test.rb", __dir__) }
+    %w[reload redefine].each do |strategy|
+      { [match] => "survived", [match, boundary] => "killed" }.each do |tests, status|
+        rows = run_suite(tests, strategy, [source], %w[comparison]).results.to_h { |r| [r.subject.name, r.status.to_s] }
+        assert_equal({ parenthesised: status, parenthesised_above_its_body: status, block_on_the_next_line: status,
+                       endless: status }, rows, "#{strategy} #{tests.size}")
+      end
+    end
+  end
+
   # The class body calls the continuation. That load is cleared before the
   # tests. A test that never enters the expression stays no_coverage. A test
   # that enters it during the test is survived.
@@ -369,7 +383,7 @@ class ContinuationSurvivorTest < Minitest::Test
   end
 
   def run_suite(test, strategy, sources = [SOURCE], operators = %w[comparison arithmetic])
-    config = Mutineer::Config.new(sources: sources, tests: [test], operators: operators,
+    config = Mutineer::Config.new(sources: sources, tests: Array(test), operators: operators,
                                   cache_dir: Dir.mktmpdir("mutineer-cache"), project_root: ROOT,
                                   strategy: strategy)
     aggregate, = Mutineer::Runner.execute(config)

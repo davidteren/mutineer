@@ -386,6 +386,17 @@ class ClassMacroLoadTest < Minitest::Test
             end
           end
           TABLE = [any([0]), any([1])].freeze
+
+          def self.lines(value)
+            case value
+            in Integer => n if 1 < n && [n].any? { |m|
+              m.positive? }
+              :yes
+            else
+              :no
+            end
+          end
+          ROW = [lines(1), lines(2)].freeze
         end
       RUBY
       "test/guarded_test.rb" => <<~RUBY
@@ -395,13 +406,14 @@ class ClassMacroLoadTest < Minitest::Test
         class GuardedTest < Minitest::Test
           def test_table
             assert_equal %i[no yes], Guarded::TABLE
+            assert_equal %i[no yes], Guarded::ROW
           end
         end
       RUBY
     ) do |root|
       rows, = run_rows(sources: ["lib/guarded.rb"], tests: ["test/guarded_test.rb"], boot: nil,
                        strategy: "redefine", operators: %w[comparison], root: root)
-      assert_equal({ "comparison >" => "ran_at_load" }, rows)
+      assert_equal({ "comparison >" => "ran_at_load", "comparison <" => "ran_at_load" }, rows)
     end
   end
 

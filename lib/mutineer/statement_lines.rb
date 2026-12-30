@@ -43,21 +43,26 @@ module Mutineer
     end
 
     # The lines of the `case` when `offset` is in the pattern or guard of an
-    # `in` clause. A line there can count without every test that ran it: Ruby
-    # counts `in [n] if n > 0 then x` only when `x` runs, so a test that the
-    # guard turned away is on the `case` lines only.
+    # `in` clause. Ruby counts no line for a guard whose body is on the next
+    # line. It counts `in [n] if n > 0 then x` only when `x` runs, so a test
+    # that the guard turned away is on the `case` lines only. Prism marks a
+    # guard, and each statement in parentheses in it, as a statement, so {for}
+    # stops there. For a `case` in a guard, the outer `case` gives the lines.
     #
     # @param def_node [Prism::DefNode] the method that holds the position.
-    # @param source [String] the source text of the file.
     # @param offset [Integer] byte offset of the position.
-    # @return [Array<Integer>] empty when `offset` is not in an `in` pattern.
-    def self.in_pattern_lines(def_node, source, offset)
+    # @return [Array<Integer>] the lines of the statement that holds the
+    #   `case`, never the `def` line. Empty when `offset` is not in an `in` pattern.
+    def self.in_pattern_lines(def_node, offset)
       return [] unless def_node&.body
 
       path = path_to(def_node.body, offset) || []
-      return [] unless path.each_cons(2).any? { |node, child| node.is_a?(Prism::InNode) && child.equal?(node.pattern) }
+      clause = path.each_cons(2).find_index { |node, child| node.is_a?(Prism::InNode) && child.equal?(node.pattern) }
+      return [] unless clause
 
-      self.for(def_node, source, offset, loose: true)
+      # An endless def's body is not marked as a statement: take the `case`.
+      statement = path[0...clause].reverse_each.find(&:newline?) || path[clause - 1]
+      (statement.location.start_line..last_line(statement)).to_a - [def_node.location.start_line]
     end
 
     # Lines of the statement that {for} drops because they share the line with
@@ -97,38 +102,21 @@ module Mutineer
     # @param conditional [Boolean] drop code that runs only sometimes.
     # @param upto [Integer, nil] end offset of a mutant: a statement that lies
     #   whole in `offset...upto` is the statement, not a branch inside it.
-    # @param guards [Boolean] take a `case`/`in` guard for a statement, as Prism does.
     # @return [Prism::Node, nil]
-    def self.statement_at(def_node, offset, conditional:, upto: nil, guards: false)
+    def self.statement_at(def_node, offset, conditional:, upto: nil)
       return nil unless def_node&.body
 
       path = path_to(def_node.body, offset) || []
       # A mutant that replaces a whole statement changes that statement, not a branch inside it (#589).
       cut = upto && path.index { |n| n.newline? && n.location.start_offset >= offset && n.location.end_offset <= upto }
       path = path[0..cut] if cut
-      index = (path.size - 1).downto(0).find { |i| path[i].newline? && (guards || !guard_part?(path, i)) }
+      index = path.rindex(&:newline?)
       return nil unless index
       return nil if conditional && conditional_code?(path, index)
 
       path[index]
     end
     private_class_method :statement_at
-
-    # Whether the node at `index` is a `case`/`in` guard (`in p if c`) or its
-    # pattern. Prism marks both as statements, but Ruby counts no line for
-    # them: the statement is the `case`.
-    #
-    # @param path [Array<Prism::Node>] nodes from the method body down to the offset.
-    # @param index [Integer] index of the node on `path`.
-    # @return [Boolean]
-    def self.guard_part?(path, index)
-      guard = lambda do |i|
-        i.positive? && path[i - 1].is_a?(Prism::InNode) && path[i].equal?(path[i - 1].pattern) &&
-          (path[i].is_a?(Prism::IfNode) || path[i].is_a?(Prism::UnlessNode))
-      end
-      guard.call(index) || (index >= 2 && guard.call(index - 2))
-    end
-    private_class_method :guard_part?
 
     # Whether the statement at `index` runs only sometimes when its parent runs.
     #
@@ -221,8 +209,7 @@ module Mutineer
     # @param offset [Integer] byte offset of the call.
     # @return [Array<Integer>]
     def self.call_statement_lines(def_node, source, offset)
-      # The line of a guard that ran at load is the only sign that a block in it did.
-      statement = statement_at(def_node, offset, conditional: true, guards: true)
+      statement = statement_at(def_node, offset, conditional: true)
       return [] unless statement
 
       location = statement.location
