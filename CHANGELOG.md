@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format is based on
   Under Mutineer, setting `DATABASE_URL` in a Ractor other than the main one raised `Ractor::IsolationError`, so the clean check failed. A URL set there is not recorded for the redaction. A URL that a signal handler set while the main thread set another one could get lost, and its password was then not hidden.
 - **A bare `exit!` under the output filter now exits with status 1, and `Kernel.exit!` and `Process.exit!` flush buffered output before exiting.**
   The output filter's `exit!` hook defaulted the status argument to `true` (status 0) instead of Ruby's `false` (status 1), and wrapped only `Kernel#exit!`. The hook now forwards arguments unchanged and wraps `Kernel#exit!`, `Kernel.exit!`, and `Process.exit!`. A mutant that ends its test process with a bare `exit!` no longer counts as survived, so a score can rise.
+- **`mutineer triage --version` and `mutineer init --version` print the version and exit 0 (#796).**
+  Both commands stopped with exit 1 and no version. They now match `mutineer run --version`.
 
 ## [1.14.0] - 2026-12-23
 
