@@ -394,9 +394,9 @@ class DaemonBackendContractTest < Minitest::Test
       end
     end
 
-    # The last element: no clean check ran before the fallback (#733).
-    assert_equal [nil, 1, nil, true], results[true]
-    assert_equal [nil, 4, nil, true], results[false]
+    # The last element: the deadline of the check a worker must run (#733).
+    assert_equal [nil, 1, nil, 600], results[true]
+    assert_equal [nil, 4, nil, 600], results[false]
     assert_includes err, "daemon coverage map unavailable"
     assert_equal 1, err.scan("could not list this app's databases (the first daemon did not boot); " \
                              "Mutineer runs one worker.").size
@@ -528,7 +528,7 @@ class DaemonBackendContractTest < Minitest::Test
         flagged = false
         _out, err = capture_io do
           map = Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {},
-                                             on_unchecked: -> { flagged = true })
+                                             on_unchecked: ->(_measured) { flagged = true })
           assert map.nil? || map.fallback?, client.inspect
         end
         assert_equal unchecked, flagged, client.inspect
@@ -537,13 +537,17 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
-  # #733: prepare_run flags a build whose daemon died (no coverage reply) as
-  # unchecked, and a build with a map as checked.
+  # #733: prepare_run gives a build whose daemon died (no coverage reply) the
+  # deadline of the worker's check, and a build with a map none. A failed
+  # capture uses the daemon's measured deadline when it is the longer one (#758).
   def test_prepare_run_flags_a_build_with_no_reply_as_unchecked
     Dir.mktmpdir("mutineer-prepare") do |root|
-      config = Mutineer::Config.new(sources: [], tests: [], project_root: root, framework: "minitest")
-      { nil => true, { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] } => false }
-        .each do |reply, unchecked|
+      config = Mutineer::Config.new(sources: [], tests: [], project_root: root, framework: "minitest",
+                                    capture_timeout: 5)
+      failed = { "map" => {}, "failed_test_files" => ["test/a_test.rb"] }
+      { nil => 25, { "map" => { "app/order.rb:1" => ["test/order_test.rb"] }, "failed_test_files" => [] } => nil,
+        failed.merge("fallback_clean_timeout" => 44) => 44, failed.merge("fallback_clean_timeout" => 5) => 25, failed => 25 }
+        .each do |reply, seconds|
           client = Object.new
           client.define_singleton_method(:start) { self }
           client.define_singleton_method(:databases) { nil }
@@ -557,7 +561,7 @@ class DaemonBackendContractTest < Minitest::Test
               result = Mutineer::DaemonBackend.send(:prepare_run, config, [], 1, {})
             end
           end
-          assert_equal unchecked, result[3], reply.inspect
+          seconds.nil? ? assert_nil(result[3], reply.inspect) : assert_equal(seconds, result[3], reply.inspect)
         end
     end
   end
@@ -569,24 +573,24 @@ class DaemonBackendContractTest < Minitest::Test
       map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
                                            narrowed_clean_failed: %w[test/a_test.rb])
       { 1 => :run_serial, 2 => :run_parallel }.each do |count, path|
-        [true, false].each do |unchecked|
+        [44, nil].each do |seconds|
           seen = nil
           Mutineer::JobPlan.stub(:collect_jobs, [jobs, [], source_map, {}]) do
-            Mutineer::DaemonBackend.stub(:prepare_run, [map, count, nil, unchecked]) do
+            Mutineer::DaemonBackend.stub(:prepare_run, [map, count, nil, seconds]) do
               Mutineer::DaemonBackend.stub(path, ->(*, clean_check:) { seen = clean_check; [] }) do
                 _aggregate, _map, extras = Mutineer::DaemonBackend.execute(config, [])
                 assert_equal %w[test/a_test.rb], extras[:narrowed_clean_failed]
               end
             end
           end
-          assert_equal unchecked, seen, "#{path} unchecked: #{unchecked}"
+          seconds.nil? ? assert_nil(seen, path) : assert_equal(seconds, seen, path)
         end
       end
     end
   end
 
   # #733: with clean_check, both paths run every kept test unmutated on the
-  # first worker before any mutant, at five capture timeouts (#736). A red,
+  # first worker before any mutant, with the deadline it gets. A red,
   # timed-out or errored check stops the run before any mutant runs.
   def test_an_unchecked_fallback_runs_the_clean_check_before_any_mutant
     with_jobs do |jobs, config, source_map|
@@ -611,7 +615,7 @@ class DaemonBackendContractTest < Minitest::Test
             timing = { clean_check_seconds: 100.0 } # the build's own check (#758)
             run = lambda do
               Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
-                Mutineer::DaemonBackend.send(path, *args, nil, timing, clean_check: true)
+                Mutineer::DaemonBackend.send(path, *args, nil, timing, clean_check: 15)
               end
             end
             if message
@@ -1135,6 +1139,7 @@ class DaemonBackendContractTest < Minitest::Test
     def cmap.failed_clean_details = {}
     def cmap.clean_timeouts = { "combined suite" => 241 }
     def cmap.clean_check_seconds = 0.5
+    def cmap.fallback_clean_timeout = 44
     def cmap.narrowed_clean_failed = %w[a_test.rb b_test.rb]
     def cmap.load_lines = []
     def cmap.load_methods = []
@@ -1146,6 +1151,8 @@ class DaemonBackendContractTest < Minitest::Test
     assert_in_delta 0.5, reply["clean_check_seconds"]
     # #728: and the narrowed set that failed while the wide set passed.
     assert_equal %w[a_test.rb b_test.rb], reply["narrowed_clean_failed"]
+    # #758: and the deadline for a worker's check of every --test file.
+    assert_equal 44, reply["fallback_clean_timeout"]
   ensure
     server&.instance_variable_set(:@cfg, nil)
   end

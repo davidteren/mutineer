@@ -3176,6 +3176,7 @@ class CoverageMapTest < Minitest::Test
     assert_equal 181, map.send(:combined_clean_timeout, %w[a_test.rb b_test.rb])
     assert_equal 120, map.send(:combined_clean_timeout, %w[a_test.rb])
     assert_equal 120, map.send(:combined_clean_timeout, %w[new_test.rb])
+    assert_equal 600, map.fallback_clean_timeout, "at least five capture timeouts (#736)"
   end
 
   def test_combined_clean_check_records_a_timeout_not_a_failure
