@@ -1100,7 +1100,8 @@ module Mutineer
     # or a set of operator symbols. `reason` is the text after `--`, or nil.
     # A bare marker disables every operator on that line; `disable-line a, b`
     # or `disable-line: a, b` only the listed operators. Other text after the
-    # marker leaves the whole line disabled, with a warning. After a colon,
+    # marker leaves the whole line disabled, with a warning when the comment
+    # follows code. After a colon,
     # that includes a list that names no known operator, which is prose more
     # often than a typo. Block-form disable/enable ranges are
     # intentionally not supported. Only a real `#` comment counts: Prism lists
@@ -1132,7 +1133,10 @@ module Mutineer
         # is a bare marker, not an empty list that silences nothing.
         ops = nil if ops&.empty?
         ops = nil if m[1]&.include?(":") && ops&.none? { |o| MutatorRegistry::ALL.key?(o) }
-        if ops.nil? && head.sub(/\A.*?disable-line/m, "").match?(/\A[\s,:]*[^\s,:#]/)
+        # A comment on its own line has no mutant, so prose there that quotes the marker is not warned about.
+        column = comment.location.start_column
+        own_line = source.byteslice(comment.location.start_offset - column, column).b.strip.empty?
+        if ops.nil? && !own_line && head.sub(/\A.*?disable-line/m, "").match?(/\A[\s,:]*[^\s,:#]/)
           warn "mutineer: the text after disable-line at #{file}:#{line} is not an operator list, so every operator " \
                "is disabled on that line; write `disable-line comparison`, with a reason after --"
         end

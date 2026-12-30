@@ -172,6 +172,21 @@ class EquivalentMutantTest < Minitest::Test
     end
   end
 
+  # A comment on its own line has no mutant. A doc comment that quotes the
+  # marker, as lib/mutineer/result.rb does, must not warn.
+  def test_prose_that_quotes_the_marker_on_its_own_line_does_not_warn
+    src = "  # inline `# mutineer:disable-line` comment\n# mutineer:disable-line(x)\nb\n"
+    _, err = capture_io { Mutineer::JobPlan.suppress_map(src, "x.rb") }
+    assert_empty err
+  end
+
+  # An invalid byte before the comment must not stop the check for code there.
+  def test_an_invalid_byte_before_a_trailing_marker_still_warns
+    src = "a = \"\xff\" # mutineer:disable-line(x)\n".b.force_encoding("UTF-8")
+    _, err = capture_io { Mutineer::JobPlan.suppress_map(src, "x.rb") }
+    assert_includes err, "x.rb:1 is not an operator list"
+  end
+
   def test_a_bare_marker_with_only_punctuation_or_a_second_comment_does_not_warn
     ["disable-line", "disable-line:", "disable-line -- why", "disable-line # rubocop:disable Lint/Void"].each do |marker|
       map = nil
