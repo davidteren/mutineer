@@ -65,24 +65,26 @@ module Mutineer
     end
 
     # Returns the diff text that {parse} reads for one source file. That is
-    # {path_diff} of the file, except for a symlink in the index: git records
-    # its target path, not the code, so the diff of the real file gives the
-    # lines. When `ref` does not hold a link on the way to that file as it is now,
-    # every line is new ({changed_link?}).
+    # {path_diff} of the file, except when the index holds the file and a
+    # symlink is on the way to it: git records a link as its target path, and
+    # reads no path beyond one. Then the diff of the real file gives the lines.
+    # When `ref` does not hold one of those links as it is now, every line is
+    # new ({changed_link?}).
     #
     # @param ref [String] git ref to diff against.
     # @param abs_file [String] absolute path of the source file.
     # @param project_root [String] repository root for `git -C`.
     # @return [String] diff text, or `""` as {path_diff} returns it.
     def git_diff(ref, abs_file, project_root)
-      unless File.symlink?(abs_file) && File.exist?(abs_file) && indexed?(abs_file, project_root)
-        return path_diff(ref, abs_file, project_root)
-      end
+      links = File.exist?(abs_file) ? links_to(abs_file) : []
+      return path_diff(ref, abs_file, project_root) if links.empty? || !indexed?(abs_file, project_root)
+
       top, = Open3.capture3("git", "-C", project_root, "rev-parse", "--show-toplevel", binmode: true)
       top = top.delete_suffix("\n")
-      return new_file_diff(abs_file) if links_to(abs_file).any? { |link| changed_link?(ref, link, top) }
+      return new_file_diff(abs_file) if links.any? { |link| changed_link?(ref, link, top) }
 
-      path_diff(ref, File.realpath(abs_file), project_root, name: "#{abs_file} (a link)")
+      name = File.symlink?(abs_file) ? "#{abs_file} (a link)" : abs_file
+      path_diff(ref, File.realpath(abs_file), project_root, name: name)
     end
 
     # The symlinks the system follows to open a file, each as a path with no
@@ -122,16 +124,21 @@ module Mutineer
     #
     # @param ref [String] git ref to compare with.
     # @param link [String] absolute path of the link, as {links_to} gives it.
-    # @param top [String] real path of the repository's top folder, which can be above the project.
+    # @param top [String] the repository's top folder, which can be above the project.
     # @return [Boolean]
     def changed_link?(ref, link, top)
-      # The real path also corrects the letter case on a disk that ignores it.
-      path = File.join(File.realpath(File.dirname(link)), File.basename(link)).b
-      prefix = File.join(top, "").b
-      return false unless path.start_with?(prefix)
+      folder = File.realpath(File.dirname(link)) # the letter case on disk, as git records it
+      parts = [File.basename(link)]
+      # Compare folders, not names: macOS can spell one accented name in two ways.
+      until File.identical?(folder, top)
+        return false if folder == File.dirname(folder)
 
+        parts.unshift(File.basename(folder))
+        folder = File.dirname(folder)
+      end
+      path = parts.map(&:b).join("/")
       blob, = Open3.capture3("git", "-C", top, "hash-object", "--stdin", stdin_data: File.readlink(link), binmode: true)
-      entry, = Open3.capture3("git", "-C", top, "ls-tree", "-z", ref, "--", path.delete_prefix(prefix), binmode: true)
+      entry, = Open3.capture3("git", "--literal-pathspecs", "-C", top, "ls-tree", "-z", ref, "--", path, binmode: true)
       !entry.start_with?("120000 blob #{blob.chomp}\t") # 120000 is git's mode for a symlink
     end
 

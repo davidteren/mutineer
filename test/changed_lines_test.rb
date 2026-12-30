@@ -395,14 +395,34 @@ class ChangedLinesTest < Minitest::Test
   end
 
   # `current` was a tracked folder, so the index still lists the files in it.
-  def test_git_diff_of_a_link_through_a_folder_replaced_by_a_link_marks_every_line_changed
-    in_repo do |root|
-      linked_through_current(root)
-      assert_equal Set.new, CL.parse(CL.git_diff("HEAD", File.join(root, "x.rb"), root))
+  # A source below it is named with no link of its own, and git shows it as deleted.
+  def test_git_diff_through_a_folder_replaced_by_a_link_marks_every_line_changed
+    %w[x.rb current/x.rb].each do |source|
+      in_repo do |root|
+        linked_through_current(root)
+        assert_equal Set.new, CL.parse(CL.git_diff("HEAD", File.join(root, source), root)), source
 
-      FileUtils.rm_r(File.join(root, "current"))
-      File.symlink("v2", File.join(root, "current"))
-      assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", File.join(root, "x.rb"), root))
+        FileUtils.rm_r(File.join(root, "current"))
+        File.symlink("v2", File.join(root, "current"))
+        assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", File.join(root, source), root)), source
+      end
+    end
+  end
+
+  # macOS keeps the accent of this folder name as its own character, and git
+  # reports the folder with the joined form, so the two names differ in bytes.
+  def test_git_diff_of_a_retargeted_link_in_a_folder_with_a_decomposed_name_marks_every_line_changed
+    in_repo do |outer|
+      root = File.join(outer, "cafe\u0301")
+      Dir.mkdir(root)
+      git(root, "init", "-q")
+      linked_through_current(root)
+      link = File.join(root, "x.rb")
+      assert_equal Set.new, CL.parse(CL.git_diff("HEAD", link, root))
+
+      File.delete(link)
+      File.symlink("v2/x.rb", link)
+      assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", link, root))
     end
   end
 
