@@ -225,6 +225,8 @@ class RunnerDaemonTest < Minitest::Test
   # --daemon. In-process Rails needs the fixture's own bundle, so this runs
   # `mutineer` there, as bin/dogfood does.
   def test_load_path_flag_gives_the_same_verdicts_in_process_and_in_the_daemon
+    # The whole environment of the child: without unsetenv_others a key left out
+    # here is inherited, such as the BUNDLE_LOCKFILE that `bundle exec` sets.
     env = ENV.to_h.reject { |key, _| key.start_with?("BUNDLE_", "BUNDLER_", "GEM_") || %w[RUBYOPT RUBYLIB].include?(key) }
     env["BUNDLE_GEMFILE"] = File.join(APP, "Gemfile")
     reports = %w[--no-daemon --daemon].to_h do |backend|
@@ -234,7 +236,7 @@ class RunnerDaemonTest < Minitest::Test
           env, "bundle", "exec", "mutineer", "run", "app/models/order.rb", "--test",
           "extra_tests/load_path_probe_test.rb", "--rails", backend, "--strategy", "reload",
           "-I", "extra_load_path", "--cache-dir", File.join(dir, "cache"), "--format", "json", "--output", report,
-          chdir: APP
+          chdir: APP, unsetenv_others: true
         )
         assert_equal 0, status.exitstatus, "#{backend}: #{err}"
         doc = JSON.parse(File.read(report))
