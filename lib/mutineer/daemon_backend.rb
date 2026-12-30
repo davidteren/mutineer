@@ -666,10 +666,9 @@ module Mutineer
     # the subject/mutation/id. Shared body of both daemon paths, so `--jobs 1` and
     # `--jobs N` classify an identical fault identically.
     #
-    # Error model, in one place because both paths call this: a crash while running
-    # ONE mutant is {DaemonClient}'s business: it respawns and answers `"error"`.
-    # Nothing is caught here on purpose — anything reaching this far is either
-    # {DaemonBootError}, which must end the run, or a defect, which must stay visible.
+    # On a crash during a mutant, {DaemonClient} respawns and answers `"error"`.
+    # A {ReachProbe::SentinelError} here also affects just that mutant.
+    # {DaemonBootError} and unexpected exceptions must end the run.
     #
     # @param job [Array(Mutineer::Subject, Mutineer::Mutation, String)] the work item.
     # @param req_id [Integer] request id (echoed back for IPC ordering safety).
@@ -702,18 +701,21 @@ module Mutineer
           sel && sel[0] == :maybe ? Result.no_coverage : Result.unplaceable
         else
           # Same probe as in-process (#345, #493): the daemon child loads this text.
-          candidate = JobPlan.stored_block_candidate?(sel && sel[0], subject.file, mutation, subject, source,
-                                                      coverage_map)
-          sentinel = (sel && sel[0] == :maybe) || candidate ? ReachProbe.sentinel : nil
-          reach_key = sentinel && ReachProbe.reach_key
+          kind = sel && sel[0]
+          candidate = JobPlan.stored_block_candidate?(kind, subject.file, mutation, subject, source, coverage_map)
+          cache_dir = File.expand_path(config.cache_dir, config.project_root)
           begin
+            if kind == :maybe || candidate
+              reach_path = ReachProbe.sentinel(cache_dir)
+              reach_key = ReachProbe.reach_key
+            end
             # The same text as in-process (Runner.run): a hook-block def placed
             # (#297), a live superclass kept (#492, #512, #503).
             # The daemon child writes the placement record, and this process
             # reads it after the reply (#712).
-            placement = JobPlan.placement_record(subject, File.expand_path(config.cache_dir, config.project_root))
+            placement = JobPlan.placement_record(subject, cache_dir)
             code, hook_def = JobPlan.reload_code(mutated, mutation, subject, source,
-                                                 reach_path: sentinel&.path, reach_key: reach_key,
+                                                 reach_path: reach_path, reach_key: reach_key,
                                                  placement_path: placement)
             payload = { "code" => code, "source_file" => File.expand_path(subject.file, config.project_root) }
             if hook_def
@@ -722,8 +724,8 @@ module Mutineer
             # #479: Runner.execute set the log for this run; the child appends to it.
             payload["callback_growth_log"] = ReloadGuards.callback_growth_log if ReloadGuards.callback_growth_log
             # The daemon clears these after load and before tests (#345).
-            if sentinel
-              payload["reach_path"] = sentinel.path
+            if reach_path
+              payload["reach_path"] = reach_path
               payload["reach_key"] = reach_key
             end
             started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -736,18 +738,17 @@ module Mutineer
             details = client.last_cause if verdict == "error"
             loaded = JobPlan.load_verdict(result_for(verdict, details), subject.file, mutation, subject, source,
                                            coverage_map)
-            # A :maybe survivor the probe saw run counts; one it did not stays
-            # no_coverage, as in-process (#254, #345).
-            reached = ReachProbe.reached?(sentinel)
-            selected = JobPlan.selection_verdict(sel && sel[0], loaded, reached: reached)
-            # A survivor in a block whose call ran at load, whose mutated
-            # expression did not return in a test, as in-process (#493). No
-            # conclusive probe in the sent text means no change.
-            stored = JobPlan.stored_block_verdict(selected, candidate: candidate, reached: reached,
-                                                            probed: candidate && ReachProbe.conclusive?(payload["code"], reach_key))
-            JobPlan.placement_verdict(sel && sel[0], stored, subject, placement)
+            # A :maybe survivor needs the file (#345). A stored block needs
+            # it only if the probe in the sent text can decide (#493).
+            probed = candidate && ReachProbe.conclusive?(payload["code"], reach_key)
+            reached = loaded.survived? && (kind == :maybe || probed) && ReachProbe.reached?(reach_path)
+            selected = JobPlan.selection_verdict(kind, loaded, reached: reached)
+            stored = JobPlan.stored_block_verdict(selected, candidate: candidate, probed: probed, reached: reached)
+            JobPlan.placement_verdict(kind, stored, subject, placement)
+          rescue ReachProbe::SentinelError => error
+            Result.error(error.message)
           ensure
-            ReachProbe.close_sentinel(sentinel)
+            FileUtils.rm_f(reach_path) if reach_path
             FileUtils.rm_f(placement) if placement
           end
         end

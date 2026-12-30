@@ -75,11 +75,11 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 | `declined_by_operator` | object | The same count per operator name, operator name => int, only operators above zero, keys sorted. `{}` when none. Additive key (schema `1.9`, #291). |
 | `subjects` | int \| null | Methods found in the run's sources, each counted once. Methods, not mutants, so not in `total`. `--fail-fast` does not narrow it: it counts every method found, while `total` omits unscheduled mutants, so the two are not one denominator. `--since` keeps methods whose `def` intersects the diff, matching `unmutated_subjects` (#420). `null` only when a program calls the reporter without both method counts (one alone counts as none); the CLI always fills both. Additive key (schema `1.10`, #386). |
 | `unmutated_subjects` | int \| null | Methods the selected operators gave no mutant, an empty method included. `unmutated_subjects[]` below lists them. Decided before the run, so `--fail-fast` does not narrow it. `--since` keeps methods whose `def` intersects the diff (#420). `null` when `subjects` is `null`. Additive key (schema `1.10`, #386). |
-| `errored` | int | Mutants whose run crashed, or whose first failed Minitest test or RSpec example had a database connection or lock error (excluded). Each one is in `no_verdict[]` with `status` `"error"`. |
+| `errored` | int | Mutants whose run crashed, whose first failed Minitest test or RSpec example had a database connection or lock error, or whose reach probe file Mutineer could not create or check when needed (#781). Excluded from the score. Each one is in `no_verdict[]` with `status` `"error"`. |
 | `timeout` | int | Mutants whose run exceeded the per-mutant timeout, or whose in-process worker hung outside the test run and was stopped (excluded). |
 | `ignored` | int | Mutants suppressed via `# mutineer:disable-line` or `.mutineer.yml` `ignore:` (excluded). Under `--since`, only those on changed lines. |
 | `dropped` | int | Repeats of a kept mutant that were not run (#159, #275). Two edits on one line that produce the same source count once. The same mutated source on two start lines stays as two mutants, and `--since` keeps each by its own start line. Not in `total` and not in the score. Each id is on the kept mutant's `copies`. Count each dropped copy once. The same `copies` list is repeated when one mutant is in two arrays: an uncapturable mutant is in `uncapturable[]` and `no_verdict[]`, and a new baseline survivor is in `survivors[]` and `baseline.new_survivors[]`. Summing `copies` across every array counts those ids twice. `--since` and `--only` narrow the count. `--fail-fast` counts only copies of mutants in this report. A mutant that did not re-parse has no row, so its repeats are not counted. Additive key (schema `1.10`, #374). |
-| `attempted` | int | Mutants actually run: `killed + survived + no_verdict`. **Not** `total` — no-coverage, skipped and ignored mutants are not counted as attempted (a #254 or #289 no-coverage mutant did run its statement's tests; #345 keeps it no-coverage only when the mutated expression did not return during a test, or reload did not place it, #712). An `unplaceable` mutant is not attempted either, also when reload ran its tests first (#712). |
+| `attempted` | int | `killed + survived + no_verdict`. This includes a failure to create the reach probe file before the tests start (#781). It excludes `skipped_invalid`, `ignored`, `ran_at_load`, `no_coverage` and `unplaceable`. A later-line mutant (#254, #289) can run its statement's tests and still count as `no_coverage` if the probe did not see the mutated expression return during a test (#345). A mutant that reload did not place can also run tests and count as `no_coverage` or `unplaceable` (#712). |
 | `no_verdict` | int | Attempted mutants that produced no verdict: `errored + timeout + uncapturable`. The completeness gate is `no_verdict / attempted`. |
 | `score` | float \| null | `killed / (killed + survived) * 100`, rounded. **`null`** when the denominator is empty (no covered mutants) — never `0.0`. |
 | `scoped` | bool | `true` when the run was diff-scoped (`--since`): the score covers only the changed-line mutants, so it is not comparable to a full-run score. A scoped CURRENT run skips `--baseline`'s score-drop check (new-survivor detection still applies); a scoped report is REFUSED as a baseline (exit 2) because survivors outside its diff would read as new regressions. Additive key (absent in reports from older versions; treat absent as `false`). |
@@ -469,6 +469,16 @@ Filter on `status` `"error"` for the errored mutants: their count equals `summar
 `details` carries the cause where there is one. For `"error"` that is the failure. For
 `"timeout"` and `"uncapturable"` it is `null`, because the status is the whole story.
 
+In coverage-guided runs, both in-process strategies and `--daemon` can use a reach probe for a mutant
+on a later line of a statement (#345) or in a block whose call ran at load (#493). `--test-command` uses no
+reach probe. The parent reports `"error"` for either of these probe failures (#781).
+
+- If Mutineer cannot create the probe file before the fork or daemon request, `details` starts with
+  `could not create the reach probe in the cache folder` and `seconds` is `null`.
+- If the parent cannot check the file for a survivor whose verdict needs it, `details` starts with
+  `could not check the reach probe in the cache folder`. The mutant keeps its run time. A kill needs no
+  check. A stored-block survivor needs the check only when its probe is conclusive.
+
 When the mutant's child raised (under `reload`, `redefine` or the daemon), `details` is one line:
 `Class: first non-blank line of the message`, or the class alone when the message is blank, at
 most 500 characters (a longer line is cut and ends in `...`). Example:
@@ -506,9 +516,10 @@ other secrets too, so treat the report like a log. A message
 can also hold an object address or a temporary file name, so `details` of an errored mutant can differ
 between two runs with the same verdicts.
 
-A failure before the mutant could be forked has no subject or mutation, so `subject`, `file`, `line`,
-`operator`, `token`, `id` and `diff` are `null` on that entry. It has no change to apply or to run again. It still appears, because the counts must reconcile — but that means `id`
-is not a reliable join key here, unlike in `survivors[]` and `ignored[]`.
+A probe creation error keeps the mutant's subject, location, `id` and `diff` (#781). When a result has
+neither a subject nor a mutation, `subject`, `file`, `line`, `operator`, `token` and `diff` are `null`.
+The entry still counts toward `summary.no_verdict`. A missing `id` is `null`, so `id` is not a reliable
+join key here, unlike in `survivors[]` and `ignored[]`.
 
 Uncapturable mutants appear both here and in `uncapturable[]`, which stays for consumers that already
 read it.
@@ -572,8 +583,8 @@ prints the same list as `no mutants:` lines.
 
 ### `matrix` (object, only with `--matrix`)
 
-Which tests kill which mutants. A `--matrix` run runs every test in each mutant's covering files, so a
-mutant's row names every test that kills it. Coverage is recorded per test file, and a test that never runs
+Which tests kill which mutants. With `--matrix`, each mutant's covering files determine which tests to
+run. A complete row names every test that killed the mutant. Coverage is per file, and a test that never runs
 the mutated line cannot kill the mutant. Added in schema `1.5` and absent without the flag. The block never
 changes `summary`, the score or the exit code.
 
@@ -590,9 +601,13 @@ matcher, so its `name` can change with the mutant; the report keeps the name the
 |-----|------|---------|
 | `complete` | bool | True when every row is complete. When false, a test in `blind[]` may have killed a mutant whose row is incomplete. |
 | `tests[]` | array | Every test that ran against at least one mutant: `{ file, name, id, kills }`, sorted by `file`, `name`, then `id`. `kills` counts the mutants the test killed. Rows refer to a test by its index here. |
-| `mutants[]` | array | One row per mutant that ran: `{ subject, file, line, operator, id, status, killed_by, ran, complete }`, sorted by `(file, line, operator, id)`. `killed_by` holds indexes into `tests[]`, and `ran` counts the tests that ran against the mutant. No-coverage, uncapturable, unplaceable, skipped and ignored mutants have no row: they never ran, or they ran and have no verdict (a `no_coverage` or `unplaceable` found after the run, #254, #712). A `ran_at_load` mutant has a row when it ran (a survivor reclassified after the run), and none when it was classified before. |
+| `mutants[]` | array | Each row has the form `{ subject, file, line, operator, id, status, killed_by, ran, complete }`, sorted by `(file, line, operator, id)`. `killed_by` holds indexes into `tests[]`, and `ran` counts the tests that ran against the mutant. No-coverage, uncapturable, unplaceable, skipped and ignored mutants have no row: they never ran, or they ran and have no verdict (a `no_coverage` or `unplaceable` found after the run, #254, #712). A `ran_at_load` mutant has a row when it ran (a survivor reclassified after the run), and none when it was classified before. |
 | `blind[]` | array | `{ file, name, id }`: tests that ran in at least one complete row and killed no mutant in any row. |
 | `redundant[]` | array | `{ file, name, id }`: tests that killed at least one mutant, where each mutant they killed has another killer. |
+
+If the parent cannot create a reach probe file, the row has `status: "error"`, `ran: 0`, `killed_by: []`
+and `complete: false` (#781). If the parent cannot check the file after the tests, the status is also
+`"error"`, but the row keeps the test count and `complete` can be `true`.
 
 A row is complete (`complete: true`) only when the mutant's whole covering set ran and the suite returned
 normally before the per-mutant timeout, every line the child sent was read and arrived in order, and the row

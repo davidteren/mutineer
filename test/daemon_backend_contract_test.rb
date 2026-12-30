@@ -1420,17 +1420,19 @@ class DaemonBackendContractTest < Minitest::Test
       many = Array.new(12) { |i| [subject, mutation, "id-#{i}"] }
       map = { subject.file => SOURCE }
 
-      # A latch rather than a sleep: the healthy worker holds inside its first request
-      # until the dying one has aborted, so what it does next is decided by whether
-      # the queue was drained, not by timing.
+      # Sending a signal before raising let the healthy worker take more jobs
+      # before the rescue ran. Wait for the worker, then check it ended cleanly:
+      # join alone can re-raise an unhandled error on the healthy thread.
       gate = Queue.new
 
       dying = Object.new
       dying.instance_variable_set(:@gate, gate)
       def dying.start = self
       def dying.quit = nil
+      def dying.worker = @worker
       def dying.request(**)
-        @gate << :aborted
+        @worker = Thread.current
+        @gate << @worker
         raise(Mutineer::DaemonBootError, "daemon crashed 3 times; aborting the run")
       end
 
@@ -1442,8 +1444,7 @@ class DaemonBackendContractTest < Minitest::Test
       def healthy.seen = @seen
       def healthy.request(id:, **)
         @seen << id
-        @gate.pop      # wait for the abort
-        @gate << :done # never block a later call
+        @gate.pop.join if @seen.size == 1
         "killed"
       end
 
@@ -1454,7 +1455,8 @@ class DaemonBackendContractTest < Minitest::Test
         end
       end
 
-      assert_operator healthy.seen.size, :<=, 2,
+      assert_equal false, dying.worker.status, "an unhandled error escaped the worker"
+      assert_operator healthy.seen.size, :<=, 1,
                       "the healthy worker kept draining the queue after the daemon gave up " \
                       "(#{healthy.seen.size} of #{many.size} jobs)"
     end
@@ -1479,8 +1481,10 @@ class DaemonBackendContractTest < Minitest::Test
         dying.instance_variable_set(:@quits, quits)
         def dying.start = self
         def dying.quit = @quits << :dying
+        def dying.worker = @worker
         def dying.request(**)
-          @gate << :aborted
+          @worker = Thread.current
+          @gate << @worker
           raise @error, "a defect"
         end
 
@@ -1493,8 +1497,7 @@ class DaemonBackendContractTest < Minitest::Test
         def healthy.seen = @seen
         def healthy.request(id:, **)
           @seen << id
-          @gate.pop
-          @gate << :done
+          @gate.pop.join if @seen.size == 1
           "killed"
         end
 
@@ -1507,7 +1510,8 @@ class DaemonBackendContractTest < Minitest::Test
           end
         end
 
-        assert_operator healthy.seen.size, :<=, 2, "#{error}: the healthy worker kept draining the queue"
+        assert_equal false, dying.worker.status, "an unhandled error escaped the worker"
+        assert_operator healthy.seen.size, :<=, 1, "#{error}: the healthy worker kept draining the queue"
         assert_equal %i[dying healthy], Array.new(quits.size) { quits.pop }.uniq.sort,
                      "#{error}: every daemon must quit before the error leaves run_parallel"
       end

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "securerandom"
 require "tempfile"
 require_relative "parser"
@@ -36,23 +37,37 @@ module Mutineer
     def self.reach_key
       "mutineer_r#{SecureRandom.hex(8)}"
     end
-    # An empty sentinel file. The child writes `"1"` when the expression runs.
-    # The caller checks {reached?} and then {close_sentinel}.
+
+    # A missing probe cannot tell a survivor from a mutation the tests missed.
+    class SentinelError < StandardError; end
+
+    # Creates an empty file for one mutant. As with {JobPlan.placement_record},
+    # the tests must see neither an extra file in their temp folder nor an
+    # open handle (#781). The caller removes the file after the child exits.
     #
-    # @return [Tempfile]
-    def self.sentinel
-      file = Tempfile.new(["mutineer-reach-", ".touch"])
-      file.close
-      file
+    # @param cache_dir [String] the coverage cache folder of the run.
+    # @return [String] absolute path for the child to write.
+    # @raise [SentinelError] when the cache folder cannot take the file.
+    def self.sentinel(cache_dir)
+      # A direct map opens its cache relative to the working directory.
+      # Resolve a symlink before `..`, as opening coverage.json does. The
+      # runner and daemon already supply expanded paths for configured runs.
+      FileUtils.mkdir_p(cache_dir)
+      dir = File.absolute_path(cache_dir) == cache_dir ? cache_dir : File.realpath(cache_dir)
+      Tempfile.create(["mutineer-reach-", ".touch"], dir).tap(&:close).path
+    rescue SystemCallError, ArgumentError => error
+      raise SentinelError, "could not create the reach probe in the cache folder (#{error.class})"
     end
 
-    # Whether a test wrote the sentinel after {forget_load}. False when there
-    # is no sentinel, or the expression did not return during a test.
+    # Whether a test wrote the sentinel after {forget_load}.
     #
-    # @param sentinel [Tempfile, nil]
+    # @param path [String, nil] sentinel path, or nil for an unprobed mutant.
     # @return [Boolean]
-    def self.reached?(sentinel)
-      !sentinel.nil? && File.size(sentinel.path).positive?
+    # @raise [SentinelError] when the parent cannot check the sentinel.
+    def self.reached?(path)
+      !path.nil? && File.size(path).positive?
+    rescue SystemCallError => error
+      raise SentinelError, "could not check the reach probe in the cache folder (#{error.class})"
     end
 
     # Empties the sentinel after the mutant has loaded and before its tests
@@ -68,20 +83,8 @@ module Mutineer
       return unless path
 
       Thread.current.thread_variable_set(key.to_sym, nil) if key.to_s.match?(KEY_FORMAT)
-      File.write(path, "")
-    end
-
-    # Removes the sentinel file. A missing file is already gone.
-    #
-    # @param sentinel [Tempfile, nil]
-    # @return [void]
-    def self.close_sentinel(sentinel)
-      return unless sentinel
-
-      sentinel.close unless sentinel.closed?
-      sentinel.unlink
-    rescue Errno::ENOENT
-      nil
+      # A late child must not recreate a file the parent already removed.
+      File.truncate(path, 0)
     end
 
     # The mutated source with a probe around the expression that holds the

@@ -142,13 +142,18 @@ module Mutineer
         moved = changed_since_record(candidates.reject { |rel| scoped.include?(rel) }).to_set
         candidates.each_with_object({}) do |raw, changes|
           rel = WorkTree.json_name(raw)
+          # Either record can hold a name with invalid bytes replaced by
+          # `?` and a nil fingerprint. Once git stops listing the raw path,
+          # the converted name alone cannot identify a reach sentinel.
+          if rel.include?("?") && rel.match?(REACH_SENTINEL) &&
+             [saved, @work_tree["dirty"]].any? { |dirty| dirty.key?(rel) && dirty[rel].nil? }
+            changes[rel] = :no_print
+            next
+          end
           # A name that is not UTF-8 never matches (KTD9).
           current = rel.equal?(raw) ? WorkTree.fingerprint(@project_root, rel) : nil
-          # A converted name (not UTF-8) never equals an own path: two names can
-          # convert alike. {#own_path?} reads only ASCII parts with no `?`, so it
-          # gives the converted name the answer of the raw one.
           next if (saved[rel] && saved[rel] == current && !moved.include?(rel)) ||
-                  (rel.equal?(raw) && (own_rels.include?(rel) || saved_own.include?(rel))) || own_path?(rel)
+                  (rel.equal?(raw) && (own_rels.include?(rel) || saved_own.include?(rel))) || own_path?(raw)
 
           if scoped.include?(rel)
             changes[rel] = :during_run unless cache_sees_change?(cached, rel)
@@ -241,21 +246,29 @@ module Mutineer
       # is in the cache folder, and a run at the same time can have one.
       PLACEMENT_RECORD = %r{(?:\A|/)mutineer-placement\d{8}-[^/]*\.log\z}
 
+      # A reach sentinel of a concurrent run in a custom cache folder (#781).
+      REACH_SENTINEL = %r{(?:\A|/)mutineer-reach-\d{8}-\d+-[^/]+\.touch\z}
+
       # True for a path in a place where Mutineer keeps its own state, which
       # the tests of a project do not read: the `.mutineer` folder of the
       # project root, `.mutineer.yml` in the project root (Config's file
       # name), a file-swap lock or backup beside a source
       # (FileSwap::LOCK_DIR_NAME, FileSwap::BACKUP_SUFFIX), a mutant temp
-      # file ({MUTANT_TEMP}), the callback-growth log ({CALLBACK_LOG}), and a
-      # placement record ({PLACEMENT_RECORD}).
+      # file ({MUTANT_TEMP}), the callback-growth log ({CALLBACK_LOG}), a
+      # placement record ({PLACEMENT_RECORD}) or a reach sentinel ({REACH_SENTINEL}).
+      # Compare the parent directory, so a symlink to the cache works even
+      # after the other run has removed its sentinel. A direct map uses a
+      # relative cache directory from the working directory, as {#cache_path} does.
       #
       # @api private
-      # @param rel [String] path relative to the project root.
+      # @param rel [String] path relative to `root`.
+      # @param root [String] the project root or the load directory being scanned.
       # @return [Boolean]
-      def own_path?(rel)
+      def own_path?(rel, root = @project_root)
         rel == ".mutineer.yml" || rel.start_with?(".mutineer/") || "/#{rel}".include?("/.mutineer/file-swap-locks/") ||
           rel.end_with?(".mutineer-backup") || rel.match?(MUTANT_TEMP) || rel.match?(CALLBACK_LOG) ||
-          rel.match?(PLACEMENT_RECORD)
+          rel.match?(PLACEMENT_RECORD) ||
+          (rel.match?(REACH_SENTINEL) && File.identical?(File.join(root.b, File.dirname(rel.b)), @cache_dir))
       end
 
       # The files this run writes or reads for itself, relative to the project

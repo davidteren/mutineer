@@ -731,6 +731,11 @@ class CoverageMapTest < Minitest::Test
       File.write(File.join(outside, "settings.yml.mutineer-backup"), "x")
       File.write(report, "{}")
       refute build.().phase_a_ran, "a .git folder, an empty folder and Mutineer's own files leave the key as it was"
+
+      probe = Mutineer::ReachProbe.sentinel(dir)
+      refute build.().phase_a_ran, "the cache inside the load directory holds another run's probe"
+      File.write(File.join(outside, File.basename(probe)), "fixture")
+      assert build.().phase_a_ran, "the same name outside the cache changes the load directory key"
     end
   end
 

@@ -198,7 +198,7 @@ class ClassMacroLoadTest < Minitest::Test
                                                                        .merge(LANGUAGE_INITIALIZE).freeze
 
   # Runs one fresh process and names each mutant by operator and source text.
-  def run_rows(sources:, tests:, boot:, strategy:, operators:, root: ROOT, framework: "minitest", matrix: false)
+  def run_rows(sources:, tests:, boot:, strategy:, operators:, root: ROOT, framework: "minitest", matrix: false, jobs: 1)
     Dir.mktmpdir("mutineer-stored-block") do |cache|
       script = <<~RUBY
         require "mutineer"
@@ -208,7 +208,7 @@ class ClassMacroLoadTest < Minitest::Test
                                       boot: #{boot.inspect}, strategy: #{strategy.inspect},
                                       operators: #{operators.inspect}, framework: #{framework.inspect},
                                       matrix: #{matrix.inspect},
-                                      project_root: #{root.inspect}, cache_dir: #{cache.inspect}, jobs: 1)
+                                      project_root: #{root.inspect}, cache_dir: #{cache.inspect}, jobs: #{jobs})
         agg = Mutineer::Runner.execute(config).first
         rows = agg.results.map do |result|
           mutation = result.mutation
@@ -289,6 +289,50 @@ class ClassMacroLoadTest < Minitest::Test
                              boot: "apply_boot.rb", strategy: strategy, operators: %w[literal_mutation])
       assert_equal({ "literal_mutation \"original\"" => "ran_at_load" }, rows, strategy)
       assert_nil score, strategy
+    end
+  end
+
+  # #781: boot gives the tests a private temp folder. The continuation is
+  # missed and the block runs, but neither change can fail the test. A reach
+  # sentinel left in that folder would kill both mutants, even in one worker.
+  def test_a_leftover_file_check_does_not_kill_mutants_with_reach_probes
+    with_project(
+      "lib/offers.rb" => <<~'RUBY',
+        class Offers
+          def self.allowed?(verified, age)
+            verified &&
+              age > 17
+          end
+
+          def self.discounted(prices)
+            prices.map { |price| price < 10 }
+          end
+        end
+      RUBY
+      "boot.rb" => <<~'RUBY',
+        require "tmpdir"
+        require_relative "lib/offers"
+        Offers.discounted([])
+        ENV["TMPDIR"] = Dir.mktmpdir("private", __dir__)
+      RUBY
+      "test/offers_test.rb" => <<~'RUBY'
+        require "minitest/autorun"
+
+        class OffersTest < Minitest::Test
+          def test_no_leftover_files
+            Offers.allowed?(false, 20)
+            Offers.discounted([5])
+            assert_empty Dir.children(Dir.tmpdir)
+          end
+        end
+      RUBY
+    ) do |root|
+      %w[reload redefine].each do |strategy|
+        rows, score = run_rows(sources: ["lib/offers.rb"], tests: ["test/offers_test.rb"], boot: "boot.rb",
+                               strategy: strategy, operators: %w[comparison], root: root, jobs: 2)
+        assert_equal({ "comparison >" => "no_coverage", "comparison <" => "survived" }, rows, strategy)
+        assert_equal 0.0, score, strategy
+      end
     end
   end
 
@@ -396,7 +440,7 @@ class ClassMacroLoadTest < Minitest::Test
     block = ->(verdict) { LANGUAGE_BLOCK_MUTANTS.to_h { |key| [key, verdict] } }
     statements = ->(verdict) { LANGUAGE_STATEMENT_MUTANTS.to_h { |key| [key, verdict] } }
 
-    run = lambda do |load_lines:, fires:|
+    run = lambda do |load_lines:, fires:, remove_probe: false|
       map = Mutineer::CoverageMap.from_data(map: covered, failed_test_files: [], project_root: ROOT,
                                             load_lines: load_lines)
       probed = []
@@ -405,6 +449,7 @@ class ClassMacroLoadTest < Minitest::Test
       client.define_singleton_method(:request) do |payload:, **|
         probed << payload["code"] if payload["reach_path"]
         File.write(payload["reach_path"], "1") if fires && payload["reach_path"]
+        File.delete(payload["reach_path"]) if remove_probe && payload["reach_path"]
         "survived"
       end
       rows = jobs.to_h do |job|
@@ -433,11 +478,68 @@ class ClassMacroLoadTest < Minitest::Test
     assert_equal macro.to_h { |key| [key, "survived"] }, rows
     assert_empty probed
 
-    # AE5: the wrap fails, so the sent text has no probe. No evidence, no change.
-    rows, probed = Mutineer::ReachProbe.stub(:wrap, nil) { run.call(load_lines: calls, fires: false) }
+    # AE5: the wrap failed, so even a missing file cannot change the verdict.
+    rows, probed = Mutineer::ReachProbe.stub(:wrap, nil) do
+      run.call(load_lines: calls, fires: false, remove_probe: true)
+    end
     assert_equal block.call("survived").merge(statements.call("ran_at_load")), rows
     assert_equal 5, probed.size
     assert(probed.none? { |code| code.include?("mutineer_r") })
+  end
+
+  # #781: a directly constructed map uses the working directory for its
+  # relative cache. A test removes the file there after running the block.
+  # Only a conclusive probe needs that file to decide the survivor.
+  def test_a_missing_block_probe_keeps_the_matrix_and_matters_only_when_conclusive
+    with_project(
+      "app/prices.rb" => <<~'RUBY',
+        class ProbePrices
+          def self.discounted(prices)
+            prices.map { |price| price < 10 }
+          end
+        end
+      RUBY
+      "app/prices_test.rb" => <<~'RUBY'
+        require "minitest/autorun"
+
+        class ProbePricesTest < Minitest::Test
+          def test_prices
+            ProbePrices.discounted([5])
+            files = Dir.children("records/~").grep(/\.touch\z/)
+            assert_equal 1, files.size
+            File.delete(File.join("records/~", files.first))
+          end
+        end
+      RUBY
+    ) do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p("records/~")
+        File.symlink("records", "cache")
+        root = File.join(dir, "app")
+        source = File.join(root, "prices.rb")
+        subject = Mutineer::Project.discover([source]).first
+        mutation = Mutineer::Mutators::Comparison.new.mutations_for(subject, File.read(source)).first
+        map = Mutineer::CoverageMap.new(source_paths: [source], test_paths: ["prices_test.rb"],
+                                        project_root: root, cache_dir: "cache/~")
+        map.map["prices.rb:#{subject.body_loc.start_line}"] = ["prices_test.rb"]
+        map.stub(:ran_at_load?, true) do
+          %w[reload redefine].each do |strategy|
+            run = -> { Mutineer::Runner.run(mutation, source_file: source, subject: subject, coverage_map: map,
+                                            strategy: strategy, matrix: true) }
+            unwrapped = Mutineer::ReachProbe.stub(:wrap, nil) { run.call }
+            assert_equal :survived, unwrapped.status, strategy
+            missing = run.call
+            assert_equal :error, missing.status, strategy
+            assert_includes missing.details, "could not check the reach probe"
+            refute_nil missing.seconds
+            name = "ProbePricesTest#test_prices"
+            assert_equal [["prices_test.rb", name, name]], missing.kills.ran
+            assert missing.kills.complete
+            assert_empty Dir.children("records/~")
+          end
+        end
+      end
+    end
   end
 
   # Writes a project of `files` (relative path to text) and yields its real
