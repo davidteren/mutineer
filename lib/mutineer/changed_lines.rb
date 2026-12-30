@@ -64,22 +64,65 @@ module Mutineer
 
     # Returns the diff text that {parse} reads for one source file. That is
     # {path_diff} of the file, except for a symlink in the index: git records
-    # its target path, not the code, so the diff of the target gives the lines.
-    # A link that is itself added or retargeted marks every line new. A target
-    # that is a link too is read the same way, one link at a time.
+    # its target path, not the code, so the diff of the real file gives the
+    # lines. When a link on the way to that file is itself added or retargeted,
+    # every line is new.
     #
     # @param ref [String] git ref to diff against.
     # @param abs_file [String] absolute path of the source file.
     # @param project_root [String] repository root for `git -C`.
     # @return [String] diff text, or `""` as {path_diff} returns it.
     def git_diff(ref, abs_file, project_root)
-      diff = path_diff(ref, abs_file, project_root)
-      return diff unless File.symlink?(abs_file) && File.exist?(abs_file) && indexed?(abs_file, project_root)
-      return new_file_diff(abs_file) unless parse(diff).empty?
+      unless File.symlink?(abs_file) && File.exist?(abs_file) && indexed?(abs_file, project_root)
+        return path_diff(ref, abs_file, project_root)
+      end
+      return new_file_diff(abs_file) if links_to(abs_file).any? { |link| changed_link?(ref, link, project_root) }
 
-      target = File.expand_path(File.readlink(abs_file), File.realpath(File.dirname(abs_file)))
-      # The real folder: git reads no path that goes through a symlinked one.
-      git_diff(ref, File.join(File.realpath(File.dirname(target)), File.basename(target)), project_root)
+      path_diff(ref, File.realpath(abs_file), project_root)
+    end
+
+    # The symlinks the system follows to open a file, each as a path with no
+    # link in its folder part, because git reads no path beyond a symlink. Each
+    # step works on a resolved folder, so `..` after a folder link and a name
+    # that starts with `~` mean what they mean to the system.
+    #
+    # @param abs_file [String] absolute path of a file that exists, so its links do not loop.
+    # @return [Array<String>] absolute link paths, in the order they are followed.
+    def links_to(abs_file)
+      links = []
+      current = "/"
+      parts = abs_file.split("/")
+      until parts.empty?
+        part = parts.shift
+        next if part.empty? || part == "."
+
+        path = part == ".." ? File.dirname(current) : File.join(current, part)
+        unless File.symlink?(path)
+          current = path
+          next
+        end
+
+        links << path
+        target = File.readlink(path)
+        current = "/" if target.start_with?("/")
+        parts.unshift(*target.split("/"))
+      end
+      links
+    end
+
+    # Whether a link names another target than it did at `ref`. A link in the
+    # repository that is not in the index counts: git has no old target for it.
+    # A link outside the repository (`/var` on macOS) does not.
+    #
+    # @param ref [String] git ref to diff against.
+    # @param link [String] absolute path of the link.
+    # @param project_root [String] repository root for `git -C`.
+    # @return [Boolean]
+    def changed_link?(ref, link, project_root)
+      return !parse(path_diff(ref, link, project_root)).empty? if indexed?(link, project_root)
+
+      _out, _err, inside = Open3.capture3("git", "--literal-pathspecs", "-C", project_root, "ls-files", "--", link)
+      inside.success?
     end
 
     # Returns the stdout of `git -C <root> diff --unified=0 <ref> -- <file>`,

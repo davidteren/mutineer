@@ -311,6 +311,68 @@ class ChangedLinesTest < Minitest::Test
     end
   end
 
+  # The system resolves `..` after it follows a folder link, and reads `~` as a
+  # name. Text rules name another file, whose diff is empty, so the gate passes.
+  def test_git_diff_resolves_a_link_target_as_the_system_does
+    { "dirlink/../file.rb" => "deep/file.rb", "~/file.rb" => "~/file.rb", "~nouser.rb" => "~nouser.rb" }.each do |target, real|
+      in_repo do |root|
+        FileUtils.mkdir_p([File.join(root, "deep/inner"), File.join(root, "~")])
+        File.symlink("deep/inner", File.join(root, "dirlink"))
+        File.write(File.join(root, "file.rb"), "a\nb\n") # what text rules give for the first target
+        File.write(File.join(root, real), "1\n2\n3\n")
+        link = File.join(root, "link.rb")
+        File.symlink(target, link)
+        commit_all(root)
+        assert_equal Set.new, CL.parse(CL.git_diff("HEAD", link, root)), target
+
+        File.write(File.join(root, real), "1\n2 changed\n3\n")
+        assert_equal Set[2], CL.parse(CL.git_diff("HEAD", link, root)), target
+      end
+    end
+  end
+
+  # `x.rb -> current/x.rb`: the file link and both files stay the same.
+  def test_git_diff_of_a_link_through_a_retargeted_folder_link_marks_every_line_changed
+    in_repo do |root|
+      %w[v1 v2].each do |dir|
+        Dir.mkdir(File.join(root, dir))
+        File.write(File.join(root, dir, "x.rb"), "#{dir}\n2\n")
+      end
+      current = File.join(root, "current")
+      File.symlink("v1", current)
+      link = File.join(root, "x.rb")
+      File.symlink("current/x.rb", link)
+      commit_all(root)
+      assert_equal Set.new, CL.parse(CL.git_diff("HEAD", link, root))
+
+      File.delete(current)
+      File.symlink("v2", current)
+      assert_equal Set[1, 2], CL.parse(CL.git_diff("HEAD", link, root))
+    end
+  end
+
+  # git has no old version of an untracked link, so all of the code is new.
+  def test_git_diff_of_a_link_through_an_untracked_link_marks_every_line_changed
+    in_repo do |root|
+      File.symlink("second.rb", File.join(root, "link.rb"))
+      commit_all(root)
+      File.symlink("old.rb", File.join(root, "second.rb"))
+      assert_equal Set[1, 2, 3], CL.parse(CL.git_diff("HEAD", File.join(root, "link.rb"), root))
+    end
+  end
+
+  # No file to mutate, and no exception: a link to nothing, and a loop.
+  def test_git_diff_of_a_dangling_or_looping_link_has_no_changed_lines
+    in_repo do |root|
+      File.symlink("gone.rb", File.join(root, "dangling.rb"))
+      File.symlink("loop.rb", File.join(root, "loop.rb"))
+      commit_all(root)
+      %w[dangling.rb loop.rb].each do |name|
+        assert_empty CL.parse(CL.git_diff("HEAD", File.join(root, name), root)), name
+      end
+    end
+  end
+
   def test_git_diff_of_a_symlink_out_of_the_repository_warns
     Dir.mktmpdir do |outside|
       in_repo do |root|
@@ -338,6 +400,11 @@ class ChangedLinesTest < Minitest::Test
     git(root, "add", "app/x.rb")
     git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "link")
     link
+  end
+
+  def commit_all(root)
+    git(root, "add", "-A")
+    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "all")
   end
 
   def git(root, *args)
