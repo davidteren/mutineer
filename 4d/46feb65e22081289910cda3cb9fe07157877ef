@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_4cef1de960cee6::t_a527b1bbe34e52 9,3211
+lib/mutineer/version.rb
+  s_4cef1de960cee6::t_d411186fc0df14 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4d46feb65e22081289910cda3cb9fe07157877ef",
+  "prompts": {},
+  "sessions": {
+    "s_4cef1de960cee6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ae1892cb-4848-40a1-938a-e03e17f580be",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
