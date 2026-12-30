@@ -49,6 +49,38 @@ class ContinuationSurvivorTest < Minitest::Test
     end
   end
 
+  # A `case`/`in` guard is not a statement: Ruby counts no line for it, or
+  # counts its line only when the body runs. The tests of the `case` run it.
+  # A test where no pattern matches never runs the guard, so the mutant stays
+  # no_coverage.
+  def test_a_case_in_guard_is_killed_survives_or_stays_no_coverage
+    source = File.expand_path("fixtures/guard_reach.rb", __dir__)
+    { "guard_reach_strong_test.rb" => :killed, "guard_reach_test.rb" => :survived,
+      "guard_reach_miss_test.rb" => :no_coverage }.each do |test, status|
+      %w[reload redefine].each do |strategy|
+        agg = run_suite(File.expand_path("fixtures/#{test}", __dir__), strategy, [source],
+                        %w[comparison boolean_connector])
+
+        assert_equal({ status => 8 }, agg.results.map(&:status).tally, "#{test} #{strategy}")
+      end
+    end
+  end
+
+  # The line of `in [ n ] if n > 0 then :positive` counts only when the body
+  # runs. A test file that only takes the false side still runs the guard, so
+  # it must run with the mutant too.
+  def test_a_one_line_guard_also_runs_the_tests_that_did_not_match_it
+    config = Mutineer::Config.new(
+      sources: [File.expand_path("fixtures/guard_reach.rb", __dir__)],
+      tests: %w[guard_reach_match_test.rb guard_reach_strong_test.rb].map { |t| File.expand_path("fixtures/#{t}", __dir__) },
+      only: "GuardReach.sign", operators: ["comparison"], cache_dir: Dir.mktmpdir("mutineer-cache"),
+      project_root: ROOT
+    )
+    agg, = Mutineer::Runner.execute(config)
+
+    assert_equal [:killed], agg.results.map(&:status)
+  end
+
   # The class body calls the continuation. That load is cleared before the
   # tests. A test that never enters the expression stays no_coverage. A test
   # that enters it during the test is survived.

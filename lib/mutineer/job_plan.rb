@@ -919,7 +919,11 @@ module Mutineer
       line   = Parser.line_at(source, mutation.start_offset)
       chosen = coverage_map.tests_for(source_file, line)
       kind   = :run
-      if chosen.empty? && subject
+      if !chosen.empty? && subject
+        # The line of an `in` clause does not count for each test that ran its guard.
+        lines = StatementLines.in_pattern_lines(subject.def_node, source, mutation.start_offset)
+        chosen |= lines.flat_map { |l| coverage_map.tests_for(source_file, l) }
+      elsif subject
         # A multi-line statement has a count on one of its lines only.
         lines = StatementLines.for(subject.def_node, source, mutation.start_offset)
         chosen = lines.flat_map { |l| coverage_map.tests_for(source_file, l) }.uniq

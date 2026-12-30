@@ -42,6 +42,24 @@ module Mutineer
       strict_lines(source, location, lines)
     end
 
+    # The lines of the `case` when `offset` is in the pattern or guard of an
+    # `in` clause. A line there can count without every test that ran it: Ruby
+    # counts `in [n] if n > 0 then x` only when `x` runs, so a test that the
+    # guard turned away is on the `case` lines only.
+    #
+    # @param def_node [Prism::DefNode] the method that holds the position.
+    # @param source [String] the source text of the file.
+    # @param offset [Integer] byte offset of the position.
+    # @return [Array<Integer>] empty when `offset` is not in an `in` pattern.
+    def self.in_pattern_lines(def_node, source, offset)
+      return [] unless def_node&.body
+
+      path = path_to(def_node.body, offset) || []
+      return [] unless path.each_cons(2).any? { |node, child| node.is_a?(Prism::InNode) && child.equal?(node.pattern) }
+
+      self.for(def_node, source, offset, loose: true)
+    end
+
     # Lines of the statement that {for} drops because they share the line with
     # other code, when that drop leaves no line. Empty when {for} keeps a line,
     # when no statement holds the offset, or when the code runs only sometimes
@@ -87,13 +105,29 @@ module Mutineer
       # A mutant that replaces a whole statement changes that statement, not a branch inside it (#589).
       cut = upto && path.index { |n| n.newline? && n.location.start_offset >= offset && n.location.end_offset <= upto }
       path = path[0..cut] if cut
-      index = path.rindex(&:newline?)
+      index = (path.size - 1).downto(0).find { |i| path[i].newline? && !guard_part?(path, i) }
       return nil unless index
       return nil if conditional && conditional_code?(path, index)
 
       path[index]
     end
     private_class_method :statement_at
+
+    # Whether the node at `index` is a `case`/`in` guard (`in p if c`) or its
+    # pattern. Prism marks both as statements, but Ruby counts no line for
+    # them: the statement is the `case`.
+    #
+    # @param path [Array<Prism::Node>] nodes from the method body down to the offset.
+    # @param index [Integer] index of the node on `path`.
+    # @return [Boolean]
+    def self.guard_part?(path, index)
+      guard = lambda do |i|
+        i.positive? && path[i - 1].is_a?(Prism::InNode) && path[i].equal?(path[i - 1].pattern) &&
+          (path[i].is_a?(Prism::IfNode) || path[i].is_a?(Prism::UnlessNode))
+      end
+      guard.call(index) || (index >= 2 && guard.call(index - 2))
+    end
+    private_class_method :guard_part?
 
     # Whether the statement at `index` runs only sometimes when its parent runs.
     #

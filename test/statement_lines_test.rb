@@ -46,6 +46,42 @@ class StatementLinesTest < Minitest::Test
     refute_empty Mutineer::StatementLines.for(def_node, source, offset, loose: true)
   end
 
+  # Prism marks a `case`/`in` guard as a statement, and Ruby does not count it.
+  # The `case` is the statement, so its lines are those a test may have run.
+  def test_a_case_in_guard_has_the_lines_of_the_case_only_when_asked
+    source = <<~'RUBY'
+      def f(cursor)
+        case cursor
+        in [ a, b ] if a > 0
+          :page
+        end
+      end
+    RUBY
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+    { "a > 0" => "guard", "a, b" => "pattern of a guarded clause" }.each do |snippet, part|
+      offset = source.index(snippet)
+
+      assert_empty Mutineer::StatementLines.for(def_node, source, offset), part
+      assert_equal [2, 3, 4, 5], Mutineer::StatementLines.for(def_node, source, offset, loose: true), part
+    end
+  end
+
+  # A statement nested in a guard is still a statement: Ruby counts its line.
+  def test_a_statement_in_a_block_in_a_guard_keeps_its_own_line
+    source = <<~'RUBY'
+      def f(x, list)
+        case x
+        in y if list.any? { |v|
+          v > y }
+          :found
+        end
+      end
+    RUBY
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+
+    assert_equal [4], Mutineer::StatementLines.for(def_node, source, source.index("v > y"), loose: true)
+  end
+
   # #289: Ruby counts only the block opener of a call split across lines in a
   # one-line block. Strict mode drops that line, because the block opener
   # comes before the call on it; loose mode keeps it.
