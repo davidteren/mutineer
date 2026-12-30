@@ -1,0 +1,35 @@
+docs/ci.md
+  s_e7a3039a4c7100::t_2d861de69b85e4 16
+docs/results.md
+  s_e7a3039a4c7100::t_8d1ed4e44099ca 56
+lib/mutineer/changed_lines.rb
+  s_e7a3039a4c7100::t_a90ee075909831 83,148,150,161,165,168
+lib/mutineer/config.rb
+  s_e7a3039a4c7100::t_90c05fec907aa4 280-286
+lib/mutineer/job_plan.rb
+  s_e7a3039a4c7100::t_dae1a497875c54 1137-1138,1144-1145
+test/changed_lines_test.rb
+  s_e7a3039a4c7100::t_afff7f1a05c3e0 282,311,326,417,422,434
+test/config_test.rb
+  s_e7a3039a4c7100::t_be2896f345d08e 468
+test/continuation_survivor_test.rb
+  s_e7a3039a4c7100::t_f90b4fa582e82b 73-80,82-83
+test/equivalent_mutant_test.rb
+  s_e7a3039a4c7100::t_56e2f73ed30c6e 175-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "88ac601ac9647cc02893f60ddc27e7e56a1bd8e0",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
