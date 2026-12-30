@@ -1,0 +1,21 @@
+test/continuation_survivor_test.rb
+  s_e7a3039a4c7100::t_20791ed302fc20 86-99
+test/fixtures/guard_shapes.rb
+  s_e7a3039a4c7100::t_7d47f4d0368e96 4,6-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74b06eadb441e39d09be5b583e890ae6eb62fe09",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
