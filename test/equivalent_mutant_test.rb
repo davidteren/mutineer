@@ -152,7 +152,8 @@ class EquivalentMutantTest < Minitest::Test
 
   # A colon after the marker once hid the list, so every operator was disabled.
   def test_a_colon_before_the_operator_list_keeps_the_list
-    ["disable-line: comparison", "disable-line:comparison", "disable-line : comparison"].each do |marker|
+    ["disable-line: comparison", "disable-line:comparison", "disable-line : comparison",
+     "disable-line: comparison # rubocop:disable Lint/Void"].each do |marker|
       map = nil
       _, err = capture_io { map = Mutineer::JobPlan.suppress_map("a # mutineer:#{marker} -- why\n", "x.rb") }
       assert_equal Set[:comparison], map.dig(1, :ops), marker
@@ -164,7 +165,8 @@ class EquivalentMutantTest < Minitest::Test
   # Text that is no operator list keeps the whole line disabled, and says so.
   def test_text_after_the_marker_that_is_no_list_disables_the_line_with_a_warning
     ["disable-line(comparison)", "disable-line - equivalent", "disable-line: only twenty is tested",
-     "disable-line=comparison"].each do |marker|
+     "disable-line=comparison", "disable-line: comparison/arithmetic", "disable-line: comparison (why)",
+     "disable-line: comparison, only twenty."].each do |marker|
       map = nil
       _, err = capture_io { map = Mutineer::JobPlan.suppress_map("a # mutineer:#{marker}\n", "x.rb") }
       assert_equal :all, map.dig(1, :ops), marker
