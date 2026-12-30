@@ -6,16 +6,23 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **A comment-only change in a source with no paired test can now give a clean `--since` result (#788).**
+  In 1.15.0, the CLI could warn about a future 2.0 error when the only mutants were on unchanged lines in those sources.
+  In that case, if every unpaired count is known, the CLI now says there is nothing to test in the changes.
+  The Action reports an empty diff result without guessing which files changed.
+
+## [1.15.0] - 2026-12-30
+
 ### Changed
 
 - **RSpec with `--daemon` is now tested on SQLite files, MySQL 8 and more than one database (#744).**
   The support matrix lists these cases as supported. Mutineer itself does not change.
 - **`--baseline` with `--fail-fast` now warns: 2.0 refuses the pair.**
   A fail-fast run stops at the first survivor, so it can miss a new one. The warning also prints for `fail_fast: true` in `.mutineer.yml` and with `--dry-run`. The run and its exit code do not change. In 2.0 the run exits 2 before it starts.
-- **The "no mutant ran" warning now explains when 2.0 will fail the run (#788).**
-  When a report has no results and a mutant count for a source with no paired test is positive or unknown, 2.0 exits 3 unless you allow an empty run.
-  If the only mutants are on unchanged lines in those sources, all counts are known and `--since` leaves no results, the CLI says there is nothing to test in the changes.
-  The Action now reports an empty diff result without guessing which files changed.
+- **A run whose mutants are all in sources with no paired test now names 2.0.**
+  The warning "no mutant ran" adds that the run becomes an error in 2.0 (exit 3) without `--allow-empty` or `allow_empty: true`. In 1.x the run still exits 0.
 - **The `--rails` notice about the 2.0 daemon default now covers a written `timeout`.**
   When `--timeout` or `timeout:` is set on a Minitest `--rails` run with no `daemon` value written, the notice says that the daemon times each mutant itself. It links to "2.0 changes" in `STABILITY.md`.
 - **The `--rails` notice about the 2.0 daemon default prints for the runs that 2.0 changes.**
@@ -3208,6 +3215,7 @@ Rails hardening + CI batch (issues #8–#13), all verified Rails-free.
 - `.mutineer.yml` configuration (CLI > config > default precedence).
 - Byte-correct source handling for multibyte (UTF-8) sources.
 
+[1.15.0]: https://github.com/davidteren/mutineer/releases/tag/v1.15.0
 [1.14.0]: https://github.com/davidteren/mutineer/releases/tag/v1.14.0
 [1.13.0]: https://github.com/davidteren/mutineer/releases/tag/v1.13.0
 [1.12.0]: https://github.com/davidteren/mutineer/releases/tag/v1.12.0
