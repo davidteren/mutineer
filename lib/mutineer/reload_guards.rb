@@ -244,7 +244,8 @@ module Mutineer
     # turns redefine back into reload, and `--test-command` refuses `--rails`,
     # `--boot`, `--daemon` and `--strategy full_reload`.
     RELOAD_ADVICE = "Run this file with --no-daemon --strategy redefine, or with --test-command " \
-                    "and without --rails, --boot, --daemon or --strategy full_reload."
+                    "(without --rails, --boot, --daemon or --strategy full_reload, " \
+                    "and with no rails: or boot: key in .mutineer.yml)."
 
     # @param name [Symbol] the kept constant.
     # @param lost [Array<String>] each lost change.

@@ -276,7 +276,7 @@ the class again on each load (#699):
   `error`, because that change would be lost (#585). A constant that another file assigns again in such a
   class is not checked (#585). When a class statement of
   the same file inherits from a constant that this rule does not keep, every mutant of the file that loads
-  scores `error` with `superclass mismatch` (#527, #699). Run such a file with `--strategy redefine` or
+  scores `error` with `superclass mismatch` (#527, #699). Run such a file with `--no-daemon --strategy redefine` or
   `--test-command`.
 
 When the builder has a block, reload runs that block again on the kept class, so a mutant of a method in it
@@ -336,8 +336,8 @@ outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a
 boot code called the lambda before the mutant loads, the constant is already set and the mutated class
 is never built. The mutant text checks this where it stores the lambda, so such a mutant scores `error`
 with a message that names the constant and the lambda and says to run the file with
-`--no-daemon --strategy redefine`, or with `--test-command` and without `--rails`, `--boot`, `--daemon` or
-`--strategy full_reload` (#655). `--strategy full_reload` makes the same check, because Rails does not remove a constant
+`--no-daemon --strategy redefine`, or with `--test-command` (without `--rails`, `--boot`, `--daemon` or
+`--strategy full_reload`, and with no `rails:` or `boot:` key in `.mutineer.yml`) (#655). `--strategy full_reload` makes the same check, because Rails does not remove a constant
 that no file is named after. Like the #585 `error`, it is listed in `no_verdict` and left out of the score.
 With a positive `--threshold`, the run exits 3 when more than one mutant has no verdict and they are more
 than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). When no mutant was killed or survived,
@@ -360,7 +360,7 @@ methods and 140 compound predicates hold at most 333 methods (both branches coun
 One constant shape can still give a false survivor. A constant whose value reload does not keep, such as
 `Config = Class.new(base) do ... end` or `Row = Struct.new(*build_fields)`, is built again on each load, so a
 subclass, an includer or an instance in another file keeps the old one (#699). Run such a file with
-`--strategy redefine` or `--test-command`.
+`--no-daemon --strategy redefine` or `--test-command`.
 
 Under `--strategy reload`, ActiveSupport runs a concern's `included` or `prepended` block only when a class first
 includes or prepends the concern, so loading the file again does not reach a class that already has it (#256).
