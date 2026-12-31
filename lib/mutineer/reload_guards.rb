@@ -286,9 +286,9 @@ module Mutineer
     # @raise [RuntimeError] always.
     # @return [void]
     def self.raise_built(name, store)
-      raise "[mutineer] #{name} is already set, or has an autoload that has not run, most often because code " \
-            "outside this file called the lambda in #{store} before this mutant loaded. The lambda does not " \
-            "build #{name} again, so this mutant " \
+      # Keep it short: {ChildCause::LIMIT} cuts the end, and the way out is there.
+      raise "[mutineer] #{name} is already set, or has an autoload that has not run, most often because other " \
+            "code called the lambda in #{store} first. The lambda does not build it again, so this mutant " \
             "cannot run under --strategy reload or full_reload (#655). #{RELOAD_ADVICE}"
     end
 
