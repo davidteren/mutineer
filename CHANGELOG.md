@@ -462,6 +462,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **The advice in the #585 and #655 errors works with a daemon (#655).** It
+  named `--strategy redefine`, which a written `--daemon` turns back into
+  reload. It now says `--no-daemon --strategy redefine`, or `--test-command`
+  without `--rails`, `--boot`, `--daemon` or `--strategy full_reload`.
+
 - **One coverage entry for each def, on every strategy (#389). Score change.**
   A def in a hook block that two classes include used to list two methods
   on one line, so that line was skipped and its mutants were `no_coverage`

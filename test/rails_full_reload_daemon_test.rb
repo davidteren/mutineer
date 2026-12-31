@@ -116,6 +116,8 @@ class RailsFullReloadDaemonTest < Minitest::Test
     assert full.results.all?(&:error?), full.results.map(&:status).tally.inspect
     assert full.results.all? { |result| result.details.to_s.include?("::LazyLevelValue is already set") },
            full.results.map(&:details).inspect
+    assert full.results.all? { |result| result.details.to_s.include?(Mutineer::ReloadGuards::RELOAD_ADVICE) },
+           full.results.map(&:details).inspect
   end
 
   def test_full_reload_places_a_superclass_block_def_and_a_load_time_skip

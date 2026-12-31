@@ -335,8 +335,9 @@ outside its stored lambdas calls only `require`, `require_relative`, `attr_*`, a
 `private_constant`, `freeze` or a class builder, and has no `alias`. Otherwise they stay `unplaceable`. When another file or
 boot code called the lambda before the mutant loads, the constant is already set and the mutated class
 is never built. The mutant text checks this where it stores the lambda, so such a mutant scores `error`
-with a message that names the constant and the lambda and says to run the file with `--strategy redefine`
-or `--test-command` (#655). `--strategy full_reload` makes the same check, because Rails does not remove a constant
+with a message that names the constant and the lambda and says to run the file with
+`--no-daemon --strategy redefine`, or with `--test-command` and without `--rails`, `--boot`, `--daemon` or
+`--strategy full_reload` (#655). `--strategy full_reload` makes the same check, because Rails does not remove a constant
 that no file is named after. Like the #585 `error`, it is listed in `no_verdict` and left out of the score.
 With a positive `--threshold`, the run exits 3 when more than one mutant has no verdict and they are more
 than 10% of the mutants attempted (`Reporter::BROKEN_SHARE_LIMIT`). When no mutant was killed or survived,
