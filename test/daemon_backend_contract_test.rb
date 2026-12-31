@@ -2250,6 +2250,21 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # A full reload has no placement record (#712), so an absent one says nothing.
+  def test_a_full_reload_verdict_is_not_marked_placement_unknown
+    with_jobs do |jobs, config, source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      %w[killed survived].each do |verdict|
+        client = payload_client([])
+        client.define_singleton_method(:request) { |**| verdict }
+        result = Mutineer::DaemonBackend.send(:job_result, jobs.first, 0, client, 0, config, nil, [], source_map)
+        assert_equal verdict, result.status.to_s
+        assert_nil result.placement_unknown, verdict
+      end
+    end
+  end
+
   # #655: a constant that outlives the reload skips the `||=`, so the text must
   # raise as it does under reload. Without the check, the mutant survives.
   def test_a_full_reload_payload_checks_a_constant_a_stored_lambda_builds
