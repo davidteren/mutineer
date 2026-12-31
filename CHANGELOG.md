@@ -296,6 +296,8 @@ All notable changes to this project are documented here. The format is based on
   fails, the capture of a test file fails, or the map cannot be built or
   saved. 1.13.0 exits 1. The clean check before the daemon fallback (#733)
   also stops with exit 3.
+  On a `--rails` run, `--matrix` keeps the capture in-process, as it does for
+  the full run, so that run reuses the map.
 - **Breaking: `.mutineer.yml` is strict (#244).** An unknown config key, an
   unknown operator name, and a config file that is not a YAML mapping exit
   2. So does each bad `ignore:` form: a value that is not a list, an entry

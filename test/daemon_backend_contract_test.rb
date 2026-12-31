@@ -2383,6 +2383,7 @@ class DaemonBackendContractTest < Minitest::Test
   # untrustworthy run (exit 3), not weak tests (exit 1).
   def test_a_failed_clean_check_before_the_fallback_exits_three
     { "killed" => /^mutineer: the unmutated suite is not green/,
+      "timeout" => /^mutineer: .*timed out/,
       "error" => /^mutineer: the daemon could not run the unmutated --test files before its fallback \(gone\)/ }
       .each do |verdict, message|
         boots = 0

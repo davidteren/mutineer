@@ -307,7 +307,7 @@ module Mutineer
         # Expand --test before the guard. The guard reads config.tests.
         # migrate and config do not call this (#380).
         # A bad --test-command is reported next, not hidden by a --test error.
-        # A capture-only run ignores --matrix (#739): CLI.run clears it.
+        # A capture-only run builds no matrix (#739), so no matrix conflict exits 2.
         validate_matrix!(config) if config.matrix && !config.capture_only
         validate_test_command_shape!(config) if config.test_command
         # The test list as given, before a folder becomes its files: a folder
@@ -625,7 +625,7 @@ module Mutineer
       # Before every other check, so a dry run refuses a macro run too (#397).
       config.check_macro_operators!
       # First, so a conflict is reported before another check rewrites the config.
-      validate_matrix!(config) if config.matrix
+      validate_matrix!(config) if config.matrix && !config.capture_only
       validate_test_command!(config) if config.test_command
       validate_baseline!(config) if config.baseline
 
@@ -1352,6 +1352,8 @@ module Mutineer
       end
       CAPTURE_ONLY_IGNORED.each do |key|
         next unless config.explicit?(key) && config.origin(key).start_with?("--") && config[key]
+        # On a --rails run --matrix has one effect left: it keeps the capture in-process.
+        next if key == :matrix && config.rails && !config.daemon
 
         warn "[mutineer] #{config.origin(key)} has no effect with --capture-only (no mutant runs); ignoring it."
       end
@@ -1359,9 +1361,10 @@ module Mutineer
       # baseline and output stay set: the run writes neither, but the coverage
       # cache must still count them as own files (JobPlan.own_paths), or the
       # next run does not reuse the map. validate! skips their checks.
+      # matrix stays set too: Config.apply_rails_defaults! reads it, and a map
+      # from the daemon has another cache key than the full in-process run.
       config.since = nil
       config.operators = nil # Runner resolves it before the capture-only branch.
-      config.matrix = false
       config.fail_fast = false
     end
 
