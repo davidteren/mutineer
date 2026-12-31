@@ -1,0 +1,21 @@
+test/rails_callback_restore_test.rb
+  s_e7a3039a4c7100::t_2d7bc612ee0e40 17-19
+test/runner_daemon_test.rb
+  s_e7a3039a4c7100::t_638a046a44d1fa 228-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ea96e98e39a1786398c20bf9a7e39f92191f5c20",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

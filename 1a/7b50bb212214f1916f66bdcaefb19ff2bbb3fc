@@ -1,0 +1,37 @@
+CHANGELOG.md
+  s_e7a3039a4c7100::t_55c8093a0997bb 12
+docs/ci.md
+  s_e7a3039a4c7100::t_bd533d42970fcf 16
+lib/mutineer/job_plan.rb
+  s_e7a3039a4c7100::t_331bcb476c573e 897-898,924-925,927,929,932-933
+lib/mutineer/statement_lines.rb
+  s_e7a3039a4c7100::t_79c0d94e535c7c 46-50,54-56,60-61,63-65,106,113,212
+test/class_macro_load_test.rb
+  s_e7a3039a4c7100::t_dba61eaba0ab81 389-399,409,416
+test/continuation_survivor_test.rb
+  s_e7a3039a4c7100::t_789b2bb35479df 84-97,386
+test/fixtures/guard_shapes.rb
+  s_e7a3039a4c7100::t_e258e99c8d1e52 1-39
+test/fixtures/guard_shapes_boundary_test.rb
+  s_e7a3039a4c7100::t_f211d961d3a30a 1-11
+test/fixtures/guard_shapes_match_test.rb
+  s_e7a3039a4c7100::t_c66f2bdd42cc00 1-11
+test/statement_lines_test.rb
+  s_e7a3039a4c7100::t_c18f2a5e7cdc32 50-51,54-56,58,62-63,65-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a7b50bb212214f1916f66bdcaefb19ff2bbb3fc",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

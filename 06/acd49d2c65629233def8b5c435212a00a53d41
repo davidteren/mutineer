@@ -1,0 +1,19 @@
+test/result_test.rb
+  s_788d1f4380657e::t_a8d9930a292edc 104-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06acd49d2c65629233def8b5c435212a00a53d41",
+  "prompts": {},
+  "sessions": {
+    "s_788d1f4380657e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ab63f77f9939deb48",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

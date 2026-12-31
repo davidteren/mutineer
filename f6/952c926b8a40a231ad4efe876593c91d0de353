@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_e7a3039a4c7100::t_aca791f7fac390 15-16
+lib/mutineer/baseline.rb
+  s_e7a3039a4c7100::t_1548aac56ac0c7 169,179-189
+test/baseline_test.rb
+  s_e7a3039a4c7100::t_5f0656daf20226 161-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6952c926b8a40a231ad4efe876593c91d0de353",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

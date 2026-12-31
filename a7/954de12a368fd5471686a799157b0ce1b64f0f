@@ -1,0 +1,21 @@
+lib/mutineer/job_plan.rb
+  s_e7a3039a4c7100::t_e7f982e30b9916 1107-1109,1138-1139
+test/equivalent_mutant_test.rb
+  s_e7a3039a4c7100::t_b4a8c242c123f1 155-156,168-169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7954de12a368fd5471686a799157b0ce1b64f0f",
+  "prompts": {},
+  "sessions": {
+    "s_e7a3039a4c7100": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ccc24cda-3166-496a-b6b9-6aa31855eb73",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
