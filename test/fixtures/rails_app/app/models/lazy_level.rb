@@ -8,5 +8,6 @@ class LazyLevel
       def loud? = level > 2
     end
   end
+  # Keeps the lambda from being the last statement: its value would then be readable and the mutant unplaceable.
   UNIT = :db
 end
