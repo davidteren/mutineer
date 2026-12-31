@@ -257,7 +257,7 @@ Four rules make this work:
 1. Pass the **same source folders** on `main` and on the pull request. Let `--since` (the Action's default on `pull_request`) pick the changed lines. Do not pass only the changed files as sources: standalone capture loads every source, so another source list changes what each test ran, and the run captures every test.
 2. Only `main` saves the cache. A map that a `pull_request` run saves at its merge commit is not reused by a later run ([#603](https://github.com/davidteren/mutineer/issues/603)).
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
-4. Keep `since_paired_tests` off. It can change the test list on the pull request, and then the run captures every test. With another `cache_dir`, restore and save `coverage.json` in that folder.
+4. Turn `since_paired_tests` off on the pull request, with `--no-since-paired-tests` (or `since_paired_tests: false` in `.mutineer.yml`). In 2.0 it is on by default for a `--since` run with no `--threshold` above 0 and no `--baseline`. A run that narrows its tests keeps its map in `<cache_dir>/since/`, so it does not reuse the map from `main`. With another `cache_dir`, restore and save `coverage.json` in that folder.
 
 On a push to `main`, this workflow runs `mutineer run --capture-only` ([#739](https://github.com/davidteren/mutineer/issues/739)). It captures the map for every source, runs the clean check, saves the map and runs no mutant. It ignores `--since`, also a `since:` key in `.mutineer.yml`. It exits 0 when the map is saved, and 3 when the clean check fails or the capture of a test file fails, so `main` keeps no map from a red suite or a failed capture. The flag needs mutineer 1.13.0 or later; an older gem exits 2 with `invalid option`.
 
@@ -289,7 +289,7 @@ jobs:
           sources: lib/                     # the same folders on main and on pull requests
           use-bundler: "true"               # mutineer and your test framework in the Gemfile
           format: ${{ github.event_name == 'push' && 'human' || 'json' }}
-          extra-args: ${{ github.event_name == 'push' && '--capture-only' || '--no-fail-fast' }}
+          extra-args: ${{ github.event_name == 'push' && '--capture-only' || '--no-fail-fast --no-since-paired-tests' }}
       - uses: actions/cache/save@v6
         if: github.event_name == 'push'
         with:
