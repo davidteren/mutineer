@@ -2339,6 +2339,60 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # #739: an empty map from a capture that worked fails a --capture-only run
+  # (exit 3), except under full_reload, where it is a real map: the run saves
+  # it and exits 0.
+  def test_capture_only_with_an_empty_daemon_map_exits_three_except_under_full_reload
+    { "reload" => 3, "full_reload" => 0 }.each do |strategy, code|
+      client = Object.new
+      client.define_singleton_method(:start) { self }
+      %i[quit databases provision].each { |name| client.define_singleton_method(name) { |*| nil } }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      client.define_singleton_method(:coverage) do
+        { "map" => {}, "failed_test_files" => [], "clean_check_seconds" => 1.0 }
+      end
+      status, err = run_cli_with_daemon(client, strategy: strategy, capture_only: true)
+      assert_equal code, status, "#{strategy}: #{err}"
+      saved = /^\[mutineer\] coverage map saved to /
+      if code.zero?
+        assert_match saved, err
+      else
+        assert_match(/daemon coverage map unavailable \(empty map\); --capture-only stops\./, err)
+        assert_match(/^mutineer: --capture-only could not build the coverage map/, err)
+        refute_match saved, err
+      end
+    end
+  end
+
+  # #733: a red or broken clean check before the daemon fallback is an
+  # untrustworthy run (exit 3), not weak tests (exit 1).
+  def test_a_failed_clean_check_before_the_fallback_exits_three
+    { "killed" => /^mutineer: the unmutated suite is not green/,
+      "error" => /^mutineer: the daemon could not run the unmutated --test files before its fallback \(gone\)/ }
+      .each do |verdict, message|
+        boots = 0
+        sent = []
+        client = Object.new
+        client.define_singleton_method(:start) do
+          boots += 1
+          raise Mutineer::DaemonBootError, "boom" if boots == 1 # the coverage daemon: no map, no clean check
+
+          self
+        end
+        client.define_singleton_method(:quit) { nil }
+        client.define_singleton_method(:last_cause) { "gone" }
+        client.define_singleton_method(:unmanaged_sources) { [] }
+        client.define_singleton_method(:request) do |id:, **|
+          sent << id
+          verdict
+        end
+        status, err = run_cli_with_daemon(client, strategy: "reload")
+        assert_equal 3, status, "#{verdict}: #{err}"
+        assert_match message, err
+        assert_equal [Mutineer::DaemonBackend::CLEAN_CHECK_REQUEST_ID], sent, "no mutant runs after a failed check"
+      end
+  end
+
   def test_a_full_reload_run_keeps_an_empty_daemon_map_as_a_real_map
     with_jobs do |jobs, config, source_map|
       config.strategy = "full_reload"
@@ -2385,6 +2439,25 @@ class DaemonBackendContractTest < Minitest::Test
     config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, strategy: "full_reload",
                                   framework: "minitest", rails: true)
     assert_equal "full_reload", Mutineer::DaemonBackend.boot_config(config, [])[:strategy]
+  end
+
+  # Runs the CLI on a small project with `client` as every daemon.
+  # Returns the exit status and the stderr text.
+  def run_cli_with_daemon(client, **options)
+    Dir.mktmpdir("mutineer-daemon-exit") do |root|
+      File.write(File.join(root, "a.rb"), "class A; def x = 1 + 2; end\n")
+      File.write(File.join(root, "a_test.rb"), "")
+      config = Mutineer::Config.new(sources: [File.join(root, "a.rb")], tests: ["a_test.rb"], project_root: root,
+                                    framework: "minitest", daemon: true, boot: "a.rb", jobs: 1,
+                                    cache_dir: File.join(root, "cache"), **options)
+      status = nil
+      _out, err = capture_io do
+        Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+          status = assert_raises(SystemExit) { Mutineer::CLI.run(config) }.status
+        end
+      end
+      return [status, err]
+    end
   end
 
   def payload_client(sent)

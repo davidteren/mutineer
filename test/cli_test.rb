@@ -454,8 +454,8 @@ class CliTest < Minitest::Test
     end
   end
 
-  # #739: a red suite saves no map and exits 1.
-  def test_capture_only_with_a_red_suite_exits_one_and_saves_no_map
+  # #739: a red suite saves no map and exits 3.
+  def test_capture_only_with_a_red_suite_exits_three_and_saves_no_map
     with_project do |proj|
       File.write(File.join(proj, "calculator_red_test.rb"), <<~RUBY)
         require "minitest/autorun"
@@ -466,7 +466,7 @@ class CliTest < Minitest::Test
       RUBY
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_red_test.rb", "--capture-only",
                                 "--cache-dir", "fresh", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_match(/^mutineer: the unmutated suite is not green/, err)
       refute_path_exists File.join(proj, "fresh/coverage.json")
       refute_match(/coverage map saved/, err)
@@ -556,13 +556,13 @@ class CliTest < Minitest::Test
   end
 
   # #739 review: a test file that fails to load leaves a map that lacks its
-  # lines, so the capture exits 1, names the file, and prints no saved line.
-  def test_capture_only_with_a_test_file_that_fails_to_load_exits_one
+  # lines, so the capture exits 3, names the file, and prints no saved line.
+  def test_capture_only_with_a_test_file_that_fails_to_load_exits_three
     with_project do |proj|
       File.write(File.join(proj, "broken_test.rb"), "raise 'boom at load'\n")
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                 "--test", "broken_test.rb", "--capture-only", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_match(/--capture-only: the capture failed for broken_test\.rb/, err)
       refute_match(/coverage map saved/, err)
       # #766 review: the run deletes the incomplete map it saved, so a later
@@ -592,8 +592,8 @@ class CliTest < Minitest::Test
   end
 
   # #766 review: a cache folder the run cannot write is a failed capture
-  # (exit 1), not a usage error (exit 2).
-  def test_capture_only_exits_one_when_the_map_cannot_be_saved
+  # (exit 3), not a usage error (exit 2).
+  def test_capture_only_exits_three_when_the_map_cannot_be_saved
     skip "root can write a read-only folder" if Process.uid.zero?
     with_project do |proj|
       cache = File.join(proj, "ro_cache")
@@ -601,13 +601,13 @@ class CliTest < Minitest::Test
       File.chmod(0o555, cache)
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--cache-dir", "ro_cache", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_match(/^mutineer: --capture-only could not read or save the coverage map: /, err)
       refute_match(/coverage map saved/, err)
       # A cache folder whose parent cannot be written: the error names the parent.
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--cache-dir", "ro_cache/x/.mutineer", chdir: proj)
-      assert_equal 1, status.exitstatus, err
+      assert_equal 3, status.exitstatus, err
       assert_match(/^mutineer: --capture-only could not read or save the coverage map: /, err)
     ensure
       File.chmod(0o755, cache) if cache && File.directory?(cache)

@@ -687,7 +687,7 @@ module Mutineer
 
     # A --capture-only run (#739): the first daemon builds and saves the
     # coverage map, with the clean check, and no worker daemon starts. A map
-    # that could not be built raises, so the run exits 1.
+    # that could not be built raises, so the run exits 3.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration (daemon and capture_only set).

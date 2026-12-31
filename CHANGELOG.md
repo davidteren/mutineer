@@ -291,6 +291,11 @@ All notable changes to this project are documented here. The format is based on
   an entry it cannot map still exits 1. The stderr line for an incomplete
   run names exit 3. Known limit: a `SystemCallError` or `ArgumentError`
   raised in the middle of a run still exits 2 (#631).
+- **Breaking: a failed `--capture-only` run and a failed fallback clean check
+  exit 3.** `run --capture-only` (new in 1.13.0) exits 3 when the clean check
+  fails, the capture of a test file fails, or the map cannot be built or
+  saved. 1.13.0 exits 1. The clean check before the daemon fallback (#733)
+  also stops with exit 3.
 - **Breaking: `.mutineer.yml` is strict (#244).** An unknown config key, an
   unknown operator name, and a config file that is not a YAML mapping exit
   2. So does each bad `ignore:` form: a value that is not a list, an entry

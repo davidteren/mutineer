@@ -561,6 +561,7 @@ module Mutineer
     rescue Mutineer::SmokeCheckError => e
       # The unmutated suite is not green under --test-command: a broken
       # environment, not weak tests. Untrustworthy run (exit 3), not usage (exit 2).
+      # Also a failed --capture-only run and a failed clean check before the daemon fallback.
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 3
     rescue Mutineer::ConcurrentRunError => e
