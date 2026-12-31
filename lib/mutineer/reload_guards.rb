@@ -240,12 +240,12 @@ module Mutineer
       raise_lost(lost.first.first, lost.map { |_, mod, method, visibility| "#{mod.inspect}##{method} (#{visibility})" })
     end
 
-    # The way out that {.raise_lost} and {.raise_built} give. A written `--daemon`
-    # turns redefine back into reload, and `--test-command` refuses `--rails`,
-    # `--boot`, `--daemon` and `--strategy full_reload`.
-    RELOAD_ADVICE = "Run this file with --no-daemon --strategy redefine, or with --test-command " \
-                    "(without --rails, --boot, --daemon or --strategy full_reload, " \
-                    "and with no rails: or boot: key in .mutineer.yml)."
+    # The way out that {.raise_lost} and {.raise_built} give. A Minitest daemon
+    # turns redefine back into reload. It does not list what `--test-command`
+    # refuses, because that list goes stale: the run names each refused flag.
+    RELOAD_ADVICE = "Run this file with --no-daemon --strategy redefine, or with a --test-command " \
+                    "that boots the app itself (the run names a flag it refuses; a .mutineer.yml " \
+                    "key of the same name can also set it)."
 
     # @param name [Symbol] the kept constant.
     # @param lost [Array<String>] each lost change.

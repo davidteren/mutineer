@@ -463,10 +463,10 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - **The advice in the #585 and #655 errors works with a daemon (#655).** It
-  named `--strategy redefine`, which a written `--daemon` turns back into
-  reload. It now says `--no-daemon --strategy redefine`, or `--test-command`
-  (without `--rails`, `--boot`, `--daemon` or `--strategy full_reload`, and
-  with no `rails:` or `boot:` key in `.mutineer.yml`).
+  named `--strategy redefine`, which the daemon of a Minitest run turns back
+  into reload. It now says `--no-daemon --strategy redefine`, or a
+  `--test-command` that boots the app itself (the run names a flag it refuses;
+  a `.mutineer.yml` key of the same name can also set it).
 
 - **One coverage entry for each def, on every strategy (#389). Score change.**
   A def in a hook block that two classes include used to list two methods
