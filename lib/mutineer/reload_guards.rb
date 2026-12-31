@@ -240,17 +240,25 @@ module Mutineer
       raise_lost(lost.first.first, lost.map { |_, mod, method, visibility| "#{mod.inspect}##{method} (#{visibility})" })
     end
 
+    # The way out that {.raise_lost} and {.raise_built} give. A Minitest daemon
+    # turns redefine back into reload. It does not list what `--test-command`
+    # refuses, because that list goes stale: the run names each refused flag.
+    RELOAD_ADVICE = "Run this file with --no-daemon --strategy redefine, or with a --test-command " \
+                    "that boots the app itself (the run names a flag it refuses; a .mutineer.yml " \
+                    "key of the same name can also set it)."
+
     # @param name [Symbol] the kept constant.
     # @param lost [Array<String>] each lost change.
     # @raise [RuntimeError] always, so the mutant scores `error`.
     # @return [void]
     def self.raise_lost(name, lost)
       raise "[mutineer] reloading #{name} ran its block again over a change another file made: " \
-            "#{lost.join(", ")}. That change would be lost, so this mutant cannot run under reload " \
-            "(#585). Run this file with --strategy redefine or --test-command."
+            "#{lost.join(", ")}. That change would be lost, so this mutant cannot run under --strategy reload " \
+            "(#585). #{RELOAD_ADVICE}"
     end
 
-    # Raised by the guard that {JobPlan.reload_code} puts before a stored
+    # Raised by the guard that {JobPlan.reload_code} (reload) and
+    # {JobPlan.guard_built_constant} (full_reload) put before a stored
     # lambda when the mutant is in the value of a constant `||=` inside it,
     # and the constant is already set (#655). The `||=` would not build the
     # mutated class, so the mutant scores `error` instead of a false survivor.
@@ -262,7 +270,7 @@ module Mutineer
     def self.raise_built(name, store)
       raise "[mutineer] #{name} is already set, most often because code outside this file called the lambda " \
             "in #{store} before this mutant loaded. The lambda does not build #{name} again, so this mutant " \
-            "cannot run under reload (#655). Run this file with --strategy redefine or --test-command."
+            "cannot run under --strategy reload or full_reload (#655). #{RELOAD_ADVICE}"
     end
 
     # Each method of `mod` itself, by name: the real path of the file that
