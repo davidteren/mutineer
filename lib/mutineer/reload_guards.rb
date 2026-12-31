@@ -286,10 +286,10 @@ module Mutineer
     # @raise [RuntimeError] always.
     # @return [void]
     def self.raise_built(name, store)
-      # Keep it short: {ChildCause::LIMIT} cuts the end, and the way out is there.
-      raise "[mutineer] #{name} is already set, or has an autoload that has not run, most often because other " \
-            "code called the lambda in #{store} first. The lambda does not build it again, so this mutant " \
-            "cannot run under --strategy reload or full_reload (#655). #{RELOAD_ADVICE}"
+      # The way out comes first: {ChildCause::LIMIT} cuts the end.
+      raise "[mutineer] #{name} is already set, or has an autoload that has not run. #{RELOAD_ADVICE} " \
+            "Most often other code called the lambda in #{store} first. The lambda does not build it again, " \
+            "so this mutant cannot run under --strategy reload or full_reload (#655)."
     end
 
     # Each method of `mod` itself, by name: the real path of the file that

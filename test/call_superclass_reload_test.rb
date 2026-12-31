@@ -1025,13 +1025,17 @@ class CallSuperclassReloadTest < Minitest::Test
     Object.send(:remove_const, :F714) if Object.const_defined?(:F714, false)
   end
 
-  # The way out is the end of the message, so a cut of the cause line
-  # ({ChildCause::LIMIT}) must not remove it for a namespaced constant.
+  # {ChildCause::LIMIT} cuts the end of the cause line. The way out comes
+  # before the explanation, so long constant names do not cut it.
   def test_the_guard_error_keeps_its_way_out_in_the_cause_line
+    name = "Billing::Invoices::LineItems::RoundedValue"
     error = assert_raises(RuntimeError) do
-      Mutineer::ReloadGuards.raise_built("Billing::Invoices::LineItemValue", "LINE_ITEM_VALUE_BUILDER")
+      Mutineer::ReloadGuards.raise_built(name, "#{name.upcase}_BUILDER_FOR_EVERY_CURRENCY")
     end
-    assert_operator Mutineer::ChildCause.line(error), :end_with?, Mutineer::ReloadGuards::RELOAD_ADVICE
+    line = Mutineer::ChildCause.line(error)
+    assert_operator error.message.length, :>, Mutineer::ChildCause::LIMIT
+    assert_includes line, "#{name} is already set"
+    assert_includes line, Mutineer::ReloadGuards::RELOAD_ADVICE
   end
 
   # #714: the nearest scope that has the name decides. A set constant in
