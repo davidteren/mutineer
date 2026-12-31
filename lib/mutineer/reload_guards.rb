@@ -257,19 +257,38 @@ module Mutineer
             "(#585). #{RELOAD_ADVICE}"
     end
 
+    # Whether `name` resolves to an autoload that has not run. The first of
+    # `scopes` that has `name` decides, so a nearer constant shadows an outer
+    # autoload. The #655 guard reads the constant only when this is false,
+    # because a read runs the autoload, and a test may expect it to run
+    # later (#714).
+    #
+    # @param scopes [Array<Object>] the modules the constant name may resolve
+    #   in, nearest first; a value that is not a module is skipped.
+    # @param name [Symbol]
+    # @return [Boolean]
+    def self.autoload_pending?(scopes, name)
+      scopes = scopes.grep(Module)
+      owner = scopes.find { |scope| scope.const_defined?(name, false) }
+      owner ? !owner.autoload?(name, false).nil? : scopes.any? { |scope| scope.autoload?(name) }
+    end
+
     # Raised by the guard that {JobPlan.reload_code} (reload) and
     # {JobPlan.guard_built_constant} (full_reload) put before a stored
     # lambda when the mutant is in the value of a constant `||=` inside it,
-    # and the constant is already set (#655). The `||=` would not build the
-    # mutated class, so the mutant scores `error` instead of a false survivor.
+    # and the constant is already set to a truthy value or has an autoload
+    # that has not run ({autoload_pending?}) (#655, #714). The
+    # `||=` would not build the mutated class, so the mutant scores `error`
+    # instead of a false survivor.
     #
     # @param name [String] the constant the `||=` writes, as written.
     # @param store [String] the constant that holds the lambda, as written.
     # @raise [RuntimeError] always.
     # @return [void]
     def self.raise_built(name, store)
-      raise "[mutineer] #{name} is already set, most often because code outside this file called the lambda " \
-            "in #{store} before this mutant loaded. The lambda does not build #{name} again, so this mutant " \
+      raise "[mutineer] #{name} is already set, or has an autoload that has not run, most often because code " \
+            "outside this file called the lambda in #{store} before this mutant loaded. The lambda does not " \
+            "build #{name} again, so this mutant " \
             "cannot run under --strategy reload or full_reload (#655). #{RELOAD_ADVICE}"
     end
 
@@ -322,6 +341,39 @@ module Mutineer
     # @return [Boolean]
     def self.foreign_file?(file)
       !file.nil? && !@load_files.to_a.include?(file)
+    end
+
+    # Writes one mark to the placement record of a mutant (#712): "l" when the
+    # reload text loads, "d" when its mutated `def` runs, in the load or in a
+    # test ({JobPlan.def_probe}). A process writes a
+    # repeated mark once.
+    #
+    # It uses `IO` and keeps no file open, so a test that replaces `File` or
+    # counts open files sees no difference.
+    #
+    # When a mark cannot be written, the record goes away: a missing record is
+    # no evidence, and an "l" alone would say that the `def` never ran. In a
+    # Ractor other than the main one, setting the state raises after the
+    # write, so the record goes away there too, and the verdict stays.
+    #
+    # Ignores every error, also an RSpec mock error (an `Exception`): the call
+    # is in the app's file, and an error here would look like a kill.
+    #
+    # @param path [String] the file of the placement record.
+    # @param mark [String] "l" or "d".
+    # @return [void]
+    def self.mark_placement(path, mark)
+      key = "#{mark}#{path}".freeze
+      return if @placement == key
+
+      ::IO.open(::IO.sysopen(path, ::IO::WRONLY | ::IO::APPEND)) { |io| io.syswrite(mark) }
+      @placement = key
+    rescue ::Exception # rubocop:disable Lint/RescueException
+      begin
+        ::File.unlink(path)
+      rescue ::Exception # rubocop:disable Lint/RescueException
+        nil
+      end
     end
 
     # True while a mutant file loads.

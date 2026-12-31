@@ -27,8 +27,8 @@ module Mutineer
     # Compatibility name for the aggregate's incomplete-run count floor.
     BROKEN_FLOOR = AggregateResult::BROKEN_FLOOR
 
-    # Share of the mutants a run tried to score that may go unrun (unplaceable,
-    # skipped invalid, ran at load, or unpaired) before stderr warns. A warning only: it
+    # Share of the mutants a run tried to score that may go unrun or unplaced
+    # (unplaceable, skipped invalid, ran at load, or unpaired) before stderr warns. A warning only: it
     # never changes the exit code. {BROKEN_FLOOR} also applies, so one unrun
     # mutant never warns. `--fail-fast` leaves unpaired mutants out of this share.
     # Measured on Fizzy at f220e4832 (#349): unplaceable plus skipped invalid were
@@ -115,15 +115,21 @@ module Mutineer
     # the two strategies differ for some mutants. The JSON report writes
     # `summary.backend` and `summary.strategy`, and the human and HTML reports
     # print a `Backend:` row. Left out, JSON has null and no row prints.
+    # `narrowed_clean_failed` (#728) lists the test files of a `--since` clean
+    # check that failed together while the tests of every source passed
+    # together, so the run went on and a kill can be false (#722). Only the
+    # JSON report records it (`summary.narrowed_clean_failed`). Left out, or
+    # nil, JSON has `narrowed_clean_failed: null`.
     def report(out: $stdout, err: $stderr, threshold: 0.0, format: "human", output: nil,
                baseline: nil, scoped: false, unmatched_ignores: [], declined: {},
                subjects: nil, unmutated_subjects: nil, copies: {}, timing: nil,
                callback_growth: nil, verbose: false, tests_narrowed: false,
-               backend: nil, strategy: nil)
+               narrowed_clean_failed: nil, backend: nil, strategy: nil)
       @copies = copies || {}
       @backend = backend
       @strategy = strategy
       @tests_narrowed = tests_narrowed
+      @narrowed_clean_failed = narrowed_clean_failed
       @timing = timing
       @callback_growth = callback_growth
       subjects = unmutated_subjects = nil if subjects.nil? || unmutated_subjects.nil?
@@ -151,6 +157,7 @@ module Mutineer
         out.print rendered
       end
 
+      warn_unknown_placement(err)
       warn_unrun_share(err)
       # --baseline gates on completeness on its own (#283); --threshold always does.
       gates = []
@@ -189,6 +196,24 @@ module Mutineer
                "#{(AggregateResult::BROKEN_SHARE_LIMIT * 100).round}% of those attempted (no_verdict[] in --format json)."
     end
 
+    # Warns once when scored reload mutants have no placement record (#712):
+    # their tests may have run the original method. Every format; the exit code
+    # does not change.
+    #
+    # @api private
+    # @param err [IO] error stream.
+    # @return [void]
+    def warn_unknown_placement(err)
+      count = @agg.placement_unknown_count
+      return unless count.positive?
+
+      err.puts "[mutineer] Mutineer could not check that #{count} of the #{@agg.covered_count} scored mutants were in " \
+               "place when their tests ran, so a survived mutant may be one that was never in place. The check needs a " \
+               "mutineer-placement file in the cache folder or the temp folder: check that Mutineer can write and read one there " \
+               "and that no test deletes it. --test-command verifies these mutants. This " \
+               "warning does not change the exit code."
+    end
+
     # Warns when the unrun mutants (unplaceable, skipped invalid and ran at
     # load, plus unpaired unless `--fail-fast`) are more than
     # {UNRUN_SHARE_LIMIT} of the mutants the run tried to score, and more than
@@ -212,7 +237,7 @@ module Mutineer
       parts << "#{unpaired_mutant_count} in sources with no paired test" if include_unpaired
       pct = (unrun * 100.0 / tried).round(1)
       # A tested ran_at_load mutant did run, so "were not run" alone would be false (#286).
-      lead = ran.positive? ? "were not run or were classed as ran at load" : "were not run"
+      lead = ran.positive? ? "were not run or not placed, or were classed as ran at load" : "were not run or not placed"
       message = +"[mutineer] #{unrun} of the #{tried} mutants mutineer tried to score #{lead} " \
                  "(#{parts.join(', ')}; #{pct}%, limit #{(UNRUN_SHARE_LIMIT * 100).round}%). " \
                  "The score leaves them out. This warning does not change the exit code."
@@ -346,6 +371,9 @@ module Mutineer
           scoped: scoped,
           # Additive (1.12, #552): true when since_paired_tests cut the test list.
           tests_narrowed: @tests_narrowed == true,
+          # Additive (1.14, #728): the --since clean check's test files that failed
+          # together while every source's tests passed; null when that did not happen.
+          narrowed_clean_failed: @narrowed_clean_failed&.sort,
           # Additive (2.0): the path that made the verdicts, "daemon",
           # "in_process" or "test_command", and its strategy. null when the
           # caller did not say.

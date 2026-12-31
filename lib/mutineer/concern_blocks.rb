@@ -56,7 +56,9 @@ module Mutineer
     # run a second time (#378, #383, #384). The load assigns each of the file's
     # constants a second time, so Ruby would warn twice per constant, per
     # mutant (#364). Warnings are off for the load only, and back on before
-    # the tests run.
+    # the tests run. After the load it also records the source's real path in
+    # `$LOADED_FEATURES` ({.mark_loaded}), so a test's own `require` of the
+    # source does not load the original over the mutant (#742).
     #
     # With a `hook_def`, the file's {.store_hook_def} call places the mutated
     # def during the load (#348). A load that never reached that call raises.
@@ -85,6 +87,7 @@ module Mutineer
           end
         end
       end
+      mark_loaded(source_file)
       if @hook_target
         # Still set: the load did not reach store_hook_def, so this raises.
         place_hook_def(**@hook_target)
@@ -328,6 +331,20 @@ module Mutineer
       File.realpath(file)
     rescue SystemCallError
       File.expand_path(file)
+    end
+
+    # Records a source file as loaded, so a later `require` of it does nothing.
+    # A mutant loads from a hidden file beside its source, so Ruby does not record
+    # the source's own path. A test that requires the source itself would then
+    # load the original over the mutant (#742). A mutant's child process calls
+    # this, and so does the booted parent of a redefine run, for a source that
+    # is already defined ({Isolation.ensure_source_loaded}).
+    #
+    # @param source_file [String] the source's path
+    # @return [void]
+    def self.mark_loaded(source_file)
+      path = real_path(source_file)
+      $LOADED_FEATURES << path unless $LOADED_FEATURES.include?(path)
     end
   end
 end

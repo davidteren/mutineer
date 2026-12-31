@@ -697,6 +697,18 @@ class JsonReporterTest < Minitest::Test
     end
   end
 
+  # #728: the narrowed clean check's files, sorted, when the wide retry let the
+  # run go on; null otherwise.
+  def test_narrowed_clean_failed_is_null_by_default_and_sorted_when_passed
+    reports = [{}, { narrowed_clean_failed: %w[test/b_test.rb test/a_test.rb] }].map do |extra|
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })
+                        .report(out: out, err: StringIO.new, format: "json", **extra)
+      JSON.parse(out.string)["summary"]["narrowed_clean_failed"]
+    end
+    assert_equal [nil, %w[test/a_test.rb test/b_test.rb]], reports
+  end
+
   def test_scoped_run_records_scoped_true
     out = StringIO.new
     Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })

@@ -38,9 +38,9 @@ module Mutineer
   # `X` is defined, when that code writes or opens `X` ({Project.guard_skipped}):
   # the statements of `unless defined?(X)`, `if !defined?(X)` or
   # `unless Object.const_defined?(:X)`, the `else` of `if defined?(X)`, the
-  # right side of `defined?(X) || ...`; for a def after a top-level
-  # `return if defined?(X)` when a later statement defines `X`
-  # ({Project.guard_return_offset}); and for a def in the value of an
+  # right side of `defined?(X) || ...`; for a def at or after a top-level
+  # `return if defined?(X)` when its other branch or a later statement
+  # defines `X` ({Project.guard_return_offset}); and for a def in the value of an
   # instance, class or global variable `||=`. The first load set the constant
   # or the variable, so the second load skips that code (#529, #573).
   # It is `:kept_builder`, not true, when the builder constant is the only
@@ -115,6 +115,8 @@ module Mutineer
     # constant the reload does not remove ({#not_reloaded}) stays unplaceable.
     # A macro edit is placeable only under `full_reload`, and there the same
     # {#not_reloaded} rule decides: the class body runs once (#397).
+    # A def that another guard skips is found after the run
+    # ({JobPlan.placement_verdict}, #712).
     #
     # @param strategy [String] `"reload"`, `"redefine"` or `"full_reload"`.
     # @return [Boolean]

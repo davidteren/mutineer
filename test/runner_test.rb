@@ -282,13 +282,14 @@ class RunnerTest < Minitest::Test
     end
   end
 
-  FakeCoverageMap = Struct.new(:tests_by_line, :project_root, :load_lines, :uncapturable, :load_methods) do
+  FakeCoverageMap = Struct.new(:tests_by_line, :project_root, :load_lines, :uncapturable, :load_methods, :cache_dir) do
     def tests_for(_file, line) = tests_by_line.fetch(line, [])
     def method_uncapturable?(*) = uncapturable || false
     def ran_at_load?(_file, line) = Array(load_lines).include?(line)
     def method_ran_at_load?(_file, line, column) = Array(load_methods).include?([line, column])
     def order_tests(_file, tests) = tests
     def clean_check_seconds = nil
+    def narrowed_clean_failed = nil
   end
 
   def load_probe(snippet, source, load_lines:)

@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require "digest"
+require "fileutils"
 require "set"
+require "tempfile"
 require_relative "parser"
 require_relative "project"
 require_relative "result"
@@ -380,9 +382,13 @@ module Mutineer
                end
         "#{what} timed out after #{seconds}s"
       end
+      # The fallback check waits FALLBACK_CLEAN_TIMEOUT_FACTOR capture timeouts (#736).
+      factor = CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR
+      above = timeouts.map { |rel, seconds| rel == CoverageMap::FALLBACK_CLEAN_LABEL ? format("%g", seconds.fdiv(factor)) : seconds }.max_by(&:to_f)
+      waits = timeouts.key?(CoverageMap::FALLBACK_CLEAN_LABEL) ? " The check before the fallback waits at least #{factor} times --capture-timeout." : ""
       "the unmutated suite did not finish: #{checks.join('; ')}. " \
         "Mutineer stopped it, so it reports no failing test. " \
-        "Set --capture-timeout (capture_timeout in the config) above #{timeouts.values.max}."
+        "Set --capture-timeout (capture_timeout in the config) above #{above}.#{waits}"
     end
 
     # Joins capped failure reports for the unclean files (#360).
@@ -491,6 +497,7 @@ module Mutineer
     # Then each class statement whose superclass {kept_target} wraps keeps its
     # live superclass, and each kept class builder constant keeps its class
     # ({keep_live_superclasses}, #492, #512, #503, #528).
+    # Last, the text gets the placement probe of {def_probe} (#712).
     #
     # @param mutated [String] the mutated source text.
     # @param mutation [Mutineer::Mutation] the mutation.
@@ -498,9 +505,10 @@ module Mutineer
     # @param source [String] the original source text.
     # @param reach_path [String, nil] sentinel for a `:maybe` mutant (#345).
     # @param reach_key [String, nil] fiber-local key for `reach_path`.
+    # @param placement_path [String, nil] the file of {placement_record}.
     # @return [Array(String, Hash{Symbol => Object}, nil)] the text to load, and
     #   the hook-def values of {hook_mutant}, or nil.
-    def self.reload_code(mutated, mutation, subject, source, reach_path: nil, reach_key: nil)
+    def self.reload_code(mutated, mutation, subject, source, reach_path: nil, reach_key: nil, placement_path: nil)
       # The names come from the original text: a mutant inside a def can
       # change a call there, and discovery read the original text.
       program = Parser.parse_string(source).value
@@ -512,18 +520,147 @@ module Mutineer
         code = ReachProbe.wrap_mutation(mutated, mutation, reach_path, reach_key)
       end
       code = guard_built_constant(code, mutation, program, moved)
-      [keep_live_superclasses(code, Project.unkept_constant_names(program)), hook_def]
+      code = keep_live_superclasses(code, Project.unkept_constant_names(program))
+      [def_probe(code, program, subject, placement_path), hook_def]
+    end
+
+    # Creates the file that holds the placement record of one reload mutant
+    # (#712). The reload text writes to it ({def_probe}), and
+    # {placement_verdict} reads it. The caller removes it.
+    #
+    # It is in the cache folder, not the system temp folder, and this process
+    # keeps no open file: a test that checks for leftover temp files or open
+    # files would else kill mutants falsely.
+    #
+    # @param subject [Mutineer::Subject, nil] the subject being mutated.
+    # @param cache_dir [String, nil] the coverage cache folder of the run.
+    # @return [String, nil] its path. Nil when the mutant needs no check
+    #   ({checks_placement?}), or when neither the cache folder nor the temp
+    #   folder takes a file. The mutant still runs then, and
+    #   {placement_verdict} says that nothing checked it.
+    def self.placement_record(subject, cache_dir)
+      return unless checks_placement?(subject)
+
+      [cache_dir, nil].each do |dir|
+        dir = File.expand_path(dir || Dir.tmpdir)
+        FileUtils.mkdir_p(dir)
+        return Tempfile.create(["mutineer-placement", ".log"], dir).tap(&:close).path
+      rescue SystemCallError, ArgumentError # Dir.tmpdir raises the second when no folder takes a file
+        next
+      end
+      nil
+    end
+
+    # True for a reload mutant whose placement the record must show (#712). A
+    # def in a hook block has none: {hook_mutant} places it by another route.
+    #
+    # @param subject [Mutineer::Subject, nil] the subject being mutated.
+    # @return [Boolean]
+    def self.checks_placement?(subject) = !subject.nil? && subject.reload_hook_call.nil?
+
+    # `code` with the placement probe of one mutant (#712), or `code` as it is
+    # when the probe cannot go in.
+    #
+    # The probe is two calls of {ReloadGuards.mark_placement}. One goes before
+    # the first statement of the file and writes "l": the text loaded. The
+    # other goes around the mutated `def`,
+    # `(begin; <call>; def ...; end)`, and writes "d": the `def` ran. Both stay
+    # on their line, so no line number moves. The parentheses make one value
+    # of the two statements, the value of the `def` itself (the method name),
+    # so `private def m`, `x && def m` and `def m ... end if y` keep their
+    # meaning. `begin` is there for `private (a; b)`, which Ruby 3.1 does not
+    # parse (the daemon runs on the app's Ruby).
+    #
+    # The def is looked up in `code` by its position in the list of defs,
+    # because the splices before this one move its byte offset. They add and
+    # remove no `def` before it, and a mutation is inside its def. When the def
+    # at that position has another name or line, there is no probe, and so no
+    # change of the verdict.
+    #
+    # @param code [String] the reload text after every other splice.
+    # @param program [Prism::ProgramNode] the parsed original text.
+    # @param subject [Mutineer::Subject, nil] the subject being mutated.
+    # @param path [String, nil] {placement_record}.
+    # @return [String]
+    def self.def_probe(code, program, subject, path)
+      return code unless path
+
+      original = subject.def_node
+      index = def_nodes(program).index { |d| d.location.start_offset == original.location.start_offset }
+      tree = Parser.parse_string(code).value
+      found = index && def_nodes(tree)[index]
+      return code unless found && found.name == original.name &&
+                         found.location.start_line == original.location.start_line
+
+      first = tree.statements.body.first.location.start_offset
+      at = found.location.start_offset
+      call = "::Mutineer::ReloadGuards.mark_placement(#{path.dump}, "
+      probed = "#{code.byteslice(0...first)}#{call}\"l\"); #{code.byteslice(first...at)}" \
+               "(begin; #{call}\"d\"); #{found.slice}; end)#{code.byteslice(found.location.end_offset..)}"
+      Parser.invalid?(probed) ? code : probed
+    end
+
+    # Every `def` under `node`, in the order of the text (an outer def before
+    # the defs inside it).
+    #
+    # @param node [Prism::Node]
+    # @param found [Array<Prism::DefNode>] the list to fill.
+    # @return [Array<Prism::DefNode>]
+    def self.def_nodes(node, found = [])
+      found << node if node.is_a?(Prism::DefNode)
+      node.compact_child_nodes.each { |child| def_nodes(child, found) }
+      found
+    end
+
+    # The verdict of a reload mutant after its run, with its placement record
+    # (#712). When the text loaded ("l") and the mutated `def` never ran, in
+    # the load or in a test (no "d"), a guard, a `||=` or a `return` skipped
+    # it, so the tests ran the original method. A `killed` or `survived`
+    # verdict is then not about the mutant. The mutant is `unplaceable`, or
+    # `no_coverage` for a `:maybe` selection, as for a mutant that cannot be
+    # placed before the run ({Runner.run}). It has no `--matrix` row.
+    #
+    # With no "l" there is no evidence: no record could be made, written or
+    # read, a test deleted it, or the text has no probe. The verdict stays, and the result says that the
+    # placement is unknown, so the reporter warns ({Reporter#report}).
+    # Everything else comes back unchanged: an error, a timeout or a
+    # `ran_at_load` stays what it is.
+    #
+    # @param kind [Symbol, nil, false] the first element of {coverage_selection}'s
+    #   answer, or a falsy value when no selection ran.
+    # @param result [Mutineer::Result] the mutant's verdict.
+    # @param subject [Mutineer::Subject, nil] the subject being mutated.
+    # @param record [String, nil] {placement_record}.
+    # @return [Mutineer::Result]
+    def self.placement_verdict(kind, result, subject, record)
+      return result unless checks_placement?(subject) && (result.killed? || result.survived?)
+
+      marks = begin
+        record ? File.read(record) : ""
+      rescue SystemCallError
+        "" # gone, or not readable
+      end
+      return result if marks.include?("d")
+      return result.with(placement_unknown: true) unless marks.include?("l")
+
+      result.with(status: kind == :maybe ? :no_coverage : :unplaceable, kills: nil)
     end
 
     # `code` with a guard before the stored lambda when the mutant is in the
     # value of one of its {Project.deferred_or_writes}: the guard raises
-    # ({ReloadGuards.raise_built}) when the constant is already set, because
-    # code outside the file called the lambda before the mutant load, and the
-    # `||=` would not build the mutated class (#655). The guard goes at the
-    # start of the store, which comes before the mutant, so its offset in the
-    # original text holds in `code`, unless {hook_mutant} added text at or
-    # before it (`moved`). It adds no line. `defined?` there sees
-    # the constant as the `||=` does: the lambda has the scope of its store.
+    # ({ReloadGuards.raise_built}) when the constant is already set to a
+    # truthy value, because code outside the file called the lambda before
+    # the mutant load, and the `||=` would not build the mutated class
+    # (#655). A `nil` or `false` value does not raise: the `||=` builds the
+    # class then (#714). A pending autoload raises without being read, so
+    # the guard does not load it before the tests run. Each `||=` that holds the mutant gets its own guard,
+    # not only the outer one: a call that set only the inner constant and
+    # returned early would keep the original class too (#715). A store nested
+    # in a stored lambda gets no guard ({Project.deferred_or_writes}). A guard goes
+    # at the start of its store, which comes before the mutant, so its offset
+    # in the original text holds in `code`, unless {hook_mutant} added text
+    # at or before it (`moved`). It adds no line. `defined?` there sees the
+    # constant as the `||=` does: the lambda has the scope of its store.
     #
     # @param code [String] the mutated text.
     # @param mutation [Mutineer::Mutation]
@@ -532,19 +669,29 @@ module Mutineer
     #   {hook_mutant} added text, and the byte size it added; nil for none.
     # @return [String]
     def self.guard_built_constant(code, mutation, program, moved = nil)
-      write, store = Project.deferred_or_write_stores(program).find do |candidate, _|
+      writes = Project.deferred_or_write_stores(program).select do |candidate, _|
         value = candidate.value.location
         mutation.start_offset >= value.start_offset && mutation.start_offset < value.end_offset
       end
-      return code unless write
-
-      # From the path parts, not the source text: a path can span lines or hold a comment.
-      name = write.is_a?(Prism::ConstantOrWriteNode) ? write.name.to_s : constant_path_text(write.target)
-      held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
-      at = store.location.start_offset
-      at += moved.last if moved && moved.first <= at
-      guard = "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name})); "
-      code.byteslice(0...at) + guard + code.byteslice(at..)
+      # From the end of the text, so an insert does not move a later offset.
+      writes.group_by { |_, store| store }.sort_by { |store, _| -store.location.start_offset }.each do |store, pairs|
+        held = store.is_a?(Prism::ConstantWriteNode) ? store.name.to_s : constant_path_text(store.target) || store.target.name.to_s
+        guard = pairs.sort_by { |write, _| write.location.start_offset }.map do |write, _|
+          # From the path parts, not the source text: a path can span lines or hold a comment.
+          if write.is_a?(Prism::ConstantOrWriteNode)
+            name, last, scopes = write.name.to_s, write.name, "[*Module.nesting, ::Object]"
+          else
+            parent = write.target.parent ? constant_path_text(write.target.parent) : "::Object"
+            name, last, scopes = constant_path_text(write.target), write.target.name, "[#{parent}]"
+          end
+          pending = "::Mutineer::ReloadGuards.autoload_pending?(#{scopes}, :#{last})"
+          "(::Mutineer::ReloadGuards.raise_built(#{name.dump}, #{held.dump}) if defined?(#{name}) && (#{pending} || #{name})); "
+        end.join
+        at = store.location.start_offset
+        at += moved.last if moved && moved.first <= at
+        code = code.byteslice(0...at) + guard + code.byteslice(at..)
+      end
+      code
     end
 
     # The text of a constant path built from its parts, for the #655 guard:
@@ -572,7 +719,7 @@ module Mutineer
       file = Tempfile.create(["mutineer-callback-growth", ".log"])
       file.close
       file.path
-    rescue SystemCallError => e
+    rescue SystemCallError, ArgumentError => e # Dir.tmpdir raises the second when no folder takes a file
       # Report only (#479): a temp directory that refuses the file must not stop the run.
       warn "[mutineer] could not create the callback-growth log, so this run does not check " \
            "callback counts after a reload (#479): #{e.message}"
@@ -918,7 +1065,8 @@ module Mutineer
 
     # The verdict of a mutant whose tests {coverage_selection} chose as `:maybe`:
     # they ran its statement but may not have run the mutated code. A kill is a
-    # real kill. A survivor the probe saw run is a real survivor and keeps its
+    # real kill, unless {placement_verdict} later finds that reload did not place
+    # the mutant (#712). A survivor the probe saw run is a real survivor and keeps its
     # `--matrix` row (#345). A survivor the probe did not see is no_coverage,
     # the same as any other unreached mutant, and has no `--matrix` row (#254).
     # An error or a timeout stays what it is: the mutant ran, and a failure is

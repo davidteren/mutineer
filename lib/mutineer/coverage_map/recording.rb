@@ -252,9 +252,13 @@ module Mutineer
       # run, since the boot defined the methods before the test. Standalone
       # capture clears the load snapshot before the test, so it does not either.
       # Ruby counts no line when an endless method runs, so without this its
-      # mutants would be `no_coverage` even when a test calls it. A line where
-      # more than one method starts is not counted: the map keys tests by line,
-      # so the test would also be credited with the methods it did not call.
+      # mutants would be `no_coverage` even when a test calls it. Ruby records
+      # one entry for each owner of a def, so `module_function`, or a def in a
+      # block that runs for two classes, gives two entries with the same line
+      # and column. Those are one def, and their calls add up (#743). A line
+      # where two different defs start (two columns) is not counted: the map
+      # keys tests by line, so the test would also be credited with the method
+      # it did not call.
       #
       # @api private
       # @param data [Hash] `Coverage` result for one file, with `:lines` and
@@ -267,34 +271,47 @@ module Mutineer
         return lines unless lines && methods
 
         lines = lines.dup
-        entries = method_call_entries(methods)
-        starts = entries.map(&:first).tally
-        entries.each do |line, count|
+        calls = method_call_entries(methods).group_by { |line, column, _count, _singleton| [line, column] }
+                                            .transform_values { |rows| def_calls(rows) }
+        starts = calls.keys.map(&:first).tally
+        calls.each do |(line, _column), count|
           lines[line - 1] = [lines[line - 1].to_i, count].max if count.positive? && starts[line] == 1
         end
         lines
       end
 
-      # Start line and call count for each method in a Coverage method table.
-      # A Hash is the live Coverage result. An Array is the JSON shape
-      # `[line, column, count]` from {#test_coverage_assignment}.
+      # Calls of one def, from the rows of its owners. In a redefine run with a
+      # boot file, when one owner is a singleton class (`module_function`),
+      # only its calls count: redefine mutates that copy, so a call to the
+      # mixed-in instance copy must not credit the line. Reload mutates both
+      # copies, so it adds up the calls of all owners.
+      #
+      # @api private
+      # @param rows [Array<Array>] rows from {#method_call_entries} for one def.
+      # @return [Integer] calls to count.
+      def def_calls(rows)
+        (@preloaded_owners && rows.any?(&:last) ? rows.select(&:last) : rows).sum { |row| row[2] }
+      end
+
+      # Start line, start column and call count for each method in a Coverage
+      # method table. A Hash is the live Coverage result. An Array is the JSON
+      # shape `[line, column, count]` from {#test_coverage_assignment}.
       #
       # @api private
       # @param methods [Hash, Array] method counts.
-      # @return [Array<Array(Integer, Integer)>] `[start_line, count]` pairs.
+      # @return [Array<Array>] `[start_line, start_column, count, singleton]` rows.
+      #   `singleton` is true when the owner is a singleton class. A JSON row
+      #   without a fourth value reads as false.
       def method_call_entries(methods)
         if methods.is_a?(Hash)
           rows = @full_reload ? methods.select { |key, _| live_owner?(key[0]) } : methods
-          rows.group_by { |key, _| [key[2], key[3]] }
-              .map { |(line, _), group| [line, group.sum { |_, count| count.to_i }] }
+          rows.map { |key, count| [key[2], key[3], count.to_i, key[0].singleton_class?] }
         else
-          rows = Array(methods).filter_map do |row|
+          Array(methods).filter_map do |row|
             next unless row.is_a?(Array) && row.size >= 3 && row[0].is_a?(Integer) && row[2].is_a?(Numeric)
 
-            [row[0], row[1], row[2].to_i]
+            [row[0], row[1], row[2].to_i, row[3] == true]
           end
-          rows.group_by { |line, column, _| [line, column] }
-              .map { |(line, _), group| [line, group.sum { |_, _, count| count }] }
         end
       end
 
@@ -370,7 +387,7 @@ module Mutineer
 
       # Ruby that stores the test's post-load coverage in `_coverage`.
       # Each file keeps its line counts and every method as
-      # `[start_line, start_column, count]`, so {#lines_with_called_defs} can
+      # `[start_line, start_column, count, singleton_owner]`, so {#lines_with_called_defs} can
       # credit a `def` line the test called. A line that ran only while the
       # sources loaded is absent, because {#discard_load_counts_expression} ran
       # first. Coverage keys are US-ASCII with invalid bytes under LC_ALL=C,
@@ -385,7 +402,7 @@ module Mutineer
             next [Mutineer::FsPath.read(_f), _v] unless _v.is_a?(Hash)
 
             [Mutineer::FsPath.read(_f),
-             { "lines" => _v[:lines], "methods" => (_v[:methods] || {}).map { |_k, _n| [_k[2], _k[3], _n] } }]
+             { "lines" => _v[:lines], "methods" => (_v[:methods] || {}).map { |_k, _n| [_k[2], _k[3], _n, _k[0].singleton_class?] } }]
           end
         RUBY
       end

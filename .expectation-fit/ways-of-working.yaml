@@ -13,14 +13,26 @@ conventions:
     - 'Track every limitation: A documented limitation, deferred trade-off,
       or "cannot yet" that leaves work undone names its GitHub issue in the
       same change. Prose alone does not record a hazard. An issue is not a
-      substitute for a fix: when new code in the change itself makes a
-      verdict, a score or an exit code wrong with no error or warning, fix
-      it in that change, or take that code out, unless a maintainer accepts
-      it in writing on the pull request. A defect older than the change, an
-      error or warning the user can see, and a limit a maintainer accepted
-      in writing each get an issue. Every new issue gets its labels when it is
-      created (AGENTS.md, "Labels"). A person who cannot set labels files
-      the issue, and a maintainer adds them.'
+      substitute for a fix: fix a finding in the pull request first, when it
+      is in a file the change touches or a sibling path of the change, and
+      the fix is about 100 lines of code or fewer, with its test. When new
+      code in the change itself makes a verdict, a score or an exit code
+      wrong with no error or warning, fix it in that change at any size, or
+      take that code out, unless a maintainer accepts it in writing on the
+      pull request. File an issue only when the fix needs a maintainer
+      decision, is a breaking change or 2.0 work, needs a measurement on real
+      projects first, or is in an area the change does not touch or is larger
+      than the size above. Name that reason in the issue and in the pull request body. A limit that you leave
+      in place for one of these reasons gets an issue. A limit that the user
+      sees as an error or a warning is still tracked in an issue, but that
+      is not a reason to leave a small fix undone. Before review, sweep the open `backlog`
+      issues that name a file the change touches, and fix up to 3 that meet
+      this rule, one commit each, with `Closes #N` and the version label of
+      the pull request. Name each one you leave, with its reason, in the pull
+      request body (AGENTS.md, "Fix it in the pull request, or file an issue?").
+      Every new issue gets its labels when it is created (AGENTS.md,
+      "Labels"). A person who cannot set labels files the issue, and a
+      maintainer adds them.'
     - 'Cover the siblings: A fix to one path or surface names its siblings
       and covers or tracks each one (reload vs redefine, daemon vs
       in-process, Action vs CLI, report vs dry-run).'

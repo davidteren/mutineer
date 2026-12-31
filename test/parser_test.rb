@@ -37,9 +37,12 @@ class ParserTest < Minitest::Test
     assert Mutineer::Parser.invalid?("def m\n  1 + (\nend\n")
   end
 
-  # Prism 2 reports this line as a dynamic constant assignment; Ruby loads it.
-  def test_invalid_is_false_for_a_constant_op_assign_in_a_method
-    refute Mutineer::Parser.invalid?("def m\n  T += 1\n  T ||= 2\n  T &&= 3\nend\n")
+  # Prism 2 reports each line as a dynamic constant assignment. The answer
+  # follows the running Ruby: 3.4 and 4.0 load them, and 4.1 does not.
+  def test_invalid_follows_the_running_ruby_for_a_constant_op_assign_in_a_method
+    ["T += 1", "T ||= 2", "T &&= 3"].each do |line|
+      assert_equal !RUBY_LOADS_CONSTANT_OP_WRITE, Mutineer::Parser.invalid?("def m\n  #{line}\nend\n"), line
+    end
   end
 
   # An existing error that Ruby itself rejects still makes every mutant
@@ -54,9 +57,10 @@ class ParserTest < Minitest::Test
     assert Mutineer::Parser.invalid?("def m(a)\n  T = a\nend\n")
   end
 
-  # operand_removal keeps the operand with the constant write; Ruby loads it.
-  def test_invalid_is_false_when_an_edit_keeps_a_loadable_error
-    refute Mutineer::Parser.invalid?("def m(a, b)\n  ((T ||= b))\nend\n")
+  # operand_removal keeps the operand with the constant write, so the mutant
+  # is valid where Ruby loads that write.
+  def test_invalid_follows_the_running_ruby_when_an_edit_keeps_the_constant_write
+    assert_equal !RUBY_LOADS_CONSTANT_OP_WRITE, Mutineer::Parser.invalid?("def m(a, b)\n  ((T ||= b))\nend\n")
   end
 
   # `--daemon` checks mutants on several threads, so overlapping compiles must
@@ -74,8 +78,9 @@ class ParserTest < Minitest::Test
   end
 
   # A compile warning (an assignment in a condition) does not reach stderr.
-  def test_invalid_prints_no_compile_warning
-    _out, err = capture_io { refute Mutineer::Parser.invalid?("def m(a)\n  T += 1 if a = 1\nend\n") }
+  # Prism accepts this source, so the test calls the compile check directly.
+  def test_the_compile_check_prints_no_warning
+    _out, err = capture_io { assert Mutineer::Parser.send(:compiles?, "def m(a)\n  1 if a = 1\nend\n") }
     assert_empty err
   end
 end

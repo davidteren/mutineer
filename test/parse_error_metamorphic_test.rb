@@ -6,14 +6,15 @@ require_relative "test_helper"
 # pin known cases; these check the rule across every operator's real edits.
 # Each test runs a mutant twice, once on clean source and once on source that
 # carries a line Prism 2 reports and Ruby loads, and requires the same valid
-# result.
+# result. A Ruby that rejects the line itself (4.1, #777) makes the original
+# invalid, so there every mutant that keeps the line is invalid too.
 class ParseErrorMetamorphicTest < Minitest::Test
   # Small files, so the test stays fast while every operator meets many shapes
   # of Ruby.
   CORPUS = Dir[File.expand_path("fixtures/*.rb", __dir__)].sort.freeze
 
   # Methods with a constant operator write: a parse error on Prism 2 and later
-  # (#392), which Ruby loads. On Prism 1 each case compares clean with clean,
+  # (#392), which Ruby 3.4 and 4.0 load. On Prism 1 each case compares clean with clean,
   # which must also agree.
   BROKEN = [
     "def __mutineer_broken\n  T += 1\nend\n",
@@ -21,7 +22,7 @@ class ParseErrorMetamorphicTest < Minitest::Test
   ].freeze
 
   # Method bodies whose edits fall inside a constant operator write in a
-  # method, which Prism 2 reports and Ruby loads. `C` stands for the constant;
+  # method, which Prism 2 reports and Ruby 3.4 and 4.0 load. `C` stands for the constant;
   # the clean twin uses the local `c`, which has the same length, so each
   # mutant has the same offsets in both. Covers an edit inside the write, one
   # that wraps it (condition negation), and one that keeps only the operand
@@ -39,7 +40,7 @@ class ParseErrorMetamorphicTest < Minitest::Test
   ].freeze
 
   # An error the original already has, away from the edit, before or after
-  # it, never changes whether a mutant is valid.
+  # it, never changes whether a mutant is valid, when Ruby loads the original.
   def test_an_existing_error_away_from_the_edit_never_changes_validity
     pairs = 0
     CORPUS.each do |path|
@@ -47,12 +48,12 @@ class ParseErrorMetamorphicTest < Minitest::Test
       next unless Mutineer::Parser.parse_string(source).errors.empty?
 
       mutations_in(path, source).each do |mutation|
-        clean = mutation.valid?(source)
+        expected = mutation.valid?(source) && RUBY_LOADS_CONSTANT_OP_WRITE
         BROKEN.each do |broken|
-          assert_equal clean, mutation.valid?(source + broken), mismatch(source, mutation, "#{broken.lines.first.strip} after #{File.basename(path)}")
+          assert_equal expected, mutation.valid?(source + broken), mismatch(source, mutation, "#{broken.lines.first.strip} after #{File.basename(path)}")
           moved = mutation.with(start_offset: mutation.start_offset + broken.bytesize,
                                 end_offset: mutation.end_offset + broken.bytesize)
-          assert_equal clean, moved.valid?(broken + source), mismatch(source, mutation, "#{broken.lines.first.strip} before #{File.basename(path)}")
+          assert_equal expected, moved.valid?(broken + source), mismatch(source, mutation, "#{broken.lines.first.strip} before #{File.basename(path)}")
           pairs += 2
         end
       end
@@ -61,13 +62,16 @@ class ParseErrorMetamorphicTest < Minitest::Test
   end
 
   # An existing error that encloses or is wrapped by the edit keeps a mutant
-  # valid exactly when the same edit is valid on the clean twin.
+  # valid exactly when the same edit is valid on the clean twin. That needs an
+  # original Ruby loads: an edit can also remove the only line it rejects.
   def test_an_existing_error_around_the_edit_never_changes_validity
     pairs = 0
     ENCLOSING.each do |body|
       dirty = "def m(a, b)\n  #{body}\nend\n"
       clean = dirty.gsub(/\bC\b/, "c")
-      refute Mutineer::Parser.invalid?(dirty), "#{body.inspect}: Ruby must load the original"
+      assert_equal !RUBY_LOADS_CONSTANT_OP_WRITE, Mutineer::Parser.invalid?(dirty), "#{body.inspect}: the original"
+      next unless RUBY_LOADS_CONSTANT_OP_WRITE
+
       assert_empty Mutineer::Parser.parse_string(clean).errors, "#{body.inspect} twin must parse clean"
 
       mutations = mutations_in("snippet.rb", dirty)
@@ -80,7 +84,7 @@ class ParseErrorMetamorphicTest < Minitest::Test
         pairs += 1
       end
     end
-    assert_operator pairs, :>, 40, "the bodies must yield enough mutants to mean something"
+    assert_operator pairs, :>, 40, "the bodies must yield enough mutants to mean something" if RUBY_LOADS_CONSTANT_OP_WRITE
   end
 
   private

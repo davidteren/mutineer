@@ -51,8 +51,8 @@ module Mutineer
     # error and the running Ruby cannot compile the text either. Prism alone is
     # not enough. Prism 2 reports a bare-constant operator write inside a
     # method (`T += 1`) as a dynamic constant assignment, while the Prism 1
-    # that Ruby 3.4 and 4.0 load files with accepts it (#392). Compiling does
-    # not run the code.
+    # that Ruby 3.4 and 4.0 load files with accepts it (#392). Ruby 4.1 rejects
+    # it too (#777). Compiling does not run the code.
     #
     # @param source [String] source text.
     # @return [Boolean]

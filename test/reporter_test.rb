@@ -688,9 +688,23 @@ class ReporterTest < Minitest::Test
     Array.new(killed) { Mutineer::Result.killed } + Array.new(unplaceable) { Mutineer::Result.unplaceable }
   end
 
+  # #712: one line for the run, on every format. None when every placement was checked.
+  def test_warns_once_when_the_placement_of_scored_mutants_is_unknown
+    unknown = survivor_result.with(placement_unknown: true)
+    results = [unknown, unknown, Mutineer::Result.killed]
+    %w[human json html].each do |format|
+      err = unrun_err(results, format: format)
+      assert_equal 1, err.scan("could not check").size, format
+      assert_includes err, "could not check that 2 of the 3 scored mutants were in place"
+      assert_includes err, "a survived mutant may be one that was never in place"
+      assert_includes err, "no test deletes it"
+    end
+    assert_empty unrun_err([Mutineer::Result.killed, survivor_result])
+  end
+
   def test_warns_when_the_unplaceable_share_is_over_the_limit
     err = unrun_err(killed_and_unplaceable(2, 3))
-    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run"
+    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run or not placed (3 unplaceable"
     assert_includes err, "(3 unplaceable; 60.0%, limit 10%)"
     assert_includes err, "does not change the exit code"
     assert_includes err, "unplaceable[]"
@@ -738,7 +752,8 @@ class ReporterTest < Minitest::Test
 
   def test_unrun_warning_names_ran_at_load_and_the_tested_part
     err = unrun_err(Array.new(2) { Mutineer::Result.killed } + ran_at_load_rows(3, tested: 2))
-    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run or were classed as ran at load"
+    assert_includes err, "3 of the 5 mutants mutineer tried to score were not run or not placed, or were classed " \
+                         "as ran at load"
     assert_includes err, "(3 ran at load of which 2 survived their tests; 60.0%, limit 10%)"
     assert_includes err, "does not change the exit code"
     assert_includes err, "ran_at_load[]"
@@ -766,10 +781,10 @@ class ReporterTest < Minitest::Test
     assert_equal 0, reporter(results).exit_code(threshold: 80.0)
   end
 
-  # KTD7: with no ran_at_load mutant the lead stays "were not run".
+  # KTD7: with no ran_at_load mutant the lead stays "were not run or not placed".
   def test_unrun_lead_without_ran_at_load_is_unchanged
     err = unrun_err(killed_and_unplaceable(2, 3))
-    assert_includes err, "were not run ("
+    assert_includes err, "were not run or not placed ("
     refute_includes err, "classed as"
   end
 
