@@ -587,13 +587,19 @@ module Mutineer
                 raise
               end
               # No payload: the clean check before an unchecked fallback (#733).
-              apply_payload(req["payload"]) if req["payload"]
+              # Under full_reload it reloads as a capture does, so the tests
+              # meet the state they have after a mutant's reload.
+              if req["payload"]
+                apply_payload(req["payload"])
+              elsif @full_reload
+                FullReload.reload!(autoload_sources: Array(@cfg["sources"]))
+              end
               # A class body can call connects_to during the reload. Connect the
               # first route again so the tests stay on the worker database.
               @worker_db&.route_again if @full_reload
               # A reload can run the probed expression while the file loads.
               # Drop that write before tests, matching the in-process child (#345).
-              # A request with no payload has nothing to clear.
+              # A request with no payload has no probe, so nothing to clear.
               loaded = req["payload"] || {}
               forget_load_reach(loaded["reach_path"], loaded["reach_key"])
               # A parallel worker records each pool that runs SQL, so a test

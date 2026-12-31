@@ -135,6 +135,41 @@ class ContinuationSurvivorTest < Minitest::Test
     saved&.each { |name, value| daemon.instance_variable_set(name, value) }
   end
 
+  # Under full_reload a mutant fork reloads the app before its tests, so the
+  # clean check must reload too, or a suite that only the reload breaks reads
+  # as green. The stub's reload turns the test red.
+  def test_the_no_payload_check_reloads_the_app_under_full_reload
+    daemon = Mutineer::DaemonServer
+    names = %i[@errio @worker_db @slot_ready @source_dirs @framework @shared_databases @full_reload @cfg]
+    saved = names.to_h { |name| [name, daemon.instance_variable_get(name)] }
+    Dir.mktmpdir("mutineer-clean-daemon") do |dir|
+      err = File.open(File.join(dir, "err"), "w")
+      err.sync = true
+      calls = File.join(dir, "calls")
+      db = Object.new
+      db.define_singleton_method(:after_fork) { |*, **| nil }
+      db.define_singleton_method(:recheck_routing!) { nil }
+      db.define_singleton_method(:route_again) { File.write(calls, "route_again\n", mode: "a") }
+      { errio: err, worker_db: db, slot_ready: {}, source_dirs: [dir], framework: "minitest", shared_databases: [],
+        full_reload: true, cfg: { "sources" => ["/app/a.rb"] } }
+        .each { |name, value| daemon.instance_variable_set(:"@#{name}", value) }
+      test = File.join(dir, "state_test.rb")
+      File.write(test, "require \"minitest/autorun\"\nclass CleanStateTest < Minitest::Test\n" \
+                       "def test_it; assert_nil ENV[\"MUTINEER_TEST_RELOADED\"]; end\nend\n")
+      reload = lambda do |*args, **options|
+        File.write(calls, "reload #{args} #{options[:autoload_sources]}\n", mode: "a")
+        ENV["MUTINEER_TEST_RELOADED"] = "1"
+      end
+      reply = Mutineer::FullReload.stub(:reload!, reload) do
+        daemon.send(:run_mutant, "id" => -1, "worker" => 0, "timeout" => 30, "payload" => nil, "tests" => [test])
+      end
+      assert_equal "killed", reply["verdict"], File.read(err.path)
+      assert_equal ["reload [] [\"/app/a.rb\"]", "route_again"], File.readlines(calls, chomp: true)
+    end
+  ensure
+    saved&.each { |name, value| daemon.instance_variable_set(name, value) }
+  end
+
   # #733: a test that exits 0 early is not a green suite, and the check leaves
   # a SQLite slot unready so it seeds again before the first mutant.
   def test_the_no_payload_check_needs_the_suite_to_finish_and_leaves_the_slot_unready

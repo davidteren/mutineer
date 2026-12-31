@@ -452,12 +452,13 @@ module Mutineer
                                       project_root: config.project_root, load_lines: data["load_lines"] || [],
                                       load_methods: data["load_methods"] || [],
                                       clean_check_seconds: data["clean_check_seconds"],
-                                      stale_reach: data["stale_reach"].is_a?(Hash) ? data["stale_reach"] : {})
+                                      stale_reach: data["stale_reach"].is_a?(Hash) ? data["stale_reach"] : {},
+                                      narrowed_clean_failed: data["narrowed_clean_failed"])
         # As in process: no coverage and a failed capture stops the run.
         JobPlan.abort_if_unclean!(empty, framework: config.framework, full_reload: full)
         if narrowed
           warn "[mutineer] --since: the test files since_paired_tests kept cover no source line, so every mutant " \
-               "that did not run at load scores no_coverage. Run without --since-paired-tests to check."
+               "that did not run at load scores no_coverage. Pass --no-since-paired-tests to check."
         end
         if full
           warn(if macros
@@ -644,7 +645,7 @@ module Mutineer
       failed = { failed_clean_tests: [label] }
       failed[:clean_timeouts] = { label => seconds } if verdict == "timeout"
       JobPlan.abort_if_unclean!(CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
-                                                      **failed), framework: config.framework)
+                                                      **failed), framework: config.framework, full_reload: config.full_reload?)
     end
     private_class_method :check_fallback_clean!
 
@@ -693,12 +694,15 @@ module Mutineer
     # @param config [Mutineer::Config] run configuration (daemon and capture_only set).
     # @return [Array(Mutineer::AggregateResult, Hash, Hash)] an empty result,
     #   an empty source map, and `{ capture_only: true, failed_test_files: [...] }`.
-    # @raise [Mutineer::SmokeCheckError] when the map could not be built.
+    # @raise [Mutineer::DaemonBootError] when the daemon did not boot or died
+    #   during the build. The CLI then names `--no-daemon` on the default daemon.
+    # @raise [Mutineer::SmokeCheckError] when the map could not be built for another reason.
     def self.capture_map(config)
       abs_tests = config.tests.map { |t| File.expand_path(t, config.project_root) }
-      coverage_map, _count, client = prepare_run(config, abs_tests, 1)
+      coverage_map, _count, client, _db_role, daemon_failed = prepare_run(config, abs_tests, 1)
       if coverage_map.nil? || coverage_map.fallback?
-        raise SmokeCheckError, "--capture-only could not build the coverage map (the line above gives the reason)"
+        raise daemon_failed ? DaemonBootError : SmokeCheckError,
+              "--capture-only could not build the coverage map (the line above gives the reason)"
       end
 
       [AggregateResult.new([]), {}, { capture_only: true, failed_test_files: coverage_map.failed_test_files }]

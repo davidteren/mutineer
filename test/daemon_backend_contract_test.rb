@@ -58,6 +58,20 @@ class DaemonBackendContractTest < Minitest::Test
     assert_equal %w[a_test.rb], map.narrowed_clean_failed
   end
 
+  # #728: so does an empty map from a capture that worked, which a narrowed
+  # run and a full_reload run keep as a real map.
+  def test_an_empty_real_map_keeps_the_narrowed_clean_failure
+    config = Struct.new(:project_root, :framework).new(Dir.pwd, "minitest")
+    reply = { "map" => {}, "failed_test_files" => [], "narrowed_clean_failed" => %w[a_test.rb] }
+    map = nil
+    _out, err = capture_io do
+      map = Mutineer::DaemonBackend.send(:coverage_map_from_client, Struct.new(:coverage).new(reply), config, narrowed: true)
+    end
+    refute_predicate map, :fallback?
+    assert_equal %w[a_test.rb], map.narrowed_clean_failed
+    assert_includes err, "Pass --no-since-paired-tests to check."
+  end
+
   # A reply whose map is empty (no test covers the sources) still ran the
   # clean check, so its seconds reach the timing even though no map returns.
   def test_an_empty_coverage_reply_keeps_its_clean_check_seconds
@@ -2379,6 +2393,47 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # A --capture-only run on the default daemon that cannot boot, or that dies
+  # during the build, names --no-daemon, as a full run does. An empty map does
+  # not: the daemon worked. A written --daemon does not either.
+  def test_capture_only_names_no_daemon_when_the_default_daemon_fails
+    hint = "Pass --no-daemon (or daemon: false) to run in-process."
+    cases = [[:start, true, true], [:coverage, true, true], [nil, true, false], [:start, false, false]]
+    cases.each do |fails, by_default, named|
+      client = Object.new
+      client.define_singleton_method(:start) { fails == :start ? raise(Mutineer::DaemonBootError, "boom") : self }
+      %i[quit databases provision].each { |name| client.define_singleton_method(name) { |*| nil } }
+      client.define_singleton_method(:coverage) do
+        raise Mutineer::DaemonBootError, "boom" if fails == :coverage
+
+        { "map" => {}, "failed_test_files" => [], "clean_check_seconds" => 1.0 }
+      end
+      config = Mutineer::Config.new(strategy: "reload", capture_only: true)
+      config.define_singleton_method(:daemon_by_default?) { by_default }
+      status, err = run_cli_with_daemon(client, config: config)
+      assert_equal 3, status, err
+      assert_match(/^mutineer: --capture-only could not build the coverage map/, err)
+      assert_equal named, err.include?(hint), "#{fails.inspect} #{by_default}: #{err}"
+    end
+  end
+
+  # A capture-only run builds no matrix, so --matrix with a written --daemon
+  # is no conflict (exit 2): the run says that the flag has no effect.
+  def test_capture_only_ignores_matrix_with_a_written_daemon
+    err = nil
+    Dir.mktmpdir do |dir|
+      %w[a.rb a_test.rb].each { |f| File.write(File.join(dir, f), "") }
+      config = Mutineer::Config.resolve({ sources: ["a.rb"], tests: ["a_test.rb"], project_root: dir, boot: "a.rb",
+                                          daemon: true, matrix: true, capture_only: true }, {})
+      executed = false
+      _out, err = capture_io do
+        Dir.chdir(dir) { Mutineer::CLI.stub(:execute, ->(_config) { executed = true }) { Mutineer::CLI.run(config) } }
+      end
+      assert executed, err
+    end
+    assert_includes err, "[mutineer] --matrix has no effect with --capture-only (no mutant runs); ignoring it."
+  end
+
   # #733: a red or broken clean check before the daemon fallback is an
   # untrustworthy run (exit 3), not weak tests (exit 1).
   def test_a_failed_clean_check_before_the_fallback_exits_three
@@ -2402,10 +2457,16 @@ class DaemonBackendContractTest < Minitest::Test
           sent << id
           verdict
         end
-        status, err = run_cli_with_daemon(client, strategy: "reload")
-        assert_equal 3, status, "#{verdict}: #{err}"
-        assert_match message, err
-        assert_equal [Mutineer::DaemonBackend::CLEAN_CHECK_REQUEST_ID], sent, "no mutant runs after a failed check"
+        %w[reload full_reload].each do |strategy|
+          boots = 0
+          sent.clear
+          status, err = run_cli_with_daemon(client, strategy: strategy)
+          assert_equal 3, status, "#{verdict}: #{err}"
+          assert_match message, err
+          assert_equal [Mutineer::DaemonBackend::CLEAN_CHECK_REQUEST_ID], sent, "no mutant runs after a failed check"
+          note = strategy == "full_reload" && verdict == "killed" # a reload does not explain a timeout
+          assert_equal note, err.include?("so each check reloads the app first"), "#{strategy} #{verdict}: #{err}"
+        end
       end
   end
 
@@ -2459,13 +2520,13 @@ class DaemonBackendContractTest < Minitest::Test
 
   # Runs the CLI on a small project with `client` as every daemon.
   # Returns the exit status and the stderr text.
-  def run_cli_with_daemon(client, **options)
+  def run_cli_with_daemon(client, config: Mutineer::Config.new, **options)
     Dir.mktmpdir("mutineer-daemon-exit") do |root|
       File.write(File.join(root, "a.rb"), "class A; def x = 1 + 2; end\n")
       File.write(File.join(root, "a_test.rb"), "")
-      config = Mutineer::Config.new(sources: [File.join(root, "a.rb")], tests: ["a_test.rb"], project_root: root,
-                                    framework: "minitest", daemon: true, boot: "a.rb", jobs: 1,
-                                    cache_dir: File.join(root, "cache"), **options)
+      { sources: [File.join(root, "a.rb")], tests: ["a_test.rb"], project_root: root, framework: "minitest",
+        daemon: true, boot: "a.rb", jobs: 1, cache_dir: File.join(root, "cache"), **options }
+        .each { |name, value| config[name] = value }
       status = nil
       _out, err = capture_io do
         Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
