@@ -2910,6 +2910,15 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # An ordinary `def self.a` has one copy, so its source is not parsed.
+  def test_lines_with_called_defs_does_not_parse_a_source_without_a_second_copy
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], preloaded_owners: true)
+    data = { "lines" => [0, 0], "methods" => [[2, 2, 4, true]] }
+    Mutineer::Project.stub(:discover, ->(_paths) { flunk "parsed the source" }) do
+      assert_equal [0, 4], map.send(:lines_with_called_defs, data, "rate.rb")
+    end
+  end
+
   # Reload mutates both copies, so a call to the instance copy is a real call.
   def test_lines_with_called_defs_credits_the_instance_copy_without_a_preload
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])

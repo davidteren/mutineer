@@ -282,8 +282,8 @@ module Mutineer
       end
 
       # Calls of one def, from the rows of its owners. In a redefine run with a
-      # boot file, when one owner is a singleton class (`module_function`),
-      # only the calls of the copy that redefine mutates count
+      # boot file, when one owner is a singleton class and another is not
+      # (`module_function`), only the calls of the copy that redefine mutates count
       # ({#redefined_on_singleton?}): a call to the other copy must not credit
       # the line. Reload mutates both copies, so it adds up the calls of all
       # owners.
@@ -294,10 +294,9 @@ module Mutineer
       # @param start [Array(Integer, Integer)] the def's start line and column.
       # @return [Integer] calls to count.
       def def_calls(rows, file, start)
-        if @preloaded_owners && rows.any?(&:last)
+        if @preloaded_owners && rows.map(&:last).uniq.size > 1
           on_singleton = redefined_on_singleton?(file, start)
-          mutated = rows.select { |row| row.last == on_singleton }
-          rows = mutated unless mutated.empty?
+          rows = rows.select { |row| row.last == on_singleton }
         end
         rows.sum { |row| row[2] }
       end
