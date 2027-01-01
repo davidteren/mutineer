@@ -68,7 +68,7 @@ See [STABILITY.md](https://github.com/davidteren/mutineer/blob/main/STABILITY.md
 | `survived` | int | Mutants no test caught. Review each for a missing test or equivalent behaviour. |
 | `no_coverage` | int | Mutants on a line no test exercises (excluded from score). Also a mutant on a later line of a multi-line statement (#254, #289) — the right side of `a &&` on its own line, or a call inside a one-line block — when the tests of that statement did not kill it and the probe did not see the mutated expression return during a test (#345), or when reload did not place it (#712, see `unplaceable[]` below). The probe is a sentinel the child writes the first time that expression returns during a test; a load-time call and a raise inside the expression do not write it. Mutineer ran the tests that ran the statement's other lines (for a one-line block, the first or last line, never the `def` line). A survivor the probe saw return is `survived` and counts in the score. The probe covers a trailing operator, a method chain, a multi-line argument, a hash entry, and a heredoc interpolation. |
 | `uncapturable` | int | Mutants whose covering test errored during capture — a broken harness, not a gap (excluded). |
-| `unplaceable` | int | Mutants the strategy cannot load where the tests call them, so they have no verdict (excluded). These were not run: under `--strategy redefine`, a method whose class or module cannot be named statically, or any method in a concern's `included` or `prepended` block; under `--strategy reload`, some methods in such a block, and the methods of the reload cause table under `unplaceable[]` below (#492, #504, #528, #529, #543). The one exception is the last cause of that table: reload finds it only when the mutant runs, so those mutants ran their tests (#712). Not part of `no_verdict`, so they do not fail `--threshold`. Additive key (schema `1.7`). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
+| `unplaceable` | int | Mutants the strategy cannot load where the tests call them, so they have no verdict (excluded). These were not run: under `--strategy redefine`, a method whose class or module cannot be named statically (including a method in a block or lambda whose owner is uncertain, #780), or any method in a concern's `included` or `prepended` block; under `--strategy reload`, some methods in such a block, and the methods of the reload cause table under `unplaceable[]` below (#492, #504, #528, #529, #543). The one exception is the last cause of that table: reload finds it only when the mutant runs, so those mutants ran their tests (#712). Not part of `no_verdict`, so they do not fail `--threshold`. Additive key (schema `1.7`). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
 | `ran_at_load` | int | Mutants on a method-body line that ran while the app booted or the class loaded, before the mutant was applied (excluded). A test can check a value the original code computed then, so a survivor there is not trusted, and a line that only ran at load is not a coverage gap. A kill stays a kill. After 1.9.0, an in-process or `--daemon` run also counts a survivor in a block or lambda literal here when the call that holds the block ran at load and the mutated expression did not return during a test. The line of such a mutant need not have run at load (#493). Not part of `no_verdict`, so they do not fail `--threshold`. `--test-command` re-runs the load and verifies them. Additive key (schema `1.7`). |
 | `skipped_invalid` | int | Mutants that didn't re-parse and were never run (excluded). Counted in the unrun share: when `unplaceable + skipped_invalid + unpaired_mutants` is more than 1 and more than 10% of `attempted + unplaceable + skipped_invalid + unpaired_mutants`, stderr warns on every format. `--fail-fast` leaves `unpaired_mutants` out of that sum. The warning does not change the exit code (schema `1.9`, #291). |
 | `declined` | int | Candidates the operators found and did not mutate, so they are not in `total`: a heredoc the edit would split, a string with no quotes of its own (a heredoc line, a `%(...)` part, a `%w[]` element, a regex, backtick or interpolated-symbol part) that `literal_mutation` cannot empty (#469), or an equivalent skip listed on the [equivalent-skips page](equivalent-skips.md). Counted per operator, so a candidate two operators decline counts twice. Counted before `# mutineer:disable-line` and `ignore:` apply. `--only` narrows it; `--since` does not. Additive key (schema `1.9`, #291). |
@@ -139,8 +139,16 @@ named statically (an anonymous `Class.new`, a relative path such as `User::Permi
 a class or module opened or assigned in `class << self`, a `self::X` opened in a block or assigned in one
 that does not build a class, a method in an `included` or `prepended` block, which ActiveSupport runs in each
 includer, or a method in a `class_methods` block that is not in the body of a module known as a concern (see
-`subject` above), such as one inside Rails' `concerning` or an unassigned `Module.new`); `--strategy reload`
-runs these, except some methods in an `included` or `prepended` block, and a method inside the block of a
+`subject` above), such as one inside Rails' `concerning` or an unassigned `Module.new`).
+
+Redefine also skips a method defined in a block or lambda when it cannot tell which class owns the
+method (#780). For example, `Row.class_eval` runs its block in `Row`. Covered mutants of these methods
+count as `unplaceable`. When a test ran the statement but Mutineer can only guess whether it ran the
+expression on a later line, the mutant stays `no_coverage`. A fresh process (`--test-command`) can run
+the file as written.
+
+Whether `--strategy reload` can run a method depends on whether the second load defines it where the
+tests call it. Exceptions include some methods in an `included` or `prepended` block and a method inside the block of a
 class statement's superclass call, such as `class X < Struct.new(:a) do ... end` (#492). When such a class is
 already loaded, reload reopens it with the superclass it already has, so the same class object keeps its
 instances and subclasses, and the superclass call and its block do not run again. A class that is not loaded yet
@@ -168,12 +176,6 @@ call builds a new class, every mutant of the file that loads scores `error` with
 with `--strategy redefine`, or assign the class to a constant with a builder whose arguments are
 literals or constants (`Fields = Struct.new(:v)`), which reload keeps (#575). A superclass that reaches a rebuilt class through another
 file or a registry keeps the old parent, so a mutant in that class can survive falsely (#574).
-
-A call can run its block in another class, as `Row.class_eval` does. When Mutineer cannot tell which
-class owns a method defined in a block or lambda, `--strategy redefine` counts its covered mutants
-as `unplaceable` (#780). When a test ran the statement but Mutineer can only guess whether it ran
-the expression on a later line, the mutant stays `no_coverage`. A fresh process (`--test-command`)
-can run the file as written.
 
 Under `--strategy reload` and `--daemon`, a method is `unplaceable` for one of these causes. Each row is
 explained below. Where the table lists `--strategy redefine`, it requires a known owner.
