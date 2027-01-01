@@ -85,7 +85,7 @@ ignore:
 | `mutineer triage REPORT.json --reason TEXT --all` | One mapping per survivor, then one per id in that survivor's `copies` |
 | `mutineer triage REPORT.json --reason TEXT --id ID` | The selected survivor and its `copies`. An id from `copies` selects that survivor's whole group. Repeat `--id` for several |
 
-`triage` edits no files. A report whose `summary.id_format` is not `3` exits 2. Paste its mappings under `ignore:` after every gate uses 1.7 or later.
+`triage` edits no files. A report whose `summary.id_format` is not `3` exits 2. Paste its mappings under `ignore:` after every gate uses 2.0 or later: 1.x makes other ids.
 
 An `ignore:` entry ignores only the id it names.
 If the report lists `copies`, keep an entry for each of those ids too.

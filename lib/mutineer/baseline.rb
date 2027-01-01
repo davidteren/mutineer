@@ -276,8 +276,10 @@ module Mutineer
     # Why this run's selection does not cover the baseline run's, or nil when it
     # does or when one side did not record it (#651). Another operator list
     # makes another set of mutants. A baseline source that still exists and is
-    # not in this run takes its mutants out of the score. A deleted source, and
-    # a source that only this run has, keep the scores comparable.
+    # not in this run takes its mutants out of the score. So does one outside the
+    # project: this machine cannot tell if it was deleted ({#absent_status}). A
+    # deleted project file, and a source that only this run has, keep the
+    # scores comparable.
     #
     # @param source_keys [Set<String>, nil] normalized selected source paths.
     # @param operator_names [Set<String>, nil] selected operator names.
@@ -293,7 +295,8 @@ module Mutineer
 
       root = ProjectPath.root_real(project_root)
       missing = (@sources || []).select do |path|
-        !source_keys.include?(ProjectPath.relative(path, root)) && File.exist?(ProjectPath.absolute(path, root))
+        key = ProjectPath.relative(path, root)
+        !source_keys.include?(key) && (File.absolute_path?(key) || File.exist?(ProjectPath.absolute(path, root)))
       end
       return if missing.empty?
 

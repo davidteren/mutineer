@@ -229,8 +229,6 @@ class BaselineTest < Minitest::Test
     assert scoped_base.diff(agg(survivor("zzz"))).regressed, "new survivors still gate"
   end
 
-  # An out-of-scope baseline survivor was never re-tested under a diff-scoped
-  # side, so it must not be reported as fixed (empty is honest, not false).
   # #651: diffs a run that scores 50, with one new survivor, against a baseline
   # that scored 90. Returns the delta. The new survivor fails each run.
   def selection_delta(stored, run = {}, results: [Mutineer::Result.killed, survivor("new")])
@@ -264,6 +262,14 @@ class BaselineTest < Minitest::Test
     refute delta.score_comparable
     assert_equal "this run does not mutate 2 source file(s) that the baseline run mutated (first: b.rb)",
                  delta.selection_gap
+  end
+
+  # #651: a file outside the project can be missing because the baseline is
+  # from another machine, so it does not read as deleted.
+  def test_a_missing_baseline_source_outside_the_project_skips_the_score_check
+    delta = selection_delta({ sources: %w[a.rb /no/such/machine/b.rb], operators: %w[arithmetic] })
+    refute delta.score_comparable
+    assert_includes delta.selection_gap, "1 source file(s) that the baseline run mutated (first: /no/such/machine/b.rb)"
   end
 
   # #651: the selections that keep the score check.
@@ -300,6 +306,8 @@ class BaselineTest < Minitest::Test
     refute delta.score_comparable
   end
 
+  # An out-of-scope baseline survivor was never re-tested under a diff-scoped
+  # side, so it must not be reported as fixed (empty is honest, not false).
   def test_scoped_side_reports_no_fixed_survivors
     base = Mutineer::Baseline.new(baseline_doc(%w[aaa bbb]))
     scoped_delta = base.diff(agg(survivor("aaa")), scoped: true)

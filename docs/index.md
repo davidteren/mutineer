@@ -71,7 +71,7 @@ mutineer run --dry-run lib/discount.rb
 | `--test PATH` | Test file, directory, or quoted glob (repeatable) |
 | `--threshold FLOAT` | Exit 1 when the score is below FLOAT; exit 3 when the run is incomplete (default: 0 = off) |
 | `--since REF` | Only mutate lines changed since git `REF` |
-| `--baseline FILE` | Exit 1 on new survivors / score drop versus a prior JSON run; exit 3 on an incomplete run (score drop is skipped under `--since` and `--only`, and for a run with other operators or fewer sources than the prior run: those scores have a different denominator). Not with `--fail-fast` (exit 2). |
+| `--baseline FILE` | Exit 1 on new survivors / score drop versus a prior JSON run; exit 3 on an incomplete run (score drop is skipped under `--since` and `--only`, and for a run with other operators, or without a source file of the prior run that still exists: those scores have a different denominator). Not with `--fail-fast` (exit 2). |
 | `--format human\|json\|html` | Report format (default: human) |
 | `--output FILE` | Write the report to FILE instead of stdout |
 | `--jobs N` | Parallel worker count; forced to 1 by `--test-command`, `--fail-fast`, or an in-process `--rails` run |

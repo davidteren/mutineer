@@ -91,7 +91,8 @@ module Mutineer
                              drop vs a prior --format json run (CI delta gate); an
                              incomplete run exits 3. Not with --fail-fast (exit 2).
                              --only skips the score check, and so does a run
-                             with other operators or fewer sources
+                             with other operators, or without a source of the
+                             prior run that still exists
         --baseline-epsilon FLOAT  Score-drop tolerance for --baseline (default: 0)
         --only NAME          Restrict to one fully-qualified subject
         --since REF          Only mutate lines changed since git REF (e.g. origin/main)

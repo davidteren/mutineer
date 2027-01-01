@@ -227,14 +227,14 @@ Issue #284 is the gate for the 2.0 release.
 - **`--baseline` refuses a report from a partial run.** Documented only.
   In 1.x a report that a `--fail-fast` or `--only` run wrote is accepted as a baseline. Each survivor that it left out reads as new.
   In 2.0 the run exits 2 before it starts. The report marks such a run with `summary.partial`.
-  Make the baseline with `--no-since` and `--no-fail-fast`, and with no `only:` key.
+  Make the baseline with `--no-since` and `--no-fail-fast`, and with no `--only` flag and no `only:` key.
 - **`--baseline` skips the score check under `--only`.** Documented only.
   In 1.x a `--baseline` run under `--only` compares the score of the selected method with the score of the full baseline.
   In 2.0 that check is skipped, and `baseline.score_comparable` is false. A new survivor still exits 1.
-- **`--baseline` skips the score check when the run has other operators than the baseline, or fewer of its sources.** Documented only.
+- **`--baseline` skips the score check when the run has other operators than the baseline, or not all of its sources.** Documented only.
   In 1.x such a run compares two scores over different mutants, so it can exit 1 with no weaker test.
   In 2.0 that check is skipped, `baseline.score_comparable` is false, and `baseline.selection_gap` gives the cause. A new survivor still exits 1.
-  A source file that was deleted does not skip the check. Neither does a source file that only the new run has.
+  A source file of the project that was deleted does not skip the check. A source file whose paired test file is gone does. Neither does a source file that only the new run has.
 - **The Action checks that a baseline run reports its completeness.** Documented only.
   In 2.0 a JSON report with a baseline and no boolean `baseline.incomplete` exits 2.
   A baseline with a format other than `json` exits 2 for a gem older than 2.0.0. A 2.0.0 prerelease passes.

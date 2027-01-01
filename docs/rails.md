@@ -39,7 +39,7 @@ Use `--since origin/main`, `--baseline`, and `--no-fail-fast`.
 With `--since`, the `--baseline` gate fails the job only when a new survivor appears or the run is incomplete.
 That run does not check a score drop.
 The score drop check is for a full run.
-A run with other operators, or with fewer sources, skips the score check.
+A run with other operators, or without a source file of the baseline run that still exists, skips the score check.
 When a pull request changes tests, run a full scan of the chosen sources on that
 pull request's commit before merging. Use `--no-since` with `--baseline` to check
 for new survivors and a score drop, including in code whose source did not change.
