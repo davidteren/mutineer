@@ -322,6 +322,7 @@ module Mutineer
           warn "mutineer: migrate requires at least one source file"
           exit 2
         end
+        check_typed_paths!(argv[1..], config.project_root)
         config.sources = Pairing.expand_sources(argv[1..], project_root: config.project_root)
         migrate(config, file_path)
       when "config"

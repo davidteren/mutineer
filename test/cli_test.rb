@@ -1228,6 +1228,16 @@ class CliTest < Minitest::Test
     assert_usage_error("nosuchuser631", "--test", "~nosuchuser631/x_test.rb")
   end
 
+  def test_migrate_with_a_source_path_ruby_cannot_expand_is_a_usage_error
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "ignore: []\n")
+      _, err, status = mutineer("migrate", "~nosuchuser631/x.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "nosuchuser631"
+      refute_match BACKTRACE_LINE, err
+    end
+  end
+
   def test_an_unclosed_quote_in_test_command_is_a_usage_error
     assert_usage_error("Unmatched", "--test-command", "ruby 'x %{files}")
   end
