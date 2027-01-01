@@ -25,6 +25,9 @@ class IsolationTest < Minitest::Test
       end
     end
     assert_raises(Errno::ESRCH) { Process.kill(0, pid) }
+  ensure
+    # Already stopped and reaped when the test passes.
+    Mutineer::Isolation.kill_child(pid) if pid
   end
 
   def test_exit_zero_is_survived

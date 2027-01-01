@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require_relative "run_lock_helpers"
+require_relative "rspec_daemon_helpers"
 require "mutineer/daemon_client"
 require "mutineer/rails_worker_db"
 require "mutineer/runner"
@@ -15,12 +16,12 @@ require "fileutils"
 # and provides Postgres 16. These tests use the fixture app's pg client.
 class DaemonPostgresTest < Minitest::Test
   include RunLockHelpers
+  include RspecDaemonHelpers
 
   APP = File.expand_path("fixtures/rails_app", __dir__)
   ROOT = File.expand_path("..", __dir__)
   ORDER = File.join(APP, "app/models/order.rb")
   TEST_FILE = File.join(APP, "test/models/order_test.rb")
-  SPEC_FILE = File.join(APP, "spec/models/order_spec.rb")
   WORKER_DB = File.expand_path("../lib/mutineer/rails_worker_db.rb", __dir__)
   BASE = ENV.fetch("PGDATABASE", "mutineer_rails_test")
 
@@ -28,10 +29,10 @@ class DaemonPostgresTest < Minitest::Test
     skip "set DB=postgres to run Postgres worker-database tests" unless ENV["DB"] == "postgres"
   end
 
-  def config_for(jobs, tests: [TEST_FILE], framework: "minitest")
+  def config_for(jobs)
     Mutineer::Config.new(
-      sources: [ORDER], tests: tests, project_root: APP, boot: "config/environment",
-      rails: true, daemon: true, strategy: "reload", framework: framework, jobs: jobs
+      sources: [ORDER], tests: [TEST_FILE], project_root: APP, boot: "config/environment",
+      rails: true, daemon: true, strategy: "reload", framework: "minitest", jobs: jobs
     )
   end
 
@@ -129,15 +130,9 @@ class DaemonPostgresTest < Minitest::Test
   end
 
   def test_rspec_jobs_4_matches_jobs_1
-    serial = nil
-    parallel = nil
-    err = capture_subprocess_io do
-      serial = Mutineer::Runner.execute(config_for(1, tests: [SPEC_FILE], framework: "rspec")).first
-      parallel = Mutineer::Runner.execute(config_for(4, tests: [SPEC_FILE], framework: "rspec")).first
-    end.last
+    databases = 4.times.map { |slot| Mutineer::RailsWorkerDb.postgres_worker_database(BASE, slot) }
+    err = assert_rspec_workers(databases)
     assert_includes err, "provisioned 4 postgres worker database(s) from #{BASE}"
-    assert_equal statuses(serial), statuses(parallel)
-    assert_equal 100.0, parallel.mutation_score
   end
 
   def test_a_restarted_worker_reconnects_without_provisioning_again
