@@ -120,14 +120,19 @@ module Mutineer
     # together, so the run went on and a kill can be false (#722). Only the
     # JSON report records it (`summary.narrowed_clean_failed`). Left out, or
     # nil, JSON has `narrowed_clean_failed: null`.
+    # `partial` (#652) is true for an `--only` or a fail-fast run, which can
+    # leave out survivors. Only the JSON report records it (`summary.partial`),
+    # so that {Baseline.load} can refuse the report. A reporter built with
+    # `fail_fast: true` records true without the keyword.
     def report(out: $stdout, err: $stderr, threshold: 0.0, format: "human", output: nil,
                baseline: nil, scoped: false, unmatched_ignores: [], declined: {},
                subjects: nil, unmutated_subjects: nil, copies: {}, timing: nil,
                callback_growth: nil, verbose: false, tests_narrowed: false,
-               narrowed_clean_failed: nil, backend: nil, strategy: nil)
+               narrowed_clean_failed: nil, backend: nil, strategy: nil, partial: false)
       @copies = copies || {}
       @backend = backend
       @strategy = strategy
+      @partial = partial
       @tests_narrowed = tests_narrowed
       @narrowed_clean_failed = narrowed_clean_failed
       @timing = timing
@@ -369,6 +374,9 @@ module Mutineer
           # covers only the changed-line mutants, so it is not comparable to a
           # full-run score; Baseline#diff reads this to skip the score-drop gate.
           scoped: scoped,
+          # Additive (2.0, #652): true when the run can leave out survivors
+          # (--only or fail-fast). Baseline.load refuses such a report.
+          partial: @partial == true || @fail_fast == true,
           # Additive (1.12, #552): true when since_paired_tests cut the test list.
           tests_narrowed: @tests_narrowed == true,
           # Additive (1.14, #728): the --since clean check's test files that failed

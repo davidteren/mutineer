@@ -3932,6 +3932,28 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #652: a report from a run that can leave out survivors is marked, and a
+  # later run refuses it as a baseline before any mutant runs.
+  def test_a_report_from_a_partial_run_is_refused_as_a_baseline
+    with_project do |proj|
+      run = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--operators", "arithmetic",
+             "--format", "json"]
+      { "only.json" => ["--only", "Calculator#add"], "fast.json" => ["--fail-fast"] }.each do |file, flags|
+        _, err, status = mutineer(*run, *flags, "--output", file, chdir: proj)
+        assert_equal 0, status.exitstatus, err
+        assert_equal true, JSON.parse(File.read(File.join(proj, file)))["summary"]["partial"], file
+
+        out, err, status = mutineer(*run, "--baseline", file, chdir: proj)
+        assert_equal 2, status.exitstatus, err
+        assert_includes err, "#{file} was written by a --fail-fast or --only run"
+        assert_empty out, "no mutant ran"
+      end
+      _, err, status = mutineer(*run, "--output", "full.json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal false, JSON.parse(File.read(File.join(proj, "full.json")))["summary"]["partial"]
+    end
+  end
+
   # The fixture of #570: the strong tests, with divide and modulo checked on
   # inputs that let their arithmetic mutants survive. The baseline has those
   # two survivors (score 66.7). With new_power: true the power test changes

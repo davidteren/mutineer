@@ -33,13 +33,14 @@ class BaselineTest < Minitest::Test
   def agg(*results) = Mutineer::AggregateResult.new(results)
 
   # A baseline doc (a prior --format json run) carrying the given survivor ids.
-  def baseline_doc(ids, score: nil, scoped: nil, id_format: Mutineer::MutantId::FORMAT, file: FILE, diff: nil)
+  def baseline_doc(ids, score: nil, scoped: nil, partial: nil, id_format: Mutineer::MutantId::FORMAT, file: FILE,
+                   diff: nil)
     {
       # An older schema version with the current id format, so Baseline.load
       # accepts the document. A saved 1.x report is not a valid baseline
       # (docs/json-schema.md).
       "schema_version" => "1.1",
-      "summary" => { "score" => score, "scoped" => scoped, "id_format" => id_format }.compact,
+      "summary" => { "score" => score, "scoped" => scoped, "partial" => partial, "id_format" => id_format }.compact,
       "survivors" => ids.map do |id|
         { "id" => id, "subject" => "Pricing#total", "file" => file, "line" => 3,
           "operator" => "comparison", "diff" => diff }.compact
@@ -339,6 +340,45 @@ class BaselineTest < Minitest::Test
       err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
       assert_match(/--since run/, err.message)
       assert_match(/full run/, err.message)
+    end
+  end
+
+  # #652: a --fail-fast or --only run can leave out survivors, and each one
+  # would read as new in the next run. The way out must name both the flags and
+  # the config keys, or a project with `baseline:` set goes in a circle.
+  def test_load_refuses_a_partial_report_as_baseline
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "partial.json")
+      File.write(path, JSON.generate(baseline_doc(%w[aaa], score: 90.0, partial: true)))
+      err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+      assert_includes err.message, "#{path} was written by a --fail-fast or --only run"
+      ["take the baseline key out of .mutineer.yml", "--no-since", "--no-fail-fast", "no only: key"].each do |step|
+        assert_includes err.message, step
+      end
+    end
+  end
+
+  # Only the literal true marks a partial report, as for `scoped`. An absent
+  # key is a report from a build before #652.
+  def test_load_accepts_a_report_that_is_not_marked_partial
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "full.json")
+      [nil, false, "true"].each do |partial|
+        File.write(path, JSON.generate(baseline_doc(%w[aaa], score: 90.0, partial: partial)))
+        assert_equal 90.0, Mutineer::Baseline.load(path).score, partial.inspect
+      end
+    end
+  end
+
+  # A summary that is not a mapping once raised a TypeError.
+  def test_load_refuses_a_summary_that_is_not_a_mapping
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "list.json")
+      [[], "text", 3].each do |summary|
+        File.write(path, JSON.generate(baseline_doc([]).merge("summary" => summary)))
+        err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+        assert_includes err.message, "has no summary.id_format", summary.inspect
+      end
     end
   end
 

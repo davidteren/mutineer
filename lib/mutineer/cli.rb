@@ -1470,12 +1470,13 @@ module Mutineer
       # so only the new-survivor half of the gate applies (see Baseline#diff).
       # An --only run is a partial run. It keeps the new-survivor check and skips
       # the score check. --fail-fast never gets here (validate_baseline!).
+      partial_run = !config.only.nil? || config.fail_fast == true
       delta = if config.baseline
                 baseline = Baseline.load(config.baseline)
                 warn_baseline_strategy(baseline, config)
                 baseline.diff(aggregate, epsilon: config.baseline_epsilon,
                               scoped: !config.since.nil?,
-                              partial: !config.only.nil?,
+                              partial: partial_run,
                               sources: config.sources,
                               operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
                               copies: extras.fetch(:copies, {}),
@@ -1497,7 +1498,7 @@ module Mutineer
                       callback_growth: growth_rows, verbose: config.verbose,
                       tests_narrowed: extras.fetch(:tests_narrowed, false),
                       narrowed_clean_failed: extras[:narrowed_clean_failed],
-                      backend: backend_name(config), strategy: run_strategy(config))
+                      backend: backend_name(config), strategy: run_strategy(config), partial: partial_run)
       # The empty-run rule counts the mutants of skipped unpaired sources too,
       # so a --since run whose only mutants are there is "nothing changed".
       empty_extras = extras.merge(unscoped_mutants: extras[:unscoped_mutants].to_i + unpaired_ids[:unscoped_mutants].to_i)

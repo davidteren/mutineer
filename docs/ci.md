@@ -60,6 +60,7 @@ The limits are in #552.
 
 Leave `only:` and `baseline:` unset in `.mutineer.yml` when you create or refresh the baseline; pass the baseline only to the PR gate. Create and refresh the saved JSON report with the [full-run baseline recipe](https://davidteren.github.io/mutineer/agentic-coding.html#ci-gate).
 Use the gate’s sources, test files and operators.
+A report from a `--fail-fast` or `--only` run can leave out survivors, so it exits 2 as a baseline.
 
 ```sh
 mutineer run app/ --no-since --no-fail-fast --baseline .mutineer/baseline.json   # exit 1 on NEW survivors or a score drop, exit 3 on an incomplete run

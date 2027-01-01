@@ -30,9 +30,9 @@ exit_codes:
   - code: "2"
     meaning: >-
       Usage or config error, including a mistyped flag, a bad path (such
-      as a missing `--boot` or `require:` file), an unreadable baseline or one
-      whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or
-      `fail_fast: true`, an unknown operator or config key in
+      as a missing `--boot` or `require:` file), an unreadable baseline, one
+      whose `summary.id_format` is not 3, or one that a `--since`, `--only` or
+      fail-fast run wrote, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in
       `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that
       is not a YAML mapping.
   - code: "3"

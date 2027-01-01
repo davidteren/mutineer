@@ -89,12 +89,22 @@ module Mutineer
       # baseline, every survivor outside the original diff would read as a NEW
       # regression, and its score shares no denominator with any other run.
       # Refuse loudly (exit 2 via the CLI) rather than gate unreliably.
-      if doc.dig("summary", "scoped") == true
+      summary = doc["summary"].is_a?(Hash) ? doc["summary"] : {}
+      if summary["scoped"] == true
         raise ConfigError, "#{path} was written by a --since run and covers only that diff's " \
                            "mutants; regenerate the baseline from a full run " \
                            "(use --no-since if .mutineer.yml sets since:)"
       end
-      format = doc.dig("summary", "id_format")
+      # An --only or fail-fast report can leave out survivors, and each one
+      # would read as new (#652).
+      if summary["partial"] == true
+        raise ConfigError, "#{path} was written by a --fail-fast or --only run and can leave out survivors. " \
+                           "Make a new baseline: run this version one time with no baseline (leave out " \
+                           "--baseline, or take the baseline key out of .mutineer.yml for that run), with " \
+                           "--no-since and --no-fail-fast, with no --only flag and no only: key, and with " \
+                           "--format json --output <new file>."
+      end
+      format = summary["id_format"]
       unless format == MutantId::FORMAT
         found = if format.nil?
                   "no summary.id_format, so Mutineer 1.x wrote it"
@@ -194,7 +204,7 @@ module Mutineer
     # @param aggregate [Mutineer::AggregateResult] current results.
     # @param epsilon [Float] score-drop tolerance.
     # @param scoped [Boolean] current run was diff-scoped (`--since`).
-    # @param partial [Boolean] current run can omit mutants (`--only`).
+    # @param partial [Boolean] current run can omit mutants (`--only` or fail-fast).
     # @param sources [Array<String>, nil] selected source paths; nil keeps full-source semantics.
     # @param operators [Array<String>, nil] selected operator names; nil keeps all-operator semantics.
     # @param copies [Hash{String => Array<String>}] this run's kept id => the ids it dropped as

@@ -683,6 +683,17 @@ class JsonReporterTest < Minitest::Test
     assert_equal [false, true], reports
   end
 
+  # #652: the reporter's own fail_fast is enough, so a caller that forgets the
+  # keyword cannot write a fail-fast report as a full one.
+  def test_summary_marks_a_partial_run
+    [[{}, {}, false], [{}, { partial: true }, true], [{ fail_fast: true }, {}, true]].each do |build, call, expected|
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC }, **build)
+                        .report(out: out, err: StringIO.new, format: "json", **call)
+      assert_equal expected, JSON.parse(out.string)["summary"]["partial"], [build, call].inspect
+    end
+  end
+
   # 20-D2 R15: summary.backend and summary.strategy name the path that made
   # the verdicts. Left out, both are null.
   def test_summary_names_the_backend_and_the_strategy

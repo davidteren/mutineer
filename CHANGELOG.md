@@ -28,8 +28,10 @@ All notable changes to this project are documented here. The format is based on
 3. Only after that migrate: make a new baseline with 2.0, and commit it in
    the pull request that moves to 2.0. Run it with no baseline: leave out
    `--baseline`, take the `baseline:` key out of `.mutineer.yml`, or leave
-   the Action's `baseline` input empty for that run. A run that names the
-   1.x baseline exits 2. A baseline made before `migrate` records the mutants
+   the Action's `baseline` input empty for that run. Write it with
+   `--no-since` and `--no-fail-fast`, with no `--only` flag and no `only:`
+   key in `.mutineer.yml`: 2.0 refuses a report from a `--since`, `--only` or
+   fail-fast run. A run that names the 1.x baseline exits 2. A baseline made before `migrate` records the mutants
    that the ignore list must hide.
 4. Where an empty run is expected, pass `--allow-empty`. Action users pass
    `extra-args: --allow-empty`. A `@v1` workflow stays on mutineer 1.x
@@ -225,6 +227,11 @@ All notable changes to this project are documented here. The format is based on
   `--only` the run scores one method, so its score is no longer compared
   with the full baseline: `baseline.score_comparable` is false, the reports
   say that the score check was skipped, and a new survivor still exits 1.
+- **Breaking: `--baseline` refuses a report from an `--only` or fail-fast run
+  (#652).** Such a run can leave out survivors, and each one then read as new
+  in the next run. The JSON report now has `summary.partial`, true for these
+  runs, and a run with such a baseline exits 2 before it starts. Make the
+  baseline with `--no-since` and `--no-fail-fast`, and with no `only:` key.
 - **Breaking: a `load_path` entry that `--test-command` cannot use exits 2 (#581).**
   Such an entry is not a directory, cannot be resolved (such as
   `~nosuchuser/lib`), or has the path separator (`:` on Linux and macOS) in
