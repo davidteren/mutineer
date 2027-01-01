@@ -43,7 +43,7 @@ module Mutineer
         return 0
       end
       if help
-        out.puts USAGE
+        out.puts parser
         return 0
       end
       unless argv.empty?

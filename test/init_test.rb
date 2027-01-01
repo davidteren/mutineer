@@ -138,6 +138,16 @@ class InitTest < Minitest::Test
     end
   end
 
+  def test_help_lists_each_flag_and_writes_nothing
+    Dir.mktmpdir("mutineer-init-help") do |dir|
+      out, err, status = mutineer("init", "--help", chdir: dir)
+      assert_equal 0, status.exitstatus, err
+      assert_equal Mutineer::Init::USAGE, out.lines.first.chomp
+      %w[--rails --force --help --version].each { |flag| assert_match(/^ +#{flag}$/, out) }
+      assert_empty Dir.children(dir)
+    end
+  end
+
   # #796: --version prints the version, exits 0, and writes no config.
   def test_version_prints_the_version_and_writes_nothing
     Dir.mktmpdir("mutineer-init-version") do |dir|
