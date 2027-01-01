@@ -102,7 +102,7 @@ It ignores `--since` and captures every source.
 On success it prints `[mutineer] coverage map saved to <cache_dir>/coverage.json. No mutant ran.` on stderr and exits 0.
 It exits 3 when the capture of a test file fails (a load error, a timeout or a crash), because the map would lack the lines that file covers. It then deletes the map it saved.
 A failed clean check or a map that cannot be built or saved exits 3, and a usage error exits 2.
-1.13.0 exits 1 for these failures, and 2 for a usage error.
+1.13.0 to 1.15.0 exit 1 for these failures, and 2 for a usage error.
 An older version exits 2 with `invalid option`.
 
 `--coverage-from FILE` is new in 1.7.0.
@@ -251,7 +251,7 @@ Issue #284 is the gate for the 2.0 release.
   A written `--daemon` exits 3. The default daemon takes the one-worker fallback for a refusal of `RailsWorkerDb`, and exits 3 for a held lock, for an unexpected error, and for a failure in a mutant fork.
   A worker database that cannot be set up in a mutant fork ends the run (exit 3). It no longer scores `error` mutants.
 - **A failed `--capture-only` run and a failed clean check before the daemon fallback move from exit 1 to exit 3.** Documented only.
-  1.13.0 does not warn about that move.
+  1.13.0 to 1.15.0 do not warn about that move.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581). Built on `integration/v2.0`.
