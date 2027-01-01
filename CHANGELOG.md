@@ -333,13 +333,16 @@ All notable changes to this project are documented here. The format is based on
   Ruby cannot expand exited 1 in 1.x, with a backtrace. A system error that
   stops the run after these checks prints "the run stopped on a system error"
   and exits 3. `--verbose` adds the backtrace. An `ArgumentError` exits 3 as
-  an unexpected error, with its backtrace. Examples that exit 3 now: a cache
-  folder that cannot be made (1.x: 2, or 1 under `--capture-only`; still 2
-  when `--output` is in that folder), a cache folder or a `coverage.json` that
-  cannot be read or written (1.x: 2), a `--test-command` program that cannot
-  be started (1.x: 2), a source file that a `--test-command` run cannot write
-  (1.x: 2), and a test file that cannot be read (1.x: 2). A run with no mutant
-  to run (such as an empty `--since` run) exits 2 when its `--cache-dir`, or a
+  an unexpected error, with its backtrace. These are examples that exit 3 now
+  and exited 2 in 1.x. In an in-process run: a cache folder that cannot be
+  made, a cache folder or a `coverage.json` that cannot be read or written
+  (1.x: 1 for these with `--capture-only`), and a test file that cannot be
+  read. In a `--test-command` run: a program that cannot be started, and a
+  source file that the run cannot write. A cache folder that cannot be made
+  still exits 2 when the run writes its `--output` report in that folder. A
+  daemon run that cannot use the cache folder continues as before: it warns
+  and runs every `--test` file for each mutant. A run with no mutant to run
+  (such as an empty `--since` run) exits 2 when its `--cache-dir`, or a
   `--coverage-from` path that the run uses, is a path that Ruby cannot expand,
   or when `--test-command` has an unclosed quote (1.x: 0). The results of a
   run that stops on a system error are not kept (#819).
