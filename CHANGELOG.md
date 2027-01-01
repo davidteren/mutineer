@@ -79,7 +79,10 @@ All notable changes to this project are documented here. The format is based on
     with `baseline:` in `.mutineer.yml` cannot run `--fail-fast` at all: move
     the baseline to the `--baseline` flag of the gate job.
 13. A job that uses `--baseline` with `--only` no longer fails on a score
-    drop. Remove `--only` from the job if it must check the score.
+    drop. Remove `--only` from the job if it must check the score. The same
+    holds for a job with other operators, or fewer sources, than the baseline
+    run: give it the sources and operators of the baseline run, or make a
+    baseline for the job's own selection.
 14. A job that runs `mutineer matrix merge` must make each report with
     Mutineer 2.x. `matrix merge` refuses a report from 1.x with exit 2.
 
@@ -232,6 +235,13 @@ All notable changes to this project are documented here. The format is based on
   in the next run. The JSON report now has `summary.partial`, true for these
   runs, and a run with such a baseline exits 2 before it starts. Make the
   baseline with `--no-since` and `--no-fail-fast`, and with no `only:` key.
+- **Breaking: `--baseline` skips the score check when the run covers less than
+  the baseline (#651).** A run with other operators than the baseline run, or
+  without a source file of it that still exists, has other mutants in its
+  score. A lower score then exited 1 with no weaker test. The score check is
+  now skipped, and each report says why (`baseline.selection_gap`). A new
+  survivor still exits 1. The JSON report now has `summary.sources` and
+  `summary.operators`. A baseline without them is compared as before.
 - **Breaking: a `load_path` entry that `--test-command` cannot use exits 2 (#581).**
   Such an entry is not a directory, cannot be resolved (such as
   `~nosuchuser/lib`), or has the path separator (`:` on Linux and macOS) in

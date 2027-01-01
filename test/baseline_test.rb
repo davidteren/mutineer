@@ -34,13 +34,14 @@ class BaselineTest < Minitest::Test
 
   # A baseline doc (a prior --format json run) carrying the given survivor ids.
   def baseline_doc(ids, score: nil, scoped: nil, partial: nil, id_format: Mutineer::MutantId::FORMAT, file: FILE,
-                   diff: nil)
+                   diff: nil, sources: nil, operators: nil)
     {
       # An older schema version with the current id format, so Baseline.load
       # accepts the document. A saved 1.x report is not a valid baseline
       # (docs/json-schema.md).
       "schema_version" => "1.1",
-      "summary" => { "score" => score, "scoped" => scoped, "partial" => partial, "id_format" => id_format }.compact,
+      "summary" => { "score" => score, "scoped" => scoped, "partial" => partial, "id_format" => id_format,
+                     "sources" => sources, "operators" => operators }.compact,
       "survivors" => ids.map do |id|
         { "id" => id, "subject" => "Pricing#total", "file" => file, "line" => 3,
           "operator" => "comparison", "diff" => diff }.compact
@@ -230,6 +231,75 @@ class BaselineTest < Minitest::Test
 
   # An out-of-scope baseline survivor was never re-tested under a diff-scoped
   # side, so it must not be reported as fixed (empty is honest, not false).
+  # #651: diffs a run that scores 50, with one new survivor, against a baseline
+  # that scored 90. Returns the delta. The new survivor fails each run.
+  def selection_delta(stored, run = {}, results: [Mutineer::Result.killed, survivor("new")])
+    Dir.mktmpdir do |root|
+      %w[a.rb b.rb c.rb].each { |name| File.write(File.join(root, name), "") }
+      base = Mutineer::Baseline.new(baseline_doc([], score: 90.0, **stored))
+      delta = base.diff(agg(*results), project_root: root,
+                                       **{ sources: %w[a.rb], operators: %w[arithmetic] }, **run)
+      assert_equal delta.score_comparable, delta.score_drop unless delta.score_after.nil?
+      assert_equal results.any?(&:survived?), delta.regressed, "the new-survivor check still applies"
+      delta
+    end
+  end
+
+  # #651: another operator list makes another set of mutants.
+  def test_other_operators_than_the_baseline_skip_the_score_check
+    delta = selection_delta({ sources: %w[a.rb], operators: %w[comparison arithmetic] })
+    refute delta.score_comparable
+    assert_equal "this run uses other operators than the baseline run (baseline: arithmetic, comparison; " \
+                 "this run: arithmetic)", delta.selection_gap
+
+    delta = selection_delta({ sources: %w[a.rb], operators: %w[arithmetic] }, { operators: %w[comparison arithmetic] })
+    refute delta.score_comparable
+    assert_equal "this run uses other operators than the baseline run (baseline: arithmetic; " \
+                 "this run: arithmetic, comparison)", delta.selection_gap
+  end
+
+  # #651: a baseline source that still exists and is not in this run.
+  def test_fewer_sources_than_the_baseline_skip_the_score_check
+    delta = selection_delta({ sources: %w[a.rb b.rb c.rb gone.rb], operators: %w[arithmetic] })
+    refute delta.score_comparable
+    assert_equal "this run does not mutate 2 source file(s) that the baseline run mutated (first: b.rb)",
+                 delta.selection_gap
+  end
+
+  # #651: the selections that keep the score check.
+  def test_a_selection_that_covers_the_baseline_keeps_the_score_check
+    {
+      "operators in another order" => [{ sources: %w[a.rb], operators: %w[comparison arithmetic] },
+                                       { operators: %w[arithmetic comparison] }],
+      "a deleted baseline source" => [{ sources: %w[a.rb gone.rb], operators: %w[arithmetic] }, {}],
+      "one more source in this run" => [{ sources: %w[a.rb], operators: %w[arithmetic] }, { sources: %w[a.rb b.rb] }],
+      "a baseline with no lists" => [{}, {}],
+      "lists of another form" => [{ sources: "b.rb", operators: [1] }, {}],
+      "a caller that gives no selection" => [{ sources: %w[b.rb], operators: %w[comparison] },
+                                             { sources: nil, operators: nil }]
+    }.each do |name, (stored, run)|
+      delta = selection_delta(stored, run)
+      assert_nil delta.selection_gap, name
+      assert delta.score_drop, name
+    end
+  end
+
+  # #651: --since and --only have their own causes; a missing score does not
+  # hide the gap.
+  def test_the_selection_gap_is_about_the_selection_only
+    stored = { sources: %w[a.rb b.rb], operators: %w[comparison] }
+    [{ partial: true }, { scoped: true }].each do |run|
+      delta = selection_delta(stored, run)
+      assert_nil delta.selection_gap, run.inspect
+      refute delta.score_comparable, run.inspect
+    end
+
+    delta = selection_delta(stored, results: [Mutineer::Result.no_coverage])
+    assert_nil delta.score_after
+    refute_nil delta.selection_gap
+    refute delta.score_comparable
+  end
+
   def test_scoped_side_reports_no_fixed_survivors
     base = Mutineer::Baseline.new(baseline_doc(%w[aaa bbb]))
     scoped_delta = base.diff(agg(survivor("aaa")), scoped: true)

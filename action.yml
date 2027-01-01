@@ -55,8 +55,9 @@ inputs:
   baseline:
     description: >-
       Path to a prior `--format json` report. Fail (exit 1) on NEW survivors or,
-      on a run without `--since` or `--only`, a score drop versus this baseline. Fail
-      (exit 3) on an incomplete run.
+      on a run without `--since` or `--only`, with the operators of the baseline
+      run and each of its source files that still exists, a score drop versus
+      this baseline. Fail (exit 3) on an incomplete run.
       If `.mutineer.yml` sets `fail_fast: true`, pass `--no-fail-fast` in
       `extra-args`: mutineer 2.0 exits 2 for a baseline with fail-fast.
       With JSON output, a gem that omits `baseline.incomplete` is rejected
@@ -712,7 +713,7 @@ runs:
                                 " (less than the rounding shows; the check uses the exact counts)"
                               else "" end)
                          else
-                           "; score-drop check skipped (\(.baseline.score_after // "N/A" | oneline) now vs \(.baseline.score_before // "N/A" | oneline) baseline: the two scores do not share a comparable denominator)"
+                           "; score-drop check skipped (\(.baseline.score_after // "N/A" | oneline) now vs \(.baseline.score_before // "N/A" | oneline) baseline: \(.baseline.selection_gap // "the two scores do not share a comparable denominator" | oneline))"
                          end)
                       + (if ((.baseline.unverified_survivors // []) | length) > 0 then
                            "; \((.baseline.unverified_survivors // []) | length) unverified survivor(s) (see baseline.unverified_survivors in the report)"

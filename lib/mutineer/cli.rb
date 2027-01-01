@@ -90,7 +90,8 @@ module Mutineer
         --baseline FILE      Fail (exit 1) on NEW survivors or, without --since, a score
                              drop vs a prior --format json run (CI delta gate); an
                              incomplete run exits 3. Not with --fail-fast (exit 2).
-                             --only skips the score check
+                             --only skips the score check, and so does a run
+                             with other operators or fewer sources
         --baseline-epsilon FLOAT  Score-drop tolerance for --baseline (default: 0)
         --only NAME          Restrict to one fully-qualified subject
         --since REF          Only mutate lines changed since git REF (e.g. origin/main)
@@ -1471,14 +1472,18 @@ module Mutineer
       # An --only run is a partial run. It keeps the new-survivor check and skips
       # the score check. --fail-fast never gets here (validate_baseline!).
       partial_run = !config.only.nil? || config.fail_fast == true
+      # The selection goes in the report too, so that a later --baseline run can
+      # see if it covers the same code (#651).
+      sources = config.sources.map { |path| ProjectPath.relative(path, config.project_root) }.uniq.sort
+      operators = (config.operators || MutatorRegistry::DEFAULT_NAMES).map(&:to_s).uniq.sort
       delta = if config.baseline
                 baseline = Baseline.load(config.baseline)
                 warn_baseline_strategy(baseline, config)
                 baseline.diff(aggregate, epsilon: config.baseline_epsilon,
                               scoped: !config.since.nil?,
                               partial: partial_run,
-                              sources: config.sources,
-                              operators: config.operators || MutatorRegistry::DEFAULT_NAMES,
+                              sources: sources,
+                              operators: operators,
                               copies: extras.fetch(:copies, {}),
                               diff_of: reporter.method(:unified_diff),
                               project_root: config.project_root)
@@ -1498,7 +1503,8 @@ module Mutineer
                       callback_growth: growth_rows, verbose: config.verbose,
                       tests_narrowed: extras.fetch(:tests_narrowed, false),
                       narrowed_clean_failed: extras[:narrowed_clean_failed],
-                      backend: backend_name(config), strategy: run_strategy(config), partial: partial_run)
+                      backend: backend_name(config), strategy: run_strategy(config), partial: partial_run,
+                      sources: sources, operators: operators)
       # The empty-run rule counts the mutants of skipped unpaired sources too,
       # so a --since run whose only mutants are there is "nothing changed".
       empty_extras = extras.merge(unscoped_mutants: extras[:unscoped_mutants].to_i + unpaired_ids[:unscoped_mutants].to_i)

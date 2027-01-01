@@ -5,7 +5,7 @@ Use changed lines for faster CI checks and a saved baseline to catch regressions
 | Check | Behaviour |
 |-------|-----------|
 | Changed code | `--since REF` mutates lines changed since a Git ref. The GitHub Action defaults to the PR base. |
-| Baseline | `--baseline FILE` compares a saved JSON report and fails on new survivors or an incomplete run. A full run (`--no-since` or `since: none`, and no `--only`) also fails on a score drop. |
+| Baseline | `--baseline FILE` compares a saved JSON report and fails on new survivors or an incomplete run. A full run (`--no-since` or `since: none`, and no `--only`) with the operators and sources of the baseline run also fails on a score drop. |
 
 ## Changed code only
 
@@ -60,6 +60,7 @@ The limits are in #552.
 
 Leave `only:` and `baseline:` unset in `.mutineer.yml` when you create or refresh the baseline; pass the baseline only to the PR gate. Create and refresh the saved JSON report with the [full-run baseline recipe](https://davidteren.github.io/mutineer/agentic-coding.html#ci-gate).
 Use the gate’s sources, test files and operators.
+A gate run with other operators, or without a source file of the baseline run that still exists, skips the score check and says so. New survivors still fail it. Other test files are not detected.
 A report from a `--fail-fast` or `--only` run can leave out survivors, so it exits 2 as a baseline.
 
 ```sh
@@ -68,7 +69,7 @@ mutineer run app/ --no-since --no-fail-fast --baseline .mutineer/baseline.json  
 
 A `--baseline` run must not stop at the first survivor. With `fail_fast` on, Mutineer 2.0 exits 2 before the run. Pass `--no-fail-fast`, as the commands on this page do.
 
-`--baseline` reports new survivors by [mutant id](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids). It checks score drops only on full runs: a `--since` run and an `--only` run skip that check.
+`--baseline` reports new survivors by [mutant id](https://github.com/davidteren/mutineer/blob/main/docs/results.md#mutant-ids). It checks score drops only on full runs: a `--since` run and an `--only` run skip that check. So does a run with other operators, or with fewer sources, than the baseline run.
 With `--threshold`, the worse result sets the exit code.
 
 Directories or multiple sources run in one boot, with results per source. Tests pair by convention:

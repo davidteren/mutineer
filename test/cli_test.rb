@@ -4158,6 +4158,48 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #651: the baseline ran two operators, or two source files. A run with less
+  # has a lower score, and that is not a drop.
+  def test_a_run_with_a_smaller_selection_skips_the_score_check
+    Dir.mktmpdir("mutineer-selection") do |dir|
+      File.write(File.join(dir, "a.rb"), "class A\n  def sum(x)\n    x + 1\n  end\n\n  def big(x)\n    x > 1\n  end\nend\n")
+      File.write(File.join(dir, "b.rb"), "class B\n  def diff(x)\n    x - 1\n  end\nend\n")
+      File.write(File.join(dir, "all_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "a"
+        require_relative "b"
+
+        class AllTest < Minitest::Test
+          def test_sum = assert(A.new.sum(1))
+          def test_big = assert_equal([false, false, true], [0, 1, 2].map { |x| A.new.big(x) })
+          def test_diff = assert_equal(1, B.new.diff(2))
+        end
+      RUBY
+      run = lambda do |sources, operators, *rest|
+        mutineer("run", *sources, "--test", "all_test.rb", "--operators", operators, *rest, chdir: dir)
+      end
+      _, err, status = run.(%w[a.rb b.rb], "comparison,arithmetic", "--format", "json", "--output", "base.json")
+      assert_equal 0, status.exitstatus, err
+      summary = JSON.parse(File.read(File.join(dir, "base.json")))["summary"]
+      assert_equal [%w[a.rb b.rb], %w[arithmetic comparison]], summary.values_at("sources", "operators")
+
+      [[%w[a.rb b.rb], "arithmetic", "this run uses other operators than the baseline run " \
+                                     "(baseline: arithmetic, comparison; this run: arithmetic)"],
+       [%w[a.rb], "arithmetic,comparison", "this run does not mutate 1 source file(s) that the baseline run " \
+                                           "mutated (first: b.rb)"]].each do |sources, operators, gap|
+        out, err, status = run.(sources, operators, "--baseline", "base.json")
+        assert_equal 0, status.exitstatus, out + err
+        assert_includes out, "score-drop check skipped: #{gap}."
+
+        out, err, status = run.(sources, operators, "--baseline", "base.json", "--format", "json")
+        assert_equal 0, status.exitstatus, err
+        delta = JSON.parse(out)["baseline"]
+        assert_operator delta["score_after"], :<, delta["score_before"], "the premise: the score is lower"
+        assert_equal [false, false, gap], delta.values_at("score_comparable", "score_dropped", "selection_gap")
+      end
+    end
+  end
+
   def test_narrower_operators_keep_absent_baseline_survivors_unverified
     with_project do |proj|
       args = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--test-command", "true %{files}",

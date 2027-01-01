@@ -39,15 +39,20 @@ module Mutineer
     #                     Filled on a diff-scoped side too (#283, #286).
     #   score_drop      - the exact score fell by more than epsilon (see
     #                     #diff). nil on either side skips the check, and a
-    #                     diff-scoped run (`scoped: true`) or a partial run
-    #                     (`partial: true`) never sets it.
+    #                     diff-scoped run (`scoped: true`), a partial run
+    #                     (`partial: true`) or a selection_gap never sets it.
     #                     score_before and score_after are rounded, so a drop
     #                     can show with equal values.
     #   score_comparable - the two scores share a denominator (neither side was
-    #                     diff-scoped, the run was not partial, and both are
-    #                     non-nil), so a consumer may
-    #                     render them side by side. False means the score-drop
-    #                     check was skipped, not that it passed.
+    #                     diff-scoped, the run was not partial, its selection
+    #                     covers the baseline's, and both are non-nil), so a
+    #                     consumer may render them side by side. False means the
+    #                     score-drop check was skipped, not that it passed.
+    #   selection_gap   - why this run's operators or sources do not cover the
+    #                     baseline's, as text, or nil (#651). nil also when the
+    #                     baseline records no selection, and on a diff-scoped
+    #                     side or a partial run. A missing score does not clear
+    #                     it.
     #   regressed       - any new survivors OR a score drop.
     #   incomplete      - the run fails the completeness rule
     #                     (AggregateResult#incomplete?, #78). The CLI fails a
@@ -55,11 +60,12 @@ module Mutineer
     #                     `regressed` (exit 1).
     Delta = Data.define(:new_survivors, :fixed_survivors,
                         :score_before, :score_after, :score_drop, :score_comparable, :regressed,
-                        :unverified_survivors, :incomplete) do
+                        :unverified_survivors, :incomplete, :selection_gap) do
       # @param unverified_survivors [Array<Hash>] stored survivors this run did not decide.
       # @param incomplete [Boolean] the run fails the completeness rule.
+      # @param selection_gap [String, nil] why this run's selection does not cover the baseline's.
       # @return [void]
-      def initialize(unverified_survivors: [], incomplete: false, **) = super
+      def initialize(unverified_survivors: [], incomplete: false, selection_gap: nil, **) = super
     end
 
     # The statuses that decide a mutant. Any other current result for a stored
@@ -152,6 +158,11 @@ module Mutineer
       @scoped = doc.dig("summary", "scoped") == true
       strategy = doc.dig("summary", "strategy")
       @strategy = strategy.is_a?(String) ? strategy : nil
+      # The selection of the baseline run (#651). nil when the report has none.
+      @sources, @operators = %w[sources operators].map do |key|
+        list = doc.dig("summary", key)
+        list if list.is_a?(Array) && list.all?(String)
+      end
     end
 
     # Diff a current AggregateResult against this baseline by survivor id.
@@ -254,19 +265,48 @@ module Mutineer
       # via `scoped:`, or the stored baseline via its `summary.scoped` marker):
       # the denominators differ, so the scores are not comparable. A partial
       # run (`--only`) scores a part of the mutants, so its denominator differs
-      # too (#570). A run with fewer sources or operators than the baseline run
-      # is not detected (#651).
-      comparable = unscoped && !partial && !@score.nil? && !current_score.nil?
+      # too (#570). So does a run with other operators than the baseline run, or
+      # without a source of the baseline run that still exists (#651).
+      gap = unscoped && !partial ? selection_gap(source_keys, operator_names, project_root) : nil
+      comparable = unscoped && !partial && gap.nil? && !@score.nil? && !current_score.nil?
       score_drop = comparable && score_dropped?(aggregate, epsilon)
 
       Delta.new(new_survivors: new_survivors, fixed_survivors: fixed,
                 score_before: @score, score_after: current_score,
                 score_drop: score_drop, score_comparable: comparable,
                 regressed: !new_survivors.empty? || score_drop,
-                unverified_survivors: unverified, incomplete: aggregate.incomplete?)
+                unverified_survivors: unverified, incomplete: aggregate.incomplete?,
+                selection_gap: gap)
     end
 
     private
+
+    # Why this run's selection does not cover the baseline run's, or nil when it
+    # does or when one side did not record it (#651). Another operator list
+    # makes another set of mutants. A baseline source that still exists and is
+    # not in this run takes its mutants out of the score. A deleted source, and
+    # a source that only this run has, keep the scores comparable.
+    #
+    # @param source_keys [Set<String>, nil] normalized selected source paths.
+    # @param operator_names [Set<String>, nil] selected operator names.
+    # @param project_root [String] root for stored project-relative paths.
+    # @return [String, nil]
+    def selection_gap(source_keys, operator_names, project_root)
+      return if source_keys.nil? || operator_names.nil?
+
+      if @operators && @operators.to_set != operator_names
+        before, now = [@operators, operator_names].map { |names| names.to_a.uniq.sort.join(", ") }
+        return "this run uses other operators than the baseline run (baseline: #{before}; this run: #{now})"
+      end
+
+      root = ProjectPath.root_real(project_root)
+      missing = (@sources || []).select do |path|
+        !source_keys.include?(ProjectPath.relative(path, root)) && File.exist?(ProjectPath.absolute(path, root))
+      end
+      return if missing.empty?
+
+      "this run does not mutate #{missing.size} source file(s) that the baseline run mutated (first: #{missing.min})"
+    end
 
     # Whether the score fell by more than `epsilon` percentage points. Uses the
     # exact counts of both reports, like AggregateResult#meets_threshold?, so a

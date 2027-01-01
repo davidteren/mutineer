@@ -25,7 +25,9 @@ exit_codes:
   - code: "1"
     meaning: >-
       The tests are too weak: score below `--threshold`, OR a `--baseline`
-      regression (a new survivor, or a score drop on a run without `--since` or `--only`). Also: `mutineer migrate`
+      regression (a new survivor, or a score drop on a run without `--since` or `--only`,
+      with the operators of the baseline run and each of its
+      source files that still exists). Also: `mutineer migrate`
       left an `ignore:` entry it could not map.
   - code: "2"
     meaning: >-

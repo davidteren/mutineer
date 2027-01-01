@@ -15,6 +15,7 @@ cat > "$SCRATCH/report.json" <<'JSON'
 {"schema_version":"2.0","summary":{"total":10,"killed":6,"survived":2,"no_coverage":1,"uncapturable":0,"skipped_invalid":0,"errored":0,"timeout":0,"ignored":1,"attempted":8,"no_verdict":0,"score":75.0,"scoped":false},"survivors":[{"subject":"Calc#add","file":"lib/we,ird:name.rb","line":12,"operator":"arithmetic","id":"abc123def456","token":"+","diff":"d"},{"subject":"Calc#sub","file":"lib/calc.rb","line":20,"operator":"comparison","id":"fff000111222","token":"<\n100%","diff":"d"}],"baseline":{"regressed":true,"incomplete":false,"score_before":80.0,"score_after":75.0,"score_dropped":true,"score_comparable":true,"new_survivors":[{"subject":"Calc#add","file":"lib/calc.rb","line":12,"operator":"arithmetic","id":"abc123def456","token":"+"}],"fixed_survivors":[]}}
 JSON
 sed 's/"scoped":false/"scoped":true/; s/"score_comparable":true/"score_comparable":false/' "$SCRATCH/report.json" > "$SCRATCH/report-scoped.json"
+jq '.baseline.score_comparable = false | .baseline.score_dropped = false | .baseline.selection_gap = "this run uses other operators than the baseline run (baseline: a, b; this run: a)"' "$SCRATCH/report.json" > "$SCRATCH/report-selection-gap.json"
 sed 's/"scoped":false/"scoped":false,"id_format":2,"legacy_id_matches":{"ignore":2,"baseline":3}/' "$SCRATCH/report.json" > "$SCRATCH/report-legacy.json"
 # #283: an incomplete run with one unverified baseline survivor and no regression.
 jq '.baseline.regressed = false | .baseline.incomplete = true | .baseline.unverified_survivors = [{subject: "Calc#mul", file: "lib/calc.rb", line: 30, operator: "arithmetic", id: "aaa111bbb222", status: "error"}]' "$SCRATCH/report.json" > "$SCRATCH/report-incomplete.json"
@@ -154,6 +155,12 @@ BASE_SHA=$(git rev-parse HEAD)
 printf '{"pull_request":{"base":{"sha":"%s"}}}' "$BASE_SHA" > "$SCRATCH/event.json"
 run_step case3 GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main GITHUB_EVENT_PATH="$SCRATCH/event.json" STUB_REPORT="$SCRATCH/report-scoped.json"
 grep -q -- "--since $BASE_SHA" "$SCRATCH/stub-args.txt" && echo "  OK: scoped to base.sha" || echo "  FAIL: base.sha not used"
+grep -qF 'baseline: the two scores do not share a comparable denominator)' "$SCRATCH/case3/summary.md" && echo "  OK: skipped score check without a selection gap" || echo "  FAIL: skipped score check lost its words"
+
+# #651: the report names why the run's selection cannot be compared.
+echo; echo "== 3-gap: baseline with another selection (expects the cause in the summary) =="
+run_step case3gap STUB_REPORT="$SCRATCH/report-selection-gap.json"
+grep -qF 'baseline: this run uses other operators than the baseline run (baseline: a, b; this run: a))' "$SCRATCH/case3gap/summary.md" && echo "  OK: skipped score check names the selection gap" || echo "  FAIL: selection gap missing from the summary"
 
 echo; echo "== 3b: pull_request, no event payload (expects --since origin/main branch fallback) =="
 run_step case3b GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main

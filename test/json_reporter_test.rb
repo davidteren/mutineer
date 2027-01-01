@@ -708,6 +708,35 @@ class JsonReporterTest < Minitest::Test
     end
   end
 
+  # #651: a later --baseline run reads these to see if it covers the same code.
+  def test_summary_records_the_selection
+    [[{ sources: %w[lib/a.rb lib/b.rb], operators: %w[arithmetic] }, %w[lib/a.rb lib/b.rb], %w[arithmetic]],
+     [{}, nil, nil]].each do |given, sources, operators|
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })
+                        .report(out: out, err: StringIO.new, format: "json", **given)
+      summary = JSON.parse(out.string)["summary"]
+      assert summary.key?("sources")
+      assert summary.key?("operators")
+      assert_equal [sources, operators], summary.values_at("sources", "operators")
+    end
+  end
+
+  # #651: the cause of a skipped score check, null when the delta has none.
+  def test_baseline_block_gives_the_selection_gap
+    [nil, "this run uses other operators"].each do |gap|
+      delta = Mutineer::Baseline::Delta.new(new_survivors: [], fixed_survivors: [], score_before: 90.0,
+                                            score_after: 50.0, score_drop: false, score_comparable: false,
+                                            regressed: false, **{ selection_gap: gap }.compact)
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })
+                        .report(out: out, err: StringIO.new, format: "json", baseline: delta)
+      baseline = JSON.parse(out.string)["baseline"]
+      assert baseline.key?("selection_gap")
+      assert_equal [gap], baseline.values_at("selection_gap")
+    end
+  end
+
   # #728: the narrowed clean check's files, sorted, when the wide retry let the
   # run go on; null otherwise.
   def test_narrowed_clean_failed_is_null_by_default_and_sorted_when_passed
