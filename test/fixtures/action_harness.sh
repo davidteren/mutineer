@@ -23,17 +23,31 @@ jq '.summary.score = null | .baseline.regressed = false | .baseline.incomplete =
 jq '.schema_version = "1.8" | del(.baseline.incomplete) | .baseline.regressed = false' "$SCRATCH/report.json" > "$SCRATCH/report-old-baseline.json"
 jq 'del(.baseline)' "$SCRATCH/report-old-baseline.json" > "$SCRATCH/report-old-no-baseline.json"
 
-mkdir -p "$SCRATCH/bin"
+mkdir -p "$SCRATCH/bin" "$SCRATCH/no-gems"
 cat > "$SCRATCH/bin/mutineer" <<STUB
 #!/usr/bin/env bash
+# A first argument _X.Y.Z_ is the RubyGems version pin (#693). By default the
+# stub answers as a RubyGems wrapper: the pinned version, or a failure for a
+# version that is not installed. STUB_IGNORE_PIN: a command that reads no pin.
+# STUB_PIN_FAIL: a wrapper that fails for each pinned version.
+pin=none
+case "\${1:-}" in _*_) pin="\$1"; shift ;; esac
+if [ "\$pin" != "none" ] && [ -z "\${STUB_IGNORE_PIN:-}" ]; then
+  [ "\$pin" = "_0.0.0_" ] || [ -n "\${STUB_PIN_FAIL:-}" ] && exit 1
+  STUB_VERSION="\${pin//_/}"
+fi
 # The action's version-floor check asks for --version before running.
 if [ "\${1:-}" = "--version" ]; then [ -n "\${STUB_VERSION_FAIL:-}" ] && exit 1; echo "\${STUB_VERSION:-2.0.0}"; exit 0; fi
+echo "STUB-PIN: \$pin" >> "$SCRATCH/stub-pin.txt"
+if [ "\$pin" != "none" ] && [ -n "\${STUB_IGNORE_PIN:-}" ]; then echo "mutineer: unknown command '\$pin'" >&2; exit 2; fi
 # The action asks \`mutineer config KEY\` for resolved settings (#394).
 # STUB_CONFIG unset: answer with this checkout's real CLI. "old": act as a
 # release without the command. Any other value: print that value.
 if [ "\${1:-}" = "config" ]; then
   case "\${STUB_CONFIG:-}" in
-    "") exec ruby -I"$ROOT/lib" "$ROOT/bin/mutineer" "\$@" ;;
+    # The real CLI loads prism from the default gem folders, not from the
+    # scratch folder that run_step sets.
+    "") exec env -u GEM_HOME -u GEM_PATH ruby -I"$ROOT/lib" "$ROOT/bin/mutineer" "\$@" ;;
     old) echo "mutineer: unknown command 'config'" >&2; exit 2 ;;
     *) echo "\$STUB_CONFIG"; exit 0 ;;
   esac
@@ -64,11 +78,14 @@ run_step() { # name, then env overrides as KEY=VAL...
   local out="$SCRATCH/$name"
   mkdir -p "$out"
   : > "$SCRATCH/stub-args.txt"
+  : > "$SCRATCH/stub-pin.txt"
+  # The empty gem folder hides a mutineer gem installed on this computer.
   # env -i drops the suite's trace2 overrides (#174), so pass them on.
   env -i PATH="$PATH" HOME="$HOME" GIT_TRACE2=0 GIT_TRACE2_EVENT=0 GIT_TRACE2_PERF=0 \
     SOURCES="lib/calc.rb" TESTS="" THRESHOLD="90" BASELINE="" BASELINE_EPSILON="" \
     OPERATORS="" FRAMEWORK="" STRATEGY="" JOBS="" RAILS="false" FORMAT="json" \
     OUTPUT="" EXTRA_ARGS="" USE_BUNDLER="false" SINCE="" WORKING_DIRECTORY="." \
+    MUTINEER_VERSION_INPUT="" GEM_HOME="$SCRATCH/no-gems" GEM_PATH="$SCRATCH/no-gems" \
     RUNNER_TEMP="$out" GITHUB_OUTPUT="$out/gh-output.txt" \
     GITHUB_STEP_SUMMARY="$out/summary.md" GITHUB_BASE_REF="" GITHUB_EVENT_NAME="" \
     STUB_EXIT=1 STUB_WRITE=1 \

@@ -102,7 +102,7 @@ module Mutineer
         # Under --since the clean check runs only the tests of the sources
         # that hold a mutant, as in-process (#594). --only keeps the wide check.
         mutant_sources = jobs.map { |subject,| subject.file }.uniq if config.since && !config.only
-        coverage_map, worker_count, prepare_client, db_role, unchecked =
+        coverage_map, worker_count, prepare_client, db_role, clean_check =
           prepare_run(config, abs_tests, worker_count, timing, narrowed: narrowed, macros: !macro_jobs.empty?,
                                                                mutant_sources: mutant_sources)
         extras[:narrowed_clean_failed] = coverage_map&.narrowed_clean_failed # #728
@@ -110,10 +110,10 @@ module Mutineer
         results =
           if worker_count > 1
             run_parallel(jobs, worker_count, config, abs_tests, coverage_map, source_map, prepare_client, timing,
-                         clean_check: unchecked)
+                         clean_check: clean_check)
           else
             run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client, timing,
-                       db_role: db_role, clean_check: unchecked)
+                       db_role: db_role, clean_check: clean_check)
           end
       ensure
         # run_serial quits this client when a Rails run ends, or once its worker
@@ -198,8 +198,10 @@ module Mutineer
     #   run ends, once the worker has booted in a serial run without rails, or
     #   after the worker daemons of a parallel run hold their locks. It is nil
     #   when this process could not boot one. Then the worker db_role: "base"
-    #   after the one-worker fallback ({use_base_database}), else nil, and true when
-    #   no clean check ran before the fallback to every kept test (#733).
+    #   after the one-worker fallback ({use_base_database}), else nil. Last, the
+    #   deadline in seconds of the clean check a worker must run before the
+    #   fallback to every kept test (#733, #758), or nil when no worker check
+    #   is needed.
     # @param timing [Hash] phase seconds; this fills boot, coverage and clean check.
     # @param narrowed [Boolean] passed to {coverage_map_from_client} (#496).
     # @param macros [Boolean] the run has a macro job. The coverage daemon then
@@ -216,13 +218,15 @@ module Mutineer
       rescue DaemonBootTimeout
         raise
       rescue DaemonBootError => e
-        warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: config.capture_only)
+        warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: config.capture_only,
+                                                           unchecked: true)
         # No daemon listed a Rails app's databases, so no second worker may
         # share them. A --boot app without --rails has no database routing,
         # and it keeps its worker count with no shared-store warning (#696).
         unknown = { "error" => "the first daemon did not boot" }
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
-        return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil, nil, true]
+        return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil, nil,
+                fallback_clean_seconds(config)]
       end
 
       begin
@@ -244,13 +248,14 @@ module Mutineer
         warn_unrouted_workers(config, client, worker_count)
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        unchecked = false
+        clean_check = nil
+        on_unchecked = ->(measured) { clean_check = fallback_clean_seconds(config, measured) }
         coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed, macros: macros,
                                                                         capture_only: config.capture_only,
-                                                                        on_unchecked: -> { unchecked = true })
+                                                                        on_unchecked: on_unchecked)
         # The daemon runs the clean checks inside its map build; report them apart.
         timing[:coverage_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - coverage_started - timing[:clean_check_seconds].to_f
-        [coverage_map, worker_count, client, db_role, unchecked]
+        [coverage_map, worker_count, client, db_role, clean_check]
       rescue Exception # rubocop:disable Lint/RescueException
         # An interrupt must also quit it, or the daemon keeps its database lock.
         client.quit
@@ -405,8 +410,10 @@ module Mutineer
     # @param macros [Boolean] the run has a macro job (#397).
     # @param capture_only [Boolean] a --capture-only run (#739): the messages
     #   say that the run stops, not that every mutant runs.
-    # @param on_unchecked [Proc, nil] called when the map falls back with no
-    #   clean check: the daemon died or failed during the build (#733).
+    # @param on_unchecked [Proc, nil] called when the map falls back and no
+    #   clean check ran every kept test: the daemon died or failed during the
+    #   build (#733), or no test recorded coverage and a capture failed (#758).
+    #   It gets the deadline the daemon measured, or nil.
     # @return [Mutineer::CoverageMap, nil]
     def self.coverage_map_from_client(client, config, timing = {}, narrowed: false, macros: false,
                                       capture_only: false, on_unchecked: nil)
@@ -475,12 +482,15 @@ module Mutineer
       end
 
       unless data && !(data["map"] || {}).empty?
-        reason = data.is_a?(Hash) && data["error"] ? data["error"] : "empty map"
-        warn_coverage_fallback(reason, narrowed: narrowed, capture_only: capture_only)
+        failed = data.is_a?(Hash) ? Array(data["failed_test_files"]) : []
+        reason = (data["error"] if data.is_a?(Hash)) ||
+                 (failed.any? ? "no test recorded coverage, and capture failed for #{failed.join(", ")}" : "empty map")
         # A reply with an error ran the fallback check (#729). No reply means
-        # the daemon died mid-build (#733). A reply with an empty map and
-        # failed captures is not checked here: issue #758.
-        on_unchecked&.call unless data.is_a?(Hash)
+        # the daemon died mid-build (#733). A build that finished left the
+        # files whose capture failed out of its clean check (#758).
+        unchecked = !data.is_a?(Hash) || (data["error"].nil? && failed.any?)
+        warn_coverage_fallback(reason, narrowed: narrowed, capture_only: capture_only, unchecked: unchecked)
+        on_unchecked&.call(data && data["fallback_clean_timeout"]) if unchecked
         # No narrowing ({job_result} runs every test), but the lines and
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
@@ -509,8 +519,8 @@ module Mutineer
     rescue DaemonBootTimeout
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e
-      warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: capture_only)
-      on_unchecked&.call
+      warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: capture_only, unchecked: true)
+      on_unchecked&.call(nil)
       nil
     end
 
@@ -614,26 +624,24 @@ module Mutineer
     CLEAN_CHECK_REQUEST_ID = -1
 
     # Runs every kept test unmutated on a worker daemon before any mutant, when
-    # the map build ran no clean check (#733). The fallback runs all of them
-    # with each mutant, so a red one would count as a kill. It waits
-    # {CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR} times the capture timeout,
-    # the floor of the daemon's own fallback check (#736).
+    # the map build did not check them all (#733, #758). The fallback runs all of them
+    # with each mutant, so a red one would count as a kill.
     #
     # @api private
     # @param client [Mutineer::DaemonClient] a booted worker daemon.
     # @param config [Mutineer::Config]
     # @param abs_tests [Array<String>] every kept test.
-    # @param timing [Hash] the run's phase seconds; gets `:clean_check_seconds`.
+    # @param timing [Hash] the run's phase seconds; this adds to `:clean_check_seconds`.
+    # @param seconds [Numeric] the deadline ({fallback_clean_seconds}).
     # @return [void]
     # @raise [Mutineer::SmokeCheckError] when a test fails, the run times out, or
     #   the check cannot run.
-    def self.check_fallback_clean!(client, config, abs_tests, timing)
+    def self.check_fallback_clean!(client, config, abs_tests, timing, seconds)
       label = CoverageMap::FALLBACK_CLEAN_LABEL
-      seconds = (config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT) *
-                CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       verdict = client.request(id: CLEAN_CHECK_REQUEST_ID, payload: nil, tests: abs_tests, timeout: seconds)
-      timing[:clean_check_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      # Added: a build with failed captures may have timed a check of the other files (#758).
+      timing[:clean_check_seconds] = timing[:clean_check_seconds].to_f + (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
       return if verdict == "survived"
 
       if verdict == "error"
@@ -649,6 +657,19 @@ module Mutineer
     end
     private_class_method :check_fallback_clean!
 
+    # The deadline of {check_fallback_clean!}: the one the daemon sent
+    # ({CoverageMap#fallback_clean_timeout}). With no reply, it is the shortest
+    # one that method gives (#736).
+    #
+    # @api private
+    # @param config [Mutineer::Config]
+    # @param measured [Numeric, nil] the reply's deadline; nil with no reply.
+    # @return [Numeric] seconds.
+    def self.fallback_clean_seconds(config, measured = nil)
+      measured || ((config.capture_timeout || CoverageMap::DEFAULT_CAPTURE_TIMEOUT) * CoverageMap::FALLBACK_CLEAN_TIMEOUT_FACTOR)
+    end
+    private_class_method :fallback_clean_seconds
+
     # Stderr note when daemon coverage is unavailable (every kept test per mutant).
     #
     # @api private
@@ -658,15 +679,18 @@ module Mutineer
     # @param capture_only [Boolean] a --capture-only run (#739): it runs no
     #   mutant, so the line says that the run stops. An empty map can
     #   still be on disk, so the line does not say that none was saved.
+    # @param unchecked [Boolean] the first worker runs those tests unmutated
+    #   before any mutant, and a red one stops the run (#733, #758).
     # @return [void]
-    def self.warn_coverage_fallback(reason = "unknown", narrowed: false, capture_only: false)
+    def self.warn_coverage_fallback(reason = "unknown", narrowed: false, capture_only: false, unchecked: false)
       if capture_only
         warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); --capture-only stops."
         return
       end
       tests = narrowed ? "the test files since_paired_tests kept" : "the full --test set"
+      first = unchecked ? "checking the unmutated tests first, then " : ""
       # A missing file gets the dropped RUBYOPT/RUBYLIB note, as a mutant does (#500).
-      warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); running every " \
+      warn "[mutineer] daemon coverage map unavailable (#{DaemonClient.with_load_env_hint(reason)}); #{first}running every " \
            "mutant against #{tests} (score not comparable to an in-process run)."
     end
     private_class_method :warn_coverage_fallback
@@ -726,10 +750,11 @@ module Mutineer
     # @param timing [Hash] phase seconds; this adds the worker boot and sets the mutant runs.
     # @param db_role [String, nil] "base" after the one-worker fallback: the worker
     #   uses the test database itself; nil picks "solo" or "worker".
-    # @param clean_check [Boolean] run every kept test unmutated first (#733).
+    # @param clean_check [Numeric, nil] the deadline in seconds to run every kept
+    #   test unmutated first (#733); nil runs no check.
     # @return [Array<Mutineer::Result>] results in input order.
     def self.run_serial(jobs, config, abs_tests, coverage_map, source_map, prepare_client = nil, timing = {},
-                        db_role: nil, clean_check: false)
+                        db_role: nil, clean_check: nil)
       client = nil
       begin
         boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -743,7 +768,7 @@ module Mutineer
           prepare_client&.quit
           prepare_client = nil
         end
-        check_fallback_clean!(client, config, abs_tests, timing) if clean_check
+        check_fallback_clean!(client, config, abs_tests, timing, clean_check) if clean_check
         results = []
         progress = Progress.new(jobs.size)
         mutants_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -776,11 +801,11 @@ module Mutineer
     # @param prepare_client [Mutineer::DaemonClient, nil] the daemon that copied
     #   the databases. Quit once every worker has booted and taken its lock.
     # @param timing [Hash] phase seconds; this adds the worker boots and sets the mutant runs.
-    # @param clean_check [Boolean] run every kept test unmutated first, on the
-    #   first worker (#733).
+    # @param clean_check [Numeric, nil] the deadline in seconds to run every kept
+    #   test unmutated first, on the first worker (#733); nil runs no check.
     # @return [Array<Mutineer::Result>] one result per input job, in input order.
     def self.run_parallel(jobs, worker_count, config, abs_tests, coverage_map, source_map, prepare_client = nil,
-                          timing = {}, clean_check: false)
+                          timing = {}, clean_check: nil)
       results  = Array.new(jobs.size)
       progress = Progress.new(jobs.size)
       queue    = Queue.new
@@ -806,7 +831,7 @@ module Mutineer
         prepare_client&.quit
       end
       timing[:boot_seconds] = timing[:boot_seconds].to_f + (Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started)
-      check_fallback_clean!(clients.first, config, abs_tests, timing) if clean_check
+      check_fallback_clean!(clients.first, config, abs_tests, timing, clean_check) if clean_check
 
       mutants_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       finished = Queue.new
@@ -860,10 +885,9 @@ module Mutineer
     # the subject/mutation/id. Shared body of both daemon paths, so `--jobs 1` and
     # `--jobs N` classify an identical fault identically.
     #
-    # Error model, in one place because both paths call this: a crash while running
-    # ONE mutant is {DaemonClient}'s business: it respawns and answers `"error"`.
-    # Nothing is caught here on purpose — anything reaching this far is either
-    # {DaemonBootError}, which must end the run, or a defect, which must stay visible.
+    # On a crash during a mutant, {DaemonClient} respawns and answers `"error"`.
+    # A {ReachProbe::SentinelError} here also affects just that mutant.
+    # {DaemonBootError} and unexpected exceptions must end the run.
     #
     # @param job [Array(Mutineer::Subject, Mutineer::Mutation, String)] the work item.
     # @param req_id [Integer] request id (echoed back for IPC ordering safety).
@@ -917,25 +941,28 @@ module Mutineer
           result_for(verdict, details)
         else
           # Same probe as in-process (#345, #493): the daemon child loads this text.
-          candidate = JobPlan.stored_block_candidate?(sel && sel[0], subject.file, mutation, subject, source,
-                                                      coverage_map)
-          sentinel = (sel && sel[0] == :maybe) || candidate ? ReachProbe.sentinel : nil
-          reach_key = sentinel && ReachProbe.reach_key
+          kind = sel && sel[0]
+          candidate = JobPlan.stored_block_candidate?(kind, subject.file, mutation, subject, source, coverage_map)
+          cache_dir = File.expand_path(config.cache_dir, config.project_root)
           begin
+            if kind == :maybe || candidate
+              reach_path = ReachProbe.sentinel(cache_dir)
+              reach_key = ReachProbe.reach_key
+            end
             # The same text as in-process (Runner.run): a hook-block def placed
             # (#297), a live superclass kept (#492, #512, #503).
             placement = nil
             code, hook_def =
               if config.full_reload?
                 # A constant that Rails does not remove skips its stored `||=` here too (#655).
-                wrapped = ReachProbe.wrap_mutation(mutated, mutation, sentinel&.path, reach_key)
+                wrapped = ReachProbe.wrap_mutation(mutated, mutation, reach_path, reach_key)
                 [JobPlan.guard_built_constant(wrapped, mutation, Parser.parse_string(source).value), nil]
               else
                 # The daemon child writes the placement record, and this process
                 # reads it after the reply (#712).
-                placement = JobPlan.placement_record(subject, File.expand_path(config.cache_dir, config.project_root))
+                placement = JobPlan.placement_record(subject, cache_dir)
                 JobPlan.reload_code(mutated, mutation, subject, source,
-                                    reach_path: sentinel&.path, reach_key: reach_key, placement_path: placement)
+                                    reach_path: reach_path, reach_key: reach_key, placement_path: placement)
               end
             payload = { "code" => code, "source_file" => File.expand_path(subject.file, config.project_root) }
             if hook_def
@@ -947,8 +974,8 @@ module Mutineer
               payload["callback_growth_log"] = ReloadGuards.callback_growth_log
             end
             # The daemon clears these after load and before tests (#345).
-            if sentinel
-              payload["reach_path"] = sentinel.path
+            if reach_path
+              payload["reach_path"] = reach_path
               payload["reach_key"] = reach_key
             end
             started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -961,19 +988,18 @@ module Mutineer
             details = client.last_cause if verdict == "error"
             loaded = JobPlan.load_verdict(result_for(verdict, details), subject.file, mutation, subject, source,
                                            coverage_map)
-            # A :maybe survivor the probe saw run counts; one it did not stays
-            # no_coverage, as in-process (#254, #345).
-            reached = ReachProbe.reached?(sentinel)
-            selected = JobPlan.selection_verdict(sel && sel[0], loaded, reached: reached)
-            # A survivor in a block whose call ran at load, whose mutated
-            # expression did not return in a test, as in-process (#493). No
-            # conclusive probe in the sent text means no change.
-            stored = JobPlan.stored_block_verdict(selected, candidate: candidate, reached: reached,
-                                                            probed: candidate && ReachProbe.conclusive?(payload["code"], reach_key))
+            # A :maybe survivor needs the file (#345). A stored block needs
+            # it only if the probe in the sent text can decide (#493).
+            probed = candidate && ReachProbe.conclusive?(payload["code"], reach_key)
+            reached = loaded.survived? && (kind == :maybe || probed) && ReachProbe.reached?(reach_path)
+            selected = JobPlan.selection_verdict(kind, loaded, reached: reached)
+            stored = JobPlan.stored_block_verdict(selected, candidate: candidate, probed: probed, reached: reached)
             # full_reload writes no placement record, so an absent one says nothing (#712).
-            config.full_reload? ? stored : JobPlan.placement_verdict(sel && sel[0], stored, subject, placement)
+            config.full_reload? ? stored : JobPlan.placement_verdict(kind, stored, subject, placement)
+          rescue ReachProbe::SentinelError => error
+            Result.error(error.message)
           ensure
-            ReachProbe.close_sentinel(sentinel)
+            FileUtils.rm_f(reach_path) if reach_path
             FileUtils.rm_f(placement) if placement
           end
         end

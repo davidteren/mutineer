@@ -219,6 +219,11 @@ class DocsContractTest < Minitest::Test
     word.capitalize
   end
 
+  # The --rails notice sends a run with a written `timeout` to this section.
+  def test_stability_2_0_changes_name_the_timeout_setting
+    assert_includes File.read("STABILITY.md")[/^## 2\.0 changes\n(.*?)(?=^## )/m, 1], "`timeout`"
+  end
+
   def test_json_schema_links_to_the_stability_contract
     html = DocsContract.json_schema_html
     assert_includes html, "https://github.com/davidteren/mutineer/blob/main/STABILITY.md"
@@ -239,7 +244,49 @@ class DocsContractTest < Minitest::Test
     end
   end
 
+  def test_docs_cli_lists_every_run_option_flag
+    registered = Mutineer::CLI.run_option_parser.top.list
+      .grep(OptionParser::Switch)
+      .flat_map { |sw| sw.short + sw.long }
+    refute_empty registered
+
+    documented = cli_run_table_flags
+    refute_empty documented
+
+    registered.each do |flag|
+      assert_includes documented, flag, "docs/cli.md run options table is missing #{flag}"
+    end
+    assert_empty documented - registered,
+      "docs/cli.md run options table lists flags that CLI.run_option_parser does not define"
+  end
+
+  def test_docs_cli_lists_every_cli_only_option
+    line = File.read("docs/cli.md")[/^CLI-only: .+$/]
+    refute_nil line, "docs/cli.md has no CLI-only: line"
+    listed = line.scan(/`([^`]+)`/).flatten
+    expected = Mutineer::CONFIG_OPTIONS.select { |opt| opt.yaml_key.nil? }.map { |opt| opt.field.to_s }
+    refute_empty expected
+
+    expected.each do |name|
+      assert_includes listed, name, "docs/cli.md CLI-only list is missing #{name}"
+    end
+    assert_empty listed - expected,
+      "docs/cli.md CLI-only list names options that are not CLI-only in CONFIG_OPTIONS"
+  end
+
   private
+
+  def cli_run_table_flags
+    lines = File.read("docs/cli.md").lines.map(&:chomp)
+    header_idx = lines.index { |line| line.start_with?("| Flag |") }
+    flunk("docs/cli.md has no | Flag | options table") unless header_idx
+
+    rows = lines[(header_idx + 2)..].take_while { |line| line.start_with?("|") }
+    rows.flat_map do |row|
+      first_col = row.sub(/\A\|/, "").split(/(?<!\\)\|/, 2).first
+      first_col.scan(/`([^`]+)`/).flatten.map { |span| span.split.first }
+    end
+  end
 
   # The body of one `###` section of STABILITY.md.
   #

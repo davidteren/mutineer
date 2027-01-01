@@ -139,10 +139,10 @@ inputs:
       Gem version to install when use-bundler is false (default: the newest
       2.x gem). The v2 Action runs only mutineer 2.x: when the version input
       or, with use-bundler, the Gemfile gives a gem below 2.0.0, the run
-      stops with exit 2. Use davidteren/mutineer@v1 for mutineer 1.x. On a
-      self-hosted runner, the mutineer command runs the newest installed gem,
-      not this input (issue #693): uninstall the other gem, or set use-bundler
-      to true.
+      stops with exit 2. Use davidteren/mutineer@v1 for mutineer 1.x. Without
+      use-bundler, the Action runs the newest installed 2.x gem that fits
+      this input (#693). If it cannot pin that gem, it runs the plain
+      mutineer command, which can be a newer gem than this input names.
     required: false
     default: ""
 
@@ -192,6 +192,8 @@ runs:
         OUTPUT: ${{ inputs.output }}
         EXTRA_ARGS: ${{ inputs.extra-args }}
         USE_BUNDLER: ${{ inputs.use-bundler }}
+        # Not VERSION: the project's tests run in this step, and Rails tasks read VERSION.
+        MUTINEER_VERSION_INPUT: ${{ inputs.version }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: |
         set -o pipefail
@@ -264,21 +266,44 @@ runs:
         fi
         report_ok() { [ -n "$TMP_REPORT" ] && [ -s "$TMP_REPORT" ]; }
 
+        # Prints the version that `<command> --version` reports, or 0. Only the
+        # last version token counts, so a notice or a name before it cannot
+        # hide a 2.x gem.
+        probe_version() {
+          local out
+          out="$("$@" --version 2>/dev/null || echo 0)"
+          ruby -e 'print(ARGV[0].scan(/\d+(?:\.[0-9A-Za-z]+)+/).last || "0")' -- "$out" 2>/dev/null || echo 0
+        }
+
+        pin_failed=0
         if [ "$USE_BUNDLER" = "true" ]; then
           runner=(bundle exec mutineer)
         else
           runner=(mutineer)
+          pin_failed=1
+          # The plain command runs the newest installed gem, so a 2.x gem left
+          # on a self-hosted runner would run (#693). RubyGems reads a first
+          # argument of the form _X.Y.Z_ as "run exactly this version". The
+          # requirement is the one of the install step: keep the two in step.
+          # A 1.x gem wins over a 2.x gem when a range such as ">= 1.8" fits both.
+          # A 0.x gem does not: then the 2.x gem is selected and the check below stops.
+          pinned="$(ruby -e 'req = Gem::Requirement.new(*ARGV[0].split(/\s*,\s*/)); spec = Gem::Specification.find_all_by_name("mutineer", req).max_by { |s| [s.version.segments[0] == 1 ? 1 : 0, s.version] }; print spec.version if spec' -- "${MUTINEER_VERSION_INPUT:-~> 1.0}" 2>/dev/null || true)"
+          # Version 0.0.0 is never installed, so a command that accepts _0.0.0_
+          # does not read the pin and would pass it to the CLI as an argument.
+          if [ -n "$pinned" ] && [ "$(probe_version mutineer "_${pinned}_")" = "$pinned" ] \
+             && ! mutineer _0.0.0_ --version >/dev/null 2>&1; then
+            runner=(mutineer "_${pinned}_")
+            pin_failed=0
+          fi
         fi
 
         # The v2 Action runs only mutineer 2.x (#633). A 1.x gem has another
         # contract (exit codes, config, ids), so stop before it runs. The
         # version input or the Gemfile (with use-bundler) can select one.
         # A prerelease of 2.0 counts as 2.0. The floor checks below reuse
-        # gem_ver. Only the last version token counts, so a notice or a name
-        # before it cannot hide a 1.x gem. A probe that gives no version
-        # warns: the 2.x check cannot run then.
-        gem_ver="$("${runner[@]}" --version 2>/dev/null || echo 0)"
-        gem_ver="$(ruby -e 'print(ARGV[0].scan(/\d+(?:\.[0-9A-Za-z]+)+/).last || "0")' -- "$gem_ver" 2>/dev/null || echo 0)"
+        # gem_ver. A probe that gives no version warns: the 2.x check cannot
+        # run then.
+        gem_ver="$(probe_version "${runner[@]}")"
         if [ "$gem_ver" = "0" ]; then
           echo "::warning::mutineer: could not read the gem version from 'mutineer --version', so the Action cannot check that it runs mutineer 2.x."
         fi
@@ -588,7 +613,7 @@ runs:
           esac
         done
 
-        echo "::group::mutineer ${args[*]}"
+        echo "::group::${runner[*]} ${args[*]}"
         set +e
         "${runner[@]}" "${args[@]}"
         code=$?

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require_relative "rspec_daemon_helpers"
 require "mutineer/config"
 require "mutineer/runner"
 require "tmpdir"
@@ -11,6 +12,8 @@ require "tmpdir"
 # fixture cross-talk. Proven on SQLite here (Postgres is U10). This identity is what
 # lets `--jobs N` become safe (and, later, default) under Rails.
 class RunnerDaemonParallelTest < Minitest::Test
+  include RspecDaemonHelpers
+
   APP = File.expand_path("fixtures/rails_app", __dir__)
 
   def config_for(test_file, jobs, fail_fast: false)
@@ -42,6 +45,12 @@ class RunnerDaemonParallelTest < Minitest::Test
     assert_match(%r{\[mutineer\] \d+/\d+ mutants \(\d+%\)}, err,
                  "daemon parallel path must emit progress on stderr")
     [serial, parallel]
+  end
+
+  def test_rspec_jobs_4_matches_jobs_1
+    skip "SQLite only" unless ENV["DB"].to_s.empty?
+
+    assert_rspec_workers(4.times.map { |slot| "test-#{slot}.sqlite3" })
   end
 
   def test_strong_suite_jobs2_equals_jobs1_and_scores_100

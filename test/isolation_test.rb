@@ -5,6 +5,28 @@ require "stringio"
 require "tmpdir"
 
 class IsolationTest < Minitest::Test
+  # #774: Ctrl-C reaches a pool worker from the terminal and again as the pool's
+  # SIGTERM. The second signal must not stop the kill, and must not be lost.
+  def test_kill_child_finishes_when_a_signal_lands_in_it
+    pid = fork do
+      Process.setpgid(0, 0)
+      sleep 60
+    end
+    kill = Process.method(:kill)
+    main = Thread.current
+    interrupted = lambda do |*args|
+      main.raise(Interrupt)
+      sleep 0.1 # let it land before the kill
+      kill.call(*args)
+    end
+    Process.stub(:kill, interrupted) do
+      assert_raises(Interrupt) do
+        Mutineer::Isolation.uninterrupted { Mutineer::Isolation.kill_child(pid) }
+      end
+    end
+    assert_raises(Errno::ESRCH) { Process.kill(0, pid) }
+  end
+
   def test_exit_zero_is_survived
     assert_predicate Mutineer::Isolation.run { 0 }, :survived?
   end
@@ -144,6 +166,43 @@ class IsolationTest < Minitest::Test
     assert_predicate result, :timeout?
   end
 
+  def test_drain_reads_again_after_a_signal
+    rd, wr = IO.pipe
+    wr.write("payload")
+    wr.close
+    buffer = +""
+    refute Mutineer::Isolation.drain(interrupt_first_read(rd), buffer), "end of file"
+    assert_equal "payload", buffer
+  ensure
+    rd&.close
+  end
+
+  # #784: a SIGKILL to the parent runs no cleanup there, so the child's own
+  # watchdog must end its process group: the test and what the test started.
+  def test_child_group_dies_when_the_parent_is_killed
+    rd, wr = IO.pipe
+    parent = fork do
+      rd.close
+      Mutineer::Isolation.run(timeout: 60) do
+        helper = Process.spawn("sleep", "60")
+        wr.puts("#{Process.pid} #{helper}")
+        sleep
+      end
+    end
+    wr.close
+    group = rd.gets.split.map(&:to_i)
+    Process.kill(:KILL, parent)
+    Process.wait(parent)
+    gone = 50.times.any? do
+      sleep 0.1
+      group.none? { |pid| process_alive?(pid) }
+    end
+    assert gone, "processes #{group} outlived the killed parent"
+  ensure
+    group&.each { |pid| Process.kill(:KILL, pid) rescue nil } # rubocop:disable Style/RescueModifier
+    rd&.close
+  end
+
   # Signal death (SIGSEGV/SIGKILL from the child itself, not our timeout) decodes
   # to error, NOT timeout — timeout is a parent-side deadline fact, not signaled?.
   def test_signal_death_is_error_not_timeout
@@ -168,11 +227,27 @@ class IsolationTest < Minitest::Test
                  Mutineer::Isolation.nesting_keywords(["OuterNS", "Mid::Deep"])
   end
 
+  # Checks only the child each run started: a child another test left behind
+  # is not a fault in Isolation.
   def test_no_zombies_left_behind
-    Mutineer::Isolation.run { 0 }
-    # If the child were not reaped, waitpid(-1) would return it; ECHILD means
-    # there are no unreaped children.
-    assert_raises(Errno::ECHILD) { Process.wait(-1, Process::WNOHANG) }
+    [false, true].each do |hang|
+      IO.pipe do |rd, wr|
+        result = Mutineer::Isolation.run(timeout: hang ? 2 : 10) do
+          wr.syswrite("#{Process.pid}\n")
+          sleep if hang
+          0
+        end
+        wr.close
+        # One line, not up to EOF: a child left alive holds the pipe open.
+        pid = Integer(rd.gets)
+
+        assert_predicate result, hang ? :timeout? : :survived?
+        # An unreaped child is still ours, so waitpid would find it.
+        assert_raises(Errno::ECHILD, "child left after #{hang ? 'a timeout' : 'a normal end'}") do
+          Process.waitpid(pid, Process::WNOHANG)
+        end
+      end
+    end
   end
 
   def test_apply_whole_file_loads_by_absolute_path

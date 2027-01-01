@@ -3059,8 +3059,14 @@ class CliTest < Minitest::Test
       _out, err, status = mutineer("run", "lib", "--operators", "comparison", chdir: proj)
       assert_equal 3, status.exitstatus, err
       assert_includes err, "no mutant ran. 3 mutants are in sources with no paired test"
+      assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
       refute_includes err, "no mutants were generated"
       refute_includes err, "were not run"
+
+      _out, err, status = mutineer("run", "lib", "--operators", "comparison", "--allow-empty", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "no mutant ran. 3 mutants are in sources with no paired test"
+      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
     end
   end
 
@@ -3070,6 +3076,7 @@ class CliTest < Minitest::Test
     end
     assert_includes err,
                     "no mutant ran. 1 source has no paired test; the mutant count is unavailable for 1 of them"
+    assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
     refute_includes err, "no mutants were generated"
   end
 
@@ -3080,6 +3087,7 @@ class CliTest < Minitest::Test
     end
     assert_includes err,
                     "no mutant ran. 2 sources have no paired test; the mutant count is unavailable for 1 of them"
+    assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
     refute_includes err, "no mutants were generated"
   end
 
@@ -5129,7 +5137,8 @@ class CliTest < Minitest::Test
   def test_since_paired_tests_has_no_effect_with_test_command
     with_since_autopair_project do |proj|
       File.write(File.join(proj, "run.rb"), <<~RUBY)
-        File.write("files.txt", ARGV.join(" ") + "\n", mode: "a")
+        require "json"
+        File.write("files.txt", JSON.generate(ARGV) + "\n", mode: "a")
         ARGV.each { |f| require File.expand_path(f) }
       RUBY
       _out, err, status = mutineer("run", "lib", "--since", "HEAD", "--since-paired-tests", "--operators", "arithmetic",
@@ -5139,7 +5148,7 @@ class CliTest < Minitest::Test
       refute_includes err, "--since: running"
       runs = File.readlines(File.join(proj, "files.txt"), chomp: true)
       refute_empty runs
-      runs.each { |line| assert_equal %w[calc_test.rb greeter_test.rb], line.split.map { |f| File.basename(f) } }
+      runs.each { |line| assert_equal %w[calc_test.rb greeter_test.rb], JSON.parse(line).map { |f| File.basename(f) } }
     end
   end
 
@@ -5194,6 +5203,44 @@ class CliTest < Minitest::Test
       File.write(price, File.read(price).sub("a + b", "a + b # touched"))
       yield proj
     end
+  end
+
+  SINCE_2_0_NOTICE = "in Mutineer 2.0, a --since run with no --threshold above 0 and no --baseline"
+
+  def test_plain_since_run_prints_the_2_0_paired_tests_notice_once
+    with_since_autopair_project do |proj|
+      args = ["run", "lib", "--since", "HEAD", "--operators", "arithmetic", "--format", "json"]
+      out, err, status = mutineer(*args, chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, err.scan(SINCE_2_0_NOTICE).size, err
+      assert_equal false, JSON.parse(out)["summary"]["tests_narrowed"]
+
+      _out, err, status = mutineer(*args, "--no-since-paired-tests", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, SINCE_2_0_NOTICE
+    end
+  end
+
+  def test_no_since_2_0_notice_when_2_0_keeps_the_run_or_the_user_chose
+    notice = lambda do |cli, file = {}|
+      _, err = capture_io do
+        Mutineer::CLI.warn_since_paired_tests_default(Mutineer::Config.resolve(cli, file))
+      end
+      err
+    end
+    since = { since: "HEAD" }
+    assert_includes notice.(since), SINCE_2_0_NOTICE
+    assert_includes notice.(since, { threshold: 0 }), SINCE_2_0_NOTICE
+    assert_includes notice.(since.merge(coverage_from: "cov.json")), SINCE_2_0_NOTICE, "no --boot: the run ignores it"
+
+    assert_empty notice.({})
+    [{ since_paired_tests: true }, { since_paired_tests: false }, { threshold: 80 }, { baseline: "b.json" },
+     { tests: ["test/a_test.rb"] }, { test_command: "ruby %{files}" }, { dry_run: true },
+     { boot: "boot.rb", coverage_from: "cov.json" }].each do |extra|
+      refute_includes notice.(since.merge(extra)), SINCE_2_0_NOTICE, extra.inspect
+    end
+    refute_includes notice.(since, { since_paired_tests: false }), SINCE_2_0_NOTICE
+    refute_includes notice.(since, { baseline: "b.json" }), SINCE_2_0_NOTICE
   end
 
   BASELINE_GUARD = "[mutineer] --since-paired-tests has no effect when --baseline is given"
@@ -5298,6 +5345,33 @@ class CliTest < Minitest::Test
                             "--coverage-from", "cov.json", chdir: proj)
       assert_equal ["[mutineer] since_paired_tests in .mutineer.yml has no effect when --coverage-from is given\n"],
                    err.lines.grep(/has no effect when/), err
+    end
+  end
+
+  # 2.0 exits 2 for this pair before the run starts, also in a dry run.
+  def test_baseline_with_fail_fast_warns_that_2_0_refuses_it
+    with_project do |proj|
+      args = ["run", "calculator.rb", "--test", "calculator_strong_test.rb"]
+      _, err, status = mutineer(*args, "--fail-fast", "--format", "json", "--output", "base.json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+
+      _, err, status = mutineer(*args, "--baseline", "base.json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
+
+      _, err, status = mutineer(*args, "--baseline", "base.json", "--fail-fast", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
+      assert_includes err, "mutineer: --baseline is combined with --fail-fast."
+
+      File.write(File.join(proj, ".mutineer.yml"), "fail_fast: true\n")
+      _, err, status = mutineer(*args, "--baseline", "base.json", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal 1, err.scan(Mutineer::BECOMES_ERROR_IN_2_0).size, err
+      assert_includes err, "--baseline is combined with fail_fast in .mutineer.yml."
+      _, err, = mutineer(*args, "--baseline", "base.json", "--dry-run", "--no-fail-fast", chdir: proj)
+      refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
     end
   end
 

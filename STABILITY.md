@@ -148,7 +148,7 @@ Known limit (#683): under `full_reload`, a test that holds the class from before
 
 Each item below is a planned break.
 It is not the behaviour of 1.8.0.
-Each item says whether 1.8.0 warns about it.
+Each item says whether a 1.x release warns about it, and names that release.
 Where it prints no warning, the item says documented only.
 The upgrade steps are in the [CHANGELOG](CHANGELOG.md), "Upgrade from 1.x".
 Issue #284 is the gate for the 2.0 release.
@@ -159,7 +159,7 @@ Issue #284 is the gate for the 2.0 release.
   The warning names the closest valid name.
   A `.mutineer.yml` warning says that 2.0 makes it an error.
   In 2.0 both become errors (exit 2). Built on `integration/v2.0`.
-  So do a bad `ignore:` value or entry (not a list, not an id or a mapping, a mapping with no id, another key, or a reason that is not text) and a config file that is not a YAML mapping. 1.x warned about that last one with no 2.0 phrase.
+  So do a bad `ignore:` value or entry (not a list, not an id or a mapping, a mapping with no id, another key, or a reason that is not text) and a config file that is not a YAML mapping. 1.x warned about that last one. 1.15.0 adds the 2.0 phrase to its warning.
   When `--operators` replaces the file's list, an unknown name in the file list still only warns.
   An unknown operator in a `# mutineer:disable-line` comment still warns: the mutant then runs, so the mistake shows as a survivor.
 - **Empty full scans fail.** 1.8.0 warns.
@@ -170,10 +170,11 @@ Issue #284 is the gate for the 2.0 release.
   In 2.0 an empty run exits 3. Built on `integration/v2.0`.
   A `--since` run whose sources hold mutants and whose changes hold none stays a success.
   A `--since` run whose sources hold no mutant fails.
-  New, with no 1.x warning: a run whose mutants are all in sources with no paired test exits 3, also under `--since`, where only the changed lines count.
-- **Exit code 3.** Documented only.
+  A run whose mutants are all in sources with no paired test exits 3, also under `--since`, where only the changed lines count.
+  1.15.0 warns when each mutant is in a source with no paired test and `--allow-empty` is not set.
+- **Exit code 3.** Documented only, except for that one case.
   1.x has no exit 3.
-  It prints no warning about one.
+  1.15.0 warns when each mutant is in a source with no paired test and `--allow-empty` is not set.
   In 2.0 an untrustworthy run exits 3. Built on `integration/v2.0`.
   Exit 1 stays the code for tests that are too weak.
   The exit-code table above is the 2.0 rule.
@@ -215,9 +216,9 @@ Issue #284 is the gate for the 2.0 release.
   Two operators can make the same edit. One copy runs, and the report lists the other id in `copies`.
   In 1.x, a change of the operator list can change which copy runs. The stored id then reads as fixed, and the copy that runs reads as a new survivor (exit 1).
   In 2.0 both ids name one mutant, so that survivor is not fixed and not new. The run can still exit 1 for another reason, for example the score check when the operator list changed.
-- **`--baseline` refuses `--fail-fast`.** Documented only.
+- **`--baseline` refuses `--fail-fast`.** 1.15.0 warns.
   In 1.x a `--baseline` run under `--fail-fast` stops at the first survivor. It can exit 0 with a new survivor that it did not reach.
-  In 2.0 that run exits 2 before it starts.
+  In 2.0 that run exits 2 before it starts, also with `--dry-run`.
   Pass `--no-fail-fast` in the job that uses the baseline.
 - **`--baseline` skips the score check under `--only`.** Documented only.
   In 1.x a `--baseline` run under `--only` compares the score of the selected method with the score of the full baseline.
@@ -232,13 +233,13 @@ Issue #284 is the gate for the 2.0 release.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns. Built on `integration/v2.0`.
   In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.
   In 2.0 a Minitest `--rails` run with no `daemon` value uses the daemon, `reload`, and one worker per processor.
-  It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`, `--coverage-from`, a written `--strategy redefine` with no written daemon, and `--dry-run` (a Rails dry-run with `--strategy full_reload` still uses the daemon path).
-  A written `--daemon` or `daemon: true` is applied first for a Minitest run: it keeps the daemon, forces `reload` when the strategy was `redefine`, and keeps the requested `jobs` value (effective workers may still be one under database constraints or `--fail-fast`). `--matrix --daemon` exits 2. RSpec with a written `--daemon` exits 2 (daemon is Minitest only).
+  It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests with no written daemon, `--matrix`, `--coverage-from`, a written `--strategy redefine` with no written daemon, and `--dry-run` (a Rails dry-run with `--strategy full_reload` still uses the daemon path).
+  A written `--daemon` or `daemon: true` is applied first, for Minitest and for RSpec: it keeps the daemon, forces `reload` when the strategy was `redefine`, and keeps the requested `jobs` value (effective workers may still be one under database constraints or `--fail-fast`). `--matrix --daemon` exits 2.
   One daemon worker: an app with a database no worker copies runs one worker and stays on the daemon.
   So does an app with no ActiveRecord under the default daemon, and the run says so. A written `--daemon` keeps its worker count there and warns.
   The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3.
   Stop: another run that holds the lock stops the run with exit 3, and the run never falls back.
-  A written `--timeout` has no effect on the daemon, whose limit is 60 seconds for each mutant (#639).
+  A written `--timeout` has no effect on the daemon, whose limit is 60 seconds for each mutant (#639). 1.15.0 warns when a run that 2.0 moves to the daemon has a written `timeout`.
   The JSON report names the path in `summary.backend` and `summary.strategy`.
   Some verdicts differ between `redefine` and `reload`, so a score can change (#284).
 - **Provisioning failure moves from exit 1 to exit 3.** Documented only.
@@ -260,10 +261,11 @@ Issue #284 is the gate for the 2.0 release.
   In 2.0 the CLI expands a `--test` pattern at every level and keeps files only, so a run can select more or fewer test files.
   A pattern that matches a directory prints a warning that names up to three such directories (#648).
   Each word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
-- **`since_paired_tests` is on by default.** Documented only.
+- **`since_paired_tests` is on by default.** 1.15.0 warns.
   In 1.x a `--since` run uses every paired test.
-  In 2.0 a `--since` run with no `--threshold` and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.
+  In 2.0 a `--since` run with no `--threshold` above 0 and no `--baseline` uses only the tests paired with the sources that have a mutant on a changed line.
   A mutant that only another test kills then shows as `survived` or `no_coverage`: 4 of 44 kills on the Fizzy sample (#553).
+  A run keeps the full test list with `--test`, with `--test-command`, or with a `--coverage-from` capture that it reuses.
   Pass `--no-since-paired-tests` (or `since_paired_tests: false`) to keep the 1.x run.
   A narrowed run keeps its coverage map in `<cache_dir>/since/`. Built on `integration/v2.0`.
 - **Parallel workers check every database their tests used.** Documented only.

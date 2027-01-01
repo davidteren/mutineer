@@ -377,13 +377,20 @@ module Mutineer
     # @param after_fork [Proc, nil] boot-mode fork hook.
     # @return [void]
     def verify_fallback_clean(after_fork: nil)
-      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork,
-                                                floor: @capture_timeout * FALLBACK_CLEAN_TIMEOUT_FACTOR)
+      ok, detail, timeout = combined_clean_pass(@test_paths, after_fork, timeout: fallback_clean_timeout)
       if timeout
         record_clean_timeout(FALLBACK_CLEAN_LABEL, timeout)
       elsif !ok
         record_failed_clean(FALLBACK_CLEAN_LABEL, detail)
       end
+    end
+
+    # The deadline of a clean check that runs every --test file together. The
+    # daemon also sends it, for the check on a worker (#758).
+    #
+    # @return [Numeric] seconds.
+    def fallback_clean_timeout
+      [combined_clean_timeout(@test_paths), @capture_timeout * FALLBACK_CLEAN_TIMEOUT_FACTOR].max
     end
 
     # True for the map the daemon returns when it could not build one: it

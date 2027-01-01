@@ -320,6 +320,15 @@ class ReachProbeTest < Minitest::Test
     RUBY
     assert_equal 0, result.fetch("first")
     assert_operator result.fetch("second"), :>, 0
+
+    # The parent can remove the file while a child still runs (#781).
+    # The generated write must leave it absent and preserve the return value.
+    result = run_source(wrapped, <<~'RUBY', json: true)
+      require "json"
+      File.delete(ARGV[1])
+      puts JSON.generate([C.f(1), File.exist?(ARGV[1])])
+    RUBY
+    assert_equal [2, false], result
   end
 
   # #493: an enumerator runs its block on a fiber of its own. A run at load

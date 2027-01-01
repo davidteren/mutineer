@@ -259,6 +259,7 @@ module Mutineer
         end
         @full_reload = cfg["strategy"] == "full_reload"
         FullReload.enable_reloading! if @full_reload
+        prepare_rspec! if @framework == "rspec"
         require File.expand_path(cfg["boot"]) if cfg["boot"]
         @zeitwerk_trace&.disable
         # The --require files, after the boot as in-process (Runner.execute), so
@@ -471,6 +472,8 @@ module Mutineer
           "clean_check_seconds" => cmap.clean_check_seconds,
           # #728: the report names a narrowed set that failed when the wide one passed.
           "narrowed_clean_failed" => cmap.narrowed_clean_failed,
+          # #758: the deadline when a worker must check every --test file.
+          "fallback_clean_timeout" => cmap.fallback_clean_timeout,
           "load_lines" => cmap.load_lines.to_a,
           "load_methods" => cmap.load_methods.to_a,
           "stale_reach" => cmap.stale_reach,
@@ -743,7 +746,8 @@ module Mutineer
         return unless path.is_a?(String) && !path.empty?
 
         Thread.current.thread_variable_set(key.to_sym, nil) if key.is_a?(String) && key.match?(/\Amutineer_r[0-9a-f]{16}\z/)
-        File.write(path, "")
+        # A late child must not recreate a file the parent already removed.
+        File.truncate(path, 0)
       end
 
       # Write the tool-built mutated text beside the real source and `load` it,
@@ -782,10 +786,21 @@ module Mutineer
         end
       end
 
+      # Install the RSpec seed hooks before the boot file and the --require
+      # files load, as the in-process run does, so a seed they set is kept (#282).
+      #
+      # @return [void]
+      def prepare_rspec!
+        require_relative "test_runners/rspec"
+        TestRunners::RSpec.require_rspec!
+        ::RSpec::Core::Runner.disable_autorun!
+        TestRunners::RSpecSeed.install!
+      end
+
       # Load the covering test files and run them; 0 = all passed (survived),
       # 1 = a failure/error (killed), 2 = the first failure was an in-test
-      # database error (error, #296). Minitest only; rspec is not yet on this path.
-      # {MinitestIntegration.run} is the method the daemon's clean check uses,
+      # database error (error, #296, #347). RSpec runs through {TestRunners::RSpec.run}.
+      # For Minitest, {MinitestIntegration.run} is the method the daemon's clean check uses,
       # so each mutant fork gets the same seed and, within each file, the same
       # class order as the clean check (#282). It loads
       # only stdlib, so the daemon still needs no Prism. The fork requires
@@ -795,6 +810,10 @@ module Mutineer
       # the in-process mutant run does (#490). `--matrix` never reaches the
       # daemon: the CLI rejects `--matrix` with `--daemon`.
       def run_tests(tests)
+        if @framework == "rspec"
+          require_relative "test_runners/rspec"
+          return TestRunners::RSpec.run(tests.map { |t| File.expand_path(t) }, stop_at_first_failure: true)
+        end
         raise "unsupported framework #{@framework.inspect}" unless @framework == "minitest"
 
         require_relative "minitest_integration"

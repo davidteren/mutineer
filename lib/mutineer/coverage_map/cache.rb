@@ -472,10 +472,10 @@ module Mutineer
           key.update("extraload\0#{dir}\0")
           Dir.glob("**/*", File::FNM_DOTMATCH, base: root).sort.each do |rel|
             path = File.join(root, rel)
-            # A name that is not UTF-8 is read by its converted text, as {#own_path?} does.
-            name = WorkTree.json_name(rel)
+            # Keep raw directory names distinct even when they are not UTF-8.
+            name = rel.b
             next if File.directory?(path) || name.split("/").include?(".git") || own.include?(absolute(path))
-            next if own_path?(name)
+            next if own_path?(name, root)
 
             key.update("extrafile\0#{rel}\0")
             hex = begin
