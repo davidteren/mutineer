@@ -1144,7 +1144,7 @@ module Mutineer
       return false if args.first.is_a?(Prism::SymbolNode) || args.first.is_a?(Prism::StringNode)
 
       name = set_constant_name(node)
-      !name.nil? && name.match?(/\A[A-Z]/)
+      !name.nil? && name.match?(/\A[[:upper:]]/)
     end
     private_class_method :computed_send?
 

@@ -2008,7 +2008,7 @@ class ProjectTest < Minitest::Test
   def test_rebuilt_names_counts_a_send_that_may_be_a_const_set
     { "send(m, :Base, make)\n" => :Base, "module Errs\n__send__(m, \"Base\", make)\nend\n" => :Base,
       "public_send(m, *args)\n" => nil, "send(m, name, make)\n" => nil, "send(m, :base, make)\n" => nil,
-      "send(m, :Base, make, 1)\n" => nil, "send(m, v)\n" => nil, "public_send(:name)\n" => nil }.each do |text, name|
+      "send(m, :Åse, make)\n" => :Åse, "send(m, :Base, make, 1)\n" => nil, "send(m, v)\n" => nil, "public_send(:name)\n" => nil }.each do |text, name|
       constants = Mutineer::Project.rebuilt_names(Mutineer::Parser.parse_string(text).value).last
       refute_includes constants, nil, text
       assert_equal [name].compact, constants.to_a, text
