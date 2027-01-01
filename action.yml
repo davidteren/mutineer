@@ -150,7 +150,7 @@ inputs:
 
 outputs:
   exit-code:
-    description: "The exit code returned by mutineer: 0 for a pass; 1 for a below-threshold score or a baseline regression; 2 for a usage or config error, including a missing --boot or require: file, an unknown operator or config key, or a bad ignore: entry; 3 for a run that is not trustworthy: a red unmutated suite, a file load failure, a daemon or worker database failure, a --capture-only run that cannot build or save its map, another run that owns the files, an unexpected error, an empty run without --allow-empty, or an incomplete run under threshold or baseline."
+    description: "The exit code returned by mutineer: 0 for a pass; 1 for a below-threshold score or a baseline regression; 2 for a usage or config error, including a missing --boot or require: file, an unknown operator or config key, or a bad ignore: entry; 3 for a run that is not trustworthy: a red unmutated suite, a file load failure, a daemon or worker database failure, a --capture-only run that cannot build or save its map, another run that owns the files, a system error in the middle of a run, an unexpected error, an empty run without --allow-empty, or an incomplete run under threshold or baseline."
     value: ${{ steps.run.outputs.exit-code }}
   report:
     description: >-
