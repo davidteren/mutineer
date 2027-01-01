@@ -1181,14 +1181,18 @@ class CliTest < Minitest::Test
     end
   end
 
+  # A --capture-only run must not name its coverage map for this error.
   def test_a_test_file_that_cannot_be_read_exits_three
     skip "root can read every file" if Process.uid.zero?
-    with_project do |proj|
-      File.chmod(0o000, File.join(proj, "calculator_strong_test.rb"))
-      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
-      assert_equal 3, status.exitstatus, err
-      assert_includes err, "the run stopped on a system error"
-      assert_includes err, "calculator_strong_test.rb"
+    [[], ["--capture-only"]].each do |flags|
+      with_project do |proj|
+        File.chmod(0o000, File.join(proj, "calculator_strong_test.rb"))
+        _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", *flags, chdir: proj)
+        assert_equal 3, status.exitstatus, "#{flags}: #{err}"
+        assert_includes err, "the run stopped on a system error"
+        assert_includes err, "calculator_strong_test.rb"
+        refute_includes err, "could not read or save the coverage map"
+      end
     end
   end
 
@@ -1210,6 +1214,18 @@ class CliTest < Minitest::Test
 
   def test_a_coverage_from_path_ruby_cannot_expand_is_a_usage_error
     assert_usage_error("nosuchuser631", "--boot", "boot.rb", "--coverage-from", "~nosuchuser631/c.json")
+  end
+
+  # Only a --capture-only run reaches the run with these two unchecked.
+  def test_a_capture_only_report_path_ruby_cannot_expand_is_a_usage_error
+    assert_usage_error("nosuchuser631", "--capture-only", "--output", "~nosuchuser631/r.json")
+    assert_usage_error("nosuchuser631", "--capture-only", "--baseline", "~nosuchuser631/b.json")
+  end
+
+  # These two rose before the run started, and exited 3 with a backtrace.
+  def test_a_source_or_test_path_ruby_cannot_expand_is_a_usage_error
+    assert_usage_error("nosuchuser631", "~nosuchuser631/x.rb")
+    assert_usage_error("nosuchuser631", "--test", "~nosuchuser631/x_test.rb")
   end
 
   def test_an_unclosed_quote_in_test_command_is_a_usage_error
@@ -1250,9 +1266,10 @@ class CliTest < Minitest::Test
     end
   end
 
-  # #631: these six commands exit 0 in 1.x, and the new checks must not stop
-  # them. That a dry run does not check these paths is issue #821.
-  def test_the_run_checks_add_no_usage_error_to_a_dry_run_or_a_test_command_run
+  # #631: these commands exit 0 in 1.x, and the new checks must not stop
+  # them. The last one has no boot file, so it does not use --coverage-from.
+  # That a dry run does not check these paths is issue #821.
+  def test_the_run_checks_add_no_usage_error_for_a_value_the_run_does_not_use
     command = ["--test-command", "ruby %{files}"]
     [
       [["--boot", "missing_boot.rb", "--dry-run"], ""],
@@ -1260,7 +1277,8 @@ class CliTest < Minitest::Test
       [command, "require: [missing_req.rb]\n"],
       [["--cache-dir", "~nosuchuser631/x", *command], ""],
       [["--dry-run"], "cache_dir: \"~nosuchuser631/c\"\n"],
-      [["--dry-run", "--format", "json"], "cache_dir: \"~nosuchuser631/c\"\n"]
+      [["--dry-run", "--format", "json"], "cache_dir: \"~nosuchuser631/c\"\n"],
+      [["--coverage-from", "~nosuchuser631/c.json"], ""]
     ].each do |args, yml|
       with_project do |proj|
         File.write(File.join(proj, ".mutineer.yml"), yml)
@@ -2136,6 +2154,27 @@ class CliTest < Minitest::Test
       assert_equal 3, status.status
       assert_includes err, "boom631"
       assert_match BACKTRACE_LINE, err
+    end
+  end
+
+  # #631: the backtrace that --verbose adds to a system error is redacted too.
+  def test_a_verbose_system_error_backtrace_hides_the_password
+    with_project do |proj|
+      File.write(File.join(proj, ".env"), "DATABASE_URL=postgres://u:s3cret@host/db\n")
+      status = nil
+      error = Errno::ENOENT.new("x")
+      error.set_backtrace(["/app/postgres://u:s3cret@host/db.rb:1:in 'boom631'"])
+      _, err = capture_io do
+        Mutineer::CLI.stub(:execute, ->(_config) { raise error }) do
+          status = assert_raises(SystemExit) do
+            Dir.chdir(proj) { Mutineer::CLI.start(["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--verbose"]) }
+          end
+        end
+      end
+      assert_equal 3, status.status
+      assert_includes err, "the run stopped on a system error"
+      assert_includes err, "boom631"
+      refute_includes err, "s3cret"
     end
   end
 

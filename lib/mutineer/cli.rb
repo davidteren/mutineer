@@ -171,7 +171,8 @@ module Mutineer
         --allow-empty        A run with no mutants is expected; do not fail (exit 3) (--no-allow-empty
                              beats a .mutineer.yml allow_empty:)
         --verbose            Show full error details: the backtrace and causes of a load
-                             failure, the real error of a failed fork capture, the
+                             failure, the backtrace of a system error that stops the
+                             run, the real error of a failed fork capture, the
                              --test-command output, and each errored mutant with its
                              cause in the human report (alias: --debug)
 
@@ -258,6 +259,7 @@ module Mutineer
         # The test list as given, before a folder becomes its files: a folder
         # source reads it to find the test folders (#599).
         given_tests = config.explicit?(:tests) ? config.tests.dup : []
+        check_typed_paths!(argv[1..] + given_tests, config.project_root)
         expand_tests!(config) if config.explicit?(:tests)
         tests_as_sources = argv[1..].select do |arg|
           Pairing.test_given_as_source?(arg, project_root: config.project_root, tests: config.tests)
@@ -1072,6 +1074,7 @@ module Mutineer
 
       File.expand_path(config.cache_dir, config.project_root)
       File.expand_path(config.coverage_from, config.project_root) if JobPlan.coverage_from_reused?(config)
+      JobPlan.own_paths(config) # --output and --baseline, which --capture-only does not check
       Runner.check_boot_files!(config)
     end
 
@@ -1099,6 +1102,21 @@ module Mutineer
         end
       end
       [paired, unpaired]
+    end
+
+    # Exits 2 when Ruby cannot expand a typed source or --test path, such as
+    # `~nosuchuser/x.rb`. The steps that read these paths come before {run}, so
+    # its rescue does not see their error (#631).
+    #
+    # @api private
+    # @param paths [Array<String>] the paths as typed.
+    # @param project_root [String] the project root.
+    # @return [void]
+    def self.check_typed_paths!(paths, project_root)
+      paths.each { |path| File.expand_path(path, project_root) }
+    rescue ArgumentError => e
+      warn "mutineer: #{Redaction.text(e.message)}"
+      exit 2
     end
 
     # Expand each typed --test value before a run. A blank value exits 2.

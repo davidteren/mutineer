@@ -266,6 +266,7 @@ Issue #284 is the gate for the 2.0 release.
 - **A system or argument error in the middle of a run moves from exit 2 to exit 3.** Documented only.
   1.x exits 2 for a system or argument error that reaches the command after the run started. 2.0 exits 3 (#631).
   A run with no mutant to run (such as an empty `--since` run) moves from exit 0 to exit 2 when Ruby cannot expand its `--cache-dir` or the `--coverage-from` path that it uses, or when `--test-command` has an unclosed quote.
+  A source or `--test` path that Ruby cannot expand moves from exit 1 to exit 2.
   No 1.x release warns about these moves. Built on `integration/v2.0`.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
