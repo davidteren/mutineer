@@ -160,7 +160,7 @@ grep -qF 'baseline: the two scores do not share a comparable denominator)' "$SCR
 # #651: the report names why the run's selection cannot be compared.
 echo; echo "== 3-gap: baseline with another selection (expects the cause in the summary) =="
 run_step case3gap STUB_REPORT="$SCRATCH/report-selection-gap.json"
-grep -qF 'baseline: this run uses other operators than the baseline run (baseline: a, b; this run: a))' "$SCRATCH/case3gap/summary.md" && echo "  OK: skipped score check names the selection gap" || echo "  FAIL: selection gap missing from the summary"
+grep -qF 'baseline: `this run uses other operators than the baseline run (baseline: a, b; this run: a)`)' "$SCRATCH/case3gap/summary.md" && echo "  OK: skipped score check names the selection gap" || echo "  FAIL: selection gap missing from the summary"
 
 echo; echo "== 3b: pull_request, no event payload (expects --since origin/main branch fallback) =="
 run_step case3b GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main

@@ -713,7 +713,7 @@ runs:
                                 " (less than the rounding shows; the check uses the exact counts)"
                               else "" end)
                          else
-                           "; score-drop check skipped (\(.baseline.score_after // "N/A" | oneline) now vs \(.baseline.score_before // "N/A" | oneline) baseline: \(.baseline.selection_gap // "the two scores do not share a comparable denominator" | oneline))"
+                           "; score-drop check skipped (\(.baseline.score_after // "N/A" | oneline) now vs \(.baseline.score_before // "N/A" | oneline) baseline: \(if .baseline.selection_gap then "`\(.baseline.selection_gap | oneline)`" else "the two scores do not share a comparable denominator" end))"
                          end)
                       + (if ((.baseline.unverified_survivors // []) | length) > 0 then
                            "; \((.baseline.unverified_survivors // []) | length) unverified survivor(s) (see baseline.unverified_survivors in the report)"

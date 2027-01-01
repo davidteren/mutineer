@@ -114,6 +114,12 @@ module Mutineer
         raise ConfigError, "#{path} was written by a --fail-fast or --only run and can leave out survivors. " \
                            "#{NEW_BASELINE_STEPS}"
       end
+      # No file name can hold a NUL byte, and File.exist? raises on one after
+      # all the mutants ran.
+      paths = [*summary["sources"], *doc["survivors"].grep(Hash).map { |h| h["file"] }]
+      if paths.any? { |file| file.is_a?(String) && file.include?("\0") }
+        raise ConfigError, "#{path} holds a file path with a NUL byte. #{NEW_BASELINE_STEPS}"
+      end
       if (found = MutantId.format_problem(doc))
         raise ConfigError, "#{path} has #{found}. This version reads only " \
                            "id_format #{MutantId::FORMAT} (#508). #{NEW_BASELINE_STEPS}"
@@ -322,7 +328,7 @@ module Mutineer
     def disk_path(path, root)
       return path if File.exist?(ProjectPath.absolute(path, root))
 
-      FsPath.read(path.b.gsub(/\\x(\h\h)/n) { $1.hex.chr })
+      FsPath.read(path.b.gsub(/\\x(?!00)(\h\h)/n) { $1.hex.chr })
     end
 
     # Whether the score fell by more than `epsilon` percentage points. Uses the

@@ -297,6 +297,7 @@ class BaselineTest < Minitest::Test
     Dir.mktmpdir do |root|
       assert_equal "caf\xE9.rb".b, base.send(:disk_path, "caf\\xE9.rb", root)
       assert_equal "é\xFF.rb".b, base.send(:disk_path, "é\\xFF.rb", root)
+      assert_equal "a\\x00.rb", base.send(:disk_path, "a\\x00.rb", root)
       File.write(File.join(root, "a\\x2Erb"), "")
       assert_equal "a\\x2Erb", base.send(:disk_path, "a\\x2Erb", root)
     end
@@ -419,6 +420,18 @@ class BaselineTest < Minitest::Test
       base = with_ascii_default_external { Mutineer::Baseline.load(path) }
       assert_instance_of Mutineer::Baseline, base
       assert_equal 90.0, base.score
+    end
+  end
+
+  # File.exist? raises on a NUL byte, and only after all the mutants ran.
+  def test_load_refuses_a_path_with_a_nul_byte
+    [baseline_doc(%w[aaa], sources: ["lib/a\0.rb"]), baseline_doc(%w[aaa], file: "lib/a\0.rb")].each do |doc|
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "base.json")
+        File.write(path, JSON.generate(doc))
+        error = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+        assert_includes error.message, "NUL byte"
+      end
     end
   end
 
