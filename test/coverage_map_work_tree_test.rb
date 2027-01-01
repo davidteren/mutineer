@@ -692,6 +692,33 @@ class CoverageMapWorkTreeTest < Minitest::Test
     assert_equal ["test/page_test.rb"], run.map.map[STRICT_LINE]
   end
 
+  # A full run and a narrowed run keep their probes in <cache_dir> and
+  # <cache_dir>/since. Each ignores the probe of the other. A file with a
+  # probe's name in another folder below the cache is a project file.
+  def test_a_full_run_and_a_narrowed_run_ignore_the_reach_sentinel_of_each_other
+    write_app
+    full, since = "cov", "cov/since"
+    [full, since].each { |cache| build(cache: cache) }
+    { full => since, since => full }.each do |cache, other|
+      probe = Mutineer::ReachProbe.sentinel(path(other))
+      assert_equal :hit, kind(build(cache: cache)), "#{cache} with a probe in #{other}"
+      File.delete(probe)
+    end
+
+    fixture = "cov/fixtures/mutineer-reach-20261127-1-abc.touch"
+    write(fixture, "a")
+    ENV["MUTINEER_READS"] = fixture
+    [full, since].each do |cache|
+      build(cache: cache)
+      write(fixture, cache)
+      run = build(cache: cache)
+      assert_equal :full, kind(run), cache
+      assert_equal [format(CHANGED, fixture)], lines(run), cache
+    end
+  ensure
+    ENV.delete("MUTINEER_READS")
+  end
+
   # The map opens real/cov/coverage.json. Expanding the directory as
   # text instead would hide a fixture in cov and count a real probe.
   def test_a_direct_map_excludes_only_the_physical_cache_through_dot_dot

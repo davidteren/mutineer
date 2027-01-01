@@ -256,6 +256,8 @@ module Mutineer
       # (FileSwap::LOCK_DIR_NAME, FileSwap::BACKUP_SUFFIX), a mutant temp
       # file ({MUTANT_TEMP}), the callback-growth log ({CALLBACK_LOG}), a
       # placement record ({PLACEMENT_RECORD}) or a reach sentinel ({REACH_SENTINEL}).
+      # A full run and a narrowed run keep their sentinels in two folders
+      # ({#other_cache_dir}), and each run accepts both.
       # Compare the parent directory, so a symlink to the cache works even
       # after the other run has removed its sentinel. A direct map uses a
       # relative cache directory from the working directory, as {#cache_path} does.
@@ -268,7 +270,7 @@ module Mutineer
         rel == ".mutineer.yml" || rel.start_with?(".mutineer/") || "/#{rel}".include?("/.mutineer/file-swap-locks/") ||
           rel.end_with?(".mutineer-backup") || rel.match?(MUTANT_TEMP) || rel.match?(CALLBACK_LOG) ||
           rel.match?(PLACEMENT_RECORD) ||
-          (rel.match?(REACH_SENTINEL) && File.identical?(File.join(root.b, File.dirname(rel.b)), @cache_dir))
+          (rel.match?(REACH_SENTINEL) && [@cache_dir, other_cache_dir].any? { |dir| File.identical?(File.join(root.b, File.dirname(rel.b)), dir) })
       end
 
       # The files this run writes or reads for itself, relative to the project
@@ -302,14 +304,22 @@ module Mutineer
         rel if WorkTree.json_name(rel).equal?(rel)
       end
 
+      # The cache folder of the other run kind: `<cache_dir>/since/` for a full
+      # run, and the parent folder for a map whose folder is named `since`.
+      #
+      # @api private
+      # @return [String]
+      def other_cache_dir
+        File.basename(@cache_dir) == SINCE_DIR ? File.dirname(@cache_dir) : File.join(@cache_dir, SINCE_DIR)
+      end
+
       # The other run kind's map path and its temporary file, whether or not
       # they count as own files ({#other_map_paths}).
       #
       # @api private
       # @return [Array<String>]
       def other_map_candidates
-        dir = File.basename(@cache_dir) == SINCE_DIR ? File.dirname(@cache_dir) : File.join(@cache_dir, SINCE_DIR)
-        other = File.join(dir, File.basename(cache_path))
+        other = File.join(other_cache_dir, File.basename(cache_path))
         [other, "#{other}.tmp"]
       end
 
