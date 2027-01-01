@@ -1,0 +1,31 @@
+.expectation-fit/decisions/coverage-and-test-selection.md
+  s_bc809fe0bb4043::t_2148fb8a5d2b42 4,28
+CHANGELOG.md
+  s_bc809fe0bb4043::t_49e714e68bd2b8 472-479
+README.md
+  s_bc809fe0bb4043::t_153bbafed1913f 196
+action.yml
+  s_bc809fe0bb4043::t_a49048717f0203 151
+docs/ci.md
+  s_bc809fe0bb4043::t_d30c4564d0c21a 262,264,309
+docs/fragments/contract.yml
+  s_bc809fe0bb4043::t_f32bb2b0421ca1 18-21
+docs/getting-started.md
+  s_bc809fe0bb4043::t_0768c3cf030979 79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b0e3a9afc4a90183abc863afc6c0747c0e01af8f",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
