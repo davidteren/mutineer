@@ -16,10 +16,10 @@ Source of truth: `lib/mutineer/cli.rb` parses options; `lib/mutineer/config.rb` 
 | `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior `--format json` report from a full run; exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. A merged kill matrix from `matrix merge` exits 2. | None |
 | `--baseline-epsilon FLOAT` | Allowed baseline score drop (CLI only) | `0` |
 | `--jobs N` | Parallel workers | One per CPU; `1` under `--test-command`, `--fail-fast`, or an in-process `--rails` run. Under `--fail-fast`, a written `--jobs` (or `jobs:`) above 1 has no effect, and Mutineer prints one line that says so (not under `--dry-run`) |
-| `--rails` | Boot `config/environment` once; reconnect Active Record per fork. Minitest uses the daemon; `--no-daemon`, RSpec, `--matrix` and `--coverage-from` stay in-process with one worker | Off |
+| `--rails` | Boot `config/environment` once; reconnect Active Record per fork. Minitest uses the daemon; `--no-daemon`, RSpec without a written `--daemon`, `--matrix` and `--coverage-from` stay in-process with one worker | Off |
 | `--boot FILE` | Require this file once before the sources, then fork. An app entry point, or a gem's `lib/<name>.rb` | None |
-| `--[no-]daemon` | Boot once; separate worker test databases. Minitest only; requires `--rails` or `--boot`. When Mutineer refuses to copy the test database (SQLite in memory, a role without CREATEDB, an unsupported adapter or MySQL version), a default daemon falls back to one daemon worker on the test database, with one warning; a written `--daemon` exits 3. A held run lock and any other setup failure exit 3 (the default daemon's message names `--no-daemon`, except for a held lock) | On for Minitest `--rails`, else off |
-| `--strategy reload\|redefine\|full_reload` | Reload the file, redefine the method, or reload the Rails app for each mutant. `full_reload` needs `--daemon`, Minitest, a Rails app, and MRI Ruby 3.2 or later in the app. A written `redefine` with no written daemon keeps a `--rails` run in-process; a written `--daemon` on Minitest forces `reload` | `reload`; `redefine` on an in-process `--rails` run |
+| `--[no-]daemon` | Boot once; separate worker test databases. Requires `--rails` or `--boot`. When Mutineer refuses to copy the test database (SQLite in memory, a role without CREATEDB, an unsupported adapter or MySQL version), a default daemon falls back to one daemon worker on the test database, with one warning; a written `--daemon` exits 3. A held run lock and any other setup failure exit 3 (the default daemon's message names `--no-daemon`, except for a held lock) | On for Minitest `--rails`, else off |
+| `--strategy reload\|redefine\|full_reload` | Reload the file, redefine the method, or reload the Rails app for each mutant. `full_reload` needs `--daemon`, Minitest, a Rails app, and MRI Ruby 3.2 or later in the app. A written `redefine` with no written daemon keeps a `--rails` run in-process; a written `--daemon` forces `reload` | `reload`; `redefine` on an in-process `--rails` run |
 | `--test-command CMD` | Run tests in another Ruby subprocess; include `%{files}` as a word of its own (`--files=%{files}` exits 2). Forces one worker and sets `PARALLEL_WORKERS=1`; a wrapper can reset it. Run the tests in a fixed order: for Minitest, put `SEED=1` before the `mutineer` command (not inside `CMD`); for RSpec, add `--order defined` to `CMD` and keep `--order rand` out of `SPEC_OPTS` | None |
 | `--timeout SECONDS` | Per-mutant limit, in-process | `10` |
 | `--capture-timeout SECONDS` | In-process and `--daemon` coverage capture and clean-run limit; `--test-command` ignores it. The combined clean check gets the larger of this and 1.5 times the summed capture time of its files, rounded up | `120` |
@@ -141,7 +141,7 @@ A dry run does not load the sources, so it does not report this.
 | Invalid scalar values or blank `operators` list | Exit 2; message names file and key |
 | Unknown keys or operator names | Exit 2 and suggest the closest valid name (Mutineer 2.0). An unknown name in a file `operators:` list that `--operators` replaces only warns |
 | No known operator names remain | Exit 2 |
-| `macro_removal` or `macro_option_removal` without `--test-command` and without `--daemon --strategy full_reload` | Exit 2, also on `--dry-run`; the message names where the operators came from ([#397](https://github.com/davidteren/mutineer/issues/397)). `--strategy full_reload` with `--no-daemon`, or on a run that has no daemon by default (such as `--boot` or RSpec), exits 2 first with the message that `full_reload` needs `--daemon`. A Minitest `--rails` run turns the daemon on by default, so `--strategy full_reload` alone does not hit that message. The macro check passes on `full_reload` alone, so a run that already fails the daemon check does not print the macro message |
+| `macro_removal` or `macro_option_removal` without `--test-command` and without `--daemon --strategy full_reload` | Exit 2, also on `--dry-run`; the message names where the operators came from ([#397](https://github.com/davidteren/mutineer/issues/397)). `--strategy full_reload` with `--no-daemon`, or on a run that has no daemon by default (such as `--boot`), exits 2 first with the message that `full_reload` needs `--daemon`. With RSpec it exits 2 with the message that `full_reload` supports only Minitest. A Minitest `--rails` run turns the daemon on by default, so `--strategy full_reload` alone does not hit that message. The macro check passes on `full_reload` alone, so a run that already fails the daemon check does not print the macro message |
 | `--operators` | Replaces blank or unknown configuration lists |
 | `require`, `ignore` | Empty lists allowed |
 | `load_path` | Each entry must be a directory, or the run exits 2 with `mutineer: not a directory: <path> (<origin>)`, every bad path on one line. A blank entry, or a value that is not a string or a list of strings, exits 2. `load_path: []` is allowed. With `--test-command`, an entry that is not a directory, that cannot be resolved (such as `~nosuchuser/lib`), or that has the path separator (`:` on Linux and macOS) in its path exits 2 with `mutineer: --test-command cannot use these load_path entries: ...` (2.0, [#581](https://github.com/davidteren/mutineer/issues/581)). 1.11 skipped such an entry with a warning. A blank entry or a wrong shape still exits 2 there |
@@ -153,7 +153,7 @@ A dry run does not load the sources, so it does not report this.
 | Malformed `tests:` map | Exit 2; message names file, entry number, and fault |
 | `tests:` pattern that matches no file | Exit 2 on `mutineer run` and under `--dry-run`; not checked when `--test` is given |
 
-CLI-only: `format`, `strategy`, `output`, `baseline_epsilon`, `dry_run`, `coverage_from`.
+CLI-only: `format`, `strategy`, `output`, `baseline_epsilon`, `dry_run`, `coverage_from`, `capture_only`.
 Use `--format json`, not `format:`. Select RSpec with `framework: rspec`.
 
 ```yaml
@@ -193,7 +193,7 @@ Mutineer captures coverage for each test file in the run and checks it clean, al
 A run of one mapped source loads every test of its entries.
 `--test-command` runs every test in the run for every mutant.
 A mutant that many test files cover can pass the time limit for one mutant.
-The in-process limit is 10 seconds by default; the daemon uses its own limit of 60 seconds for each mutant, and the daemon and `--test-command` ignore `--timeout` (a written value warns). No setting changes the daemon limit yet ([#639](https://github.com/davidteren/mutineer/issues/639)).
+The in-process limit is 10 seconds by default, and an in-process worker that hangs outside the test run is stopped 60 seconds after `--timeout` (#775); the daemon uses its own limit of 60 seconds for each mutant, and the daemon and `--test-command` ignore `--timeout` (a written value warns). No setting changes the daemon limit yet ([#639](https://github.com/davidteren/mutineer/issues/639)).
 Quote a pattern that starts with `*`.
 Quote a pattern with braces inside a `[...]` list.
 `--test` replaces pairing and the map.
@@ -207,9 +207,10 @@ edit, an added or removed source line, a load-time method, a change to which tes
 `--require` file, or another project file the tests load still recaptures every test (#421).
 
 A `--capture-only` run saves the map that a full run without `--since` saves for the same sources, tests and
-settings. `--jobs` does not change the saved map. When no test covers a source line, an in-process capture
-exits 0 and saves an empty map, and a `--daemon` capture exits 3 with the reason `empty map`, except under
-`--strategy full_reload`, which saves the empty map and exits 0.
+settings. `--jobs` does not change the saved map. When every capture works but no test covers a source line, an
+in-process capture exits 0 and saves an empty map, and a `--daemon` capture exits 3 with the reason `empty map`,
+except under `--strategy full_reload`, which saves the empty map and exits 0.
+When a capture failed and no test recorded coverage, both exit 3 and name the files whose capture failed.
 
 The cache key holds, among other inputs, the sources, the tests, the boot file, the `--require` files, the project's Ruby files
 that the tests load, and every file under each `load_path` directory (not only Ruby files). It also holds the test seed: the
@@ -290,8 +291,9 @@ These changes are not seen, and the map is reused ([#602](https://github.com/dav
   project root (the cache, the baseline), the cache file in another `--cache-dir`, the `--output` report, the
   `--baseline` file, the `--coverage-from` file, the file-swap locks and `.mutineer-backup` files beside each
   source, the mutant temp files (`mutineer_mutant…` or `mutineer_daemon…`, ending in `.rb`) beside each source,
-  the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project, and
-  the placement record of a reload mutant (`mutineer-placement…`, ending in `.log`) in the cache folder. A
+  the callback-growth log (`mutineer-callback-growth…`, ending in `.log`) when the temporary folder is in the project,
+  the placement record of a reload mutant (`mutineer-placement…`, ending in `.log`), and the reach probe
+  (`mutineer-reach-…`, ending in `.touch`) in the cache folder, including a custom `--cache-dir` (#781). A
   project whose tests read one of these files keeps the gap for it. The exception is such a file outside the
   root `.mutineer/` folder (the report, the baseline, the `--coverage-from` file, or the cache file in another
   `--cache-dir`) whose path is not UTF-8: git lists it and it cannot be fingerprinted, so every run captures
@@ -304,6 +306,11 @@ The test list is part of the cache key, so a run with `since_paired_tests` under
 test list never gets a full cache hit on a full-run map. A narrowed run keeps its map in the `since` folder of
 the cache directory, so the full-run map stays. A `--cache-dir` that you added only to keep the two apart is no
 longer needed. A run with `--baseline` does not narrow, so it uses the full-run cache key.
+
+Keep the cache folder writable while the mutants run. With either in-process strategy and with `--daemon`,
+Mutineer can use a file there to check whether a test reached a mutation on a later line of a statement or
+inside a block whose call ran at load. If Mutineer cannot create the file or cannot check it to decide a
+survivor's verdict, the mutant scores `error` (#781). `--test-command` uses no reach probe.
 
 Before the mutants run, Mutineer checks that the unchanged tests pass:
 
@@ -321,9 +328,12 @@ names the failure and the timeout. With `--daemon`, when the map build fails (fo
 folder is read-only), every mutant runs every `--test` file the run kept. The daemon first runs all of them
 together, unmutated, so a red test stops the run rather than count as a kill (#729). When the daemon cannot
 run that check, the run stops with exit 3. When the daemon fails to boot with an error, or dies during the
-build, the first worker daemon runs that check before any mutant (#733). That check waits at least five
-times `--capture-timeout`, so a slow green suite can finish. The daemon's own check waits at least that
-long too, and longer when the deadline from the measured tests is larger (#736).
+build, the first worker daemon runs that check before any mutant (#733). It also does so when no test recorded
+coverage and the capture of a test file failed, because the build's own check leaves that file out (#758). When
+`since_paired_tests` narrowed the test list, or under `--strategy full_reload`, that case stops the run at once. The check of every kept
+`--test` file, in the daemon or on the worker, waits at least five times `--capture-timeout`, so a slow green
+suite can finish. It waits longer when the build finished and the deadline from the measured tests is larger
+(#736, #758).
 A boot timeout stops the run. A test file that was
 captured again in the run ran alone, so the count of files left out does not include it.
 
@@ -348,13 +358,16 @@ captured again in the run ran alone, so the count of files left out does not inc
   reason (exit 2; see the coverage cache section above, #595).
 - **`--test-command`.** No coverage map is built. The clean run runs every `--test` file.
 
-Add `.mutineer/` and any in-project `--cache-dir` directory to `.gitignore`:
+Add the contents of `.mutineer/` and any in-project `--cache-dir` directory to `.gitignore`, but keep the baseline:
 
 ```gitignore
-.mutineer/
+.mutineer/*
+!.mutineer/baseline.json
+**/.mutineer/file-swap-locks/
 ```
 
-Keep `.mutineer/` ignored: `--test-command` writes locks there beside each source file.
+The last line ignores the locks that `--test-command` leaves beside source files in subfolders.
+If your `.gitignore` has a `.mutineer/` line, replace it: git cannot re-include a file when its folder is ignored.
 
 ### Tests of the changed sources
 

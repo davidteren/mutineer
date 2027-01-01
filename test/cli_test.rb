@@ -3061,6 +3061,10 @@ class CliTest < Minitest::Test
       assert_includes err, "no mutant ran. 3 mutants are in sources with no paired test"
       refute_includes err, "no mutants were generated"
       refute_includes err, "were not run"
+
+      _out, err, status = mutineer("run", "lib", "--operators", "comparison", "--allow-empty", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "no mutant ran. 3 mutants are in sources with no paired test"
     end
   end
 
@@ -4229,7 +4233,7 @@ class CliTest < Minitest::Test
     assert_includes flat, "--rails Boot config/environment. With Minitest tests: the daemon, reload, and one " \
                           "worker per processor. --no-daemon, RSpec tests, --matrix, --coverage-from and a written " \
                           "--strategy redefine (with no written daemon) stay in-process: redefine by default, one " \
-                          "worker. A written --daemon wins over redefine for Minitest; RSpec and --matrix with --daemon exit 2."
+                          "worker. A written --daemon runs Minitest and RSpec, and wins over redefine; --matrix with --daemon exits 2."
     assert_includes flat, "--test-command, --fail-fast, or an in-process --rails run forces 1"
     assert_includes flat, "Minitest --rails turns it on."
     assert_includes flat, "full_reload (an app on MRI Ruby 3.2 or later, with Rails, Minitest, " \
@@ -4262,6 +4266,14 @@ class CliTest < Minitest::Test
       assert_equal 1, lines.size, "#{args.inspect}: #{lines.inspect}"
       assert_includes lines.first, text, args.inspect
       assert_includes lines.first, "runs one worker", args.inspect
+      hint = "Pass --daemon to run RSpec in parallel workers."
+      args.include?("rspec") ? assert_includes(lines.first, hint) : refute_includes(lines.first, "--daemon to", args.inspect)
+    end
+    # Neither of these runs RSpec on parallel daemon workers, so no --daemon step.
+    [%w[--matrix], %w[--coverage-from coverage.json]].each do |args|
+      lines = rails_jobs_warnings("--jobs", "4", "--framework", "rspec", *args)
+      assert_equal 1, lines.size, args.inspect
+      refute_includes lines.first, "--daemon", args.inspect
     end
     lines = rails_jobs_warnings(file: "daemon: false\njobs: 4\n")
     assert_equal ["[mutineer] jobs in .mutineer.yml has no effect: this --rails run is in-process " \
@@ -5129,7 +5141,8 @@ class CliTest < Minitest::Test
   def test_since_paired_tests_has_no_effect_with_test_command
     with_since_autopair_project do |proj|
       File.write(File.join(proj, "run.rb"), <<~RUBY)
-        File.write("files.txt", ARGV.join(" ") + "\n", mode: "a")
+        require "json"
+        File.write("files.txt", JSON.generate(ARGV) + "\n", mode: "a")
         ARGV.each { |f| require File.expand_path(f) }
       RUBY
       _out, err, status = mutineer("run", "lib", "--since", "HEAD", "--since-paired-tests", "--operators", "arithmetic",
@@ -5139,7 +5152,7 @@ class CliTest < Minitest::Test
       refute_includes err, "--since: running"
       runs = File.readlines(File.join(proj, "files.txt"), chomp: true)
       refute_empty runs
-      runs.each { |line| assert_equal %w[calc_test.rb greeter_test.rb], line.split.map { |f| File.basename(f) } }
+      runs.each { |line| assert_equal %w[calc_test.rb greeter_test.rb], JSON.parse(line).map { |f| File.basename(f) } }
     end
   end
 

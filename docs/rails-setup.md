@@ -1,6 +1,6 @@
 # Rails setup
 
-Use `--rails` to boot Rails once. With Minitest it uses the daemon by default: parallel workers with separate databases; see [More than one database](#more-than-one-database) for an app with several.
+Use `--rails` to boot Rails once. With Minitest it uses the daemon by default: parallel workers with separate databases. RSpec does the same with a written `--daemon`. See [More than one database](#more-than-one-database) for an app with several.
 For Ruby older than 3.4, use `--test-command`. `--strategy full_reload` is the exception: it runs in the app process and needs MRI Ruby 3.2 or later there.
 Start with one model, then follow the [Rails rollout guide](rails.md) to a CI gate.
 
@@ -33,7 +33,7 @@ RAILS_ENV=test bundle exec mutineer run app/models/order.rb --rails --test 'test
 | `--boot FILE` | Boots another entry point. |
 | Tests | A real run in boot mode requires a conventionally found test, a matching `tests:` map entry, or `--test`. A dry run needs no `--test`, with or without `--rails` or `--boot`, and its human listing counts mutants in sources with no paired test (`--format json` omits that count). Mutants run only tests covering their line. |
 | Coverage | Captured in a fork of the booted app, then cached. |
-| Default strategy | `reload` for a Minitest run, which uses the daemon. `redefine` for an in-process run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`), unless `--strategy` is written. `full_reload` is opt-in and needs the daemon. |
+| Default strategy | `reload` for a Minitest run, which uses the daemon. `redefine` for an in-process run (`--no-daemon`, RSpec without a written `--daemon`, `--matrix`, `--coverage-from`), unless `--strategy` is written. `full_reload` is opt-in and needs the daemon. |
 | `redefine` | Reloads the mutated method and each directly enclosing method, not the whole file. |
 | Methods nested in blocks | A method inside a block such as `define_method` can falsely survive. Use `--strategy reload`. |
 
@@ -142,12 +142,11 @@ A Minitest `--rails` run uses the daemon by default (2.0): it boots once in a pe
 and gives each worker its own database, with the `reload` strategy and one worker per CPU.
 CI compares each mutant's verdict by id between `--jobs 8` and `--jobs 1` on SQLite, PostgreSQL 16 and MySQL 8.
 An in-process run cannot run in parallel: its workers would share a test database and overwrite fixtures.
-So `--no-daemon` (or `daemon: false`), RSpec, `--matrix` and `--coverage-from` runs are in-process and serial,
+So `--no-daemon` (or `daemon: false`), RSpec with no written daemon, `--matrix` and `--coverage-from` runs are in-process and serial,
 and use `redefine` unless `--strategy` is written. A written `--strategy redefine` also keeps the run in-process
-when daemon was not also written. A written `--daemon` or `daemon: true` wins for a Minitest run: the run stays
+when daemon was not also written. A written `--daemon` or `daemon: true` wins, for Minitest and for RSpec: the run stays
 on the daemon, `--strategy redefine` is forced to `reload`, and the requested `jobs` value is preserved
 (subject to daemon worker constraints such as one-worker fallback or `--fail-fast`). `--matrix --daemon` exits 2.
-RSpec with a written `--daemon` exits 2; use `--rails` without `--daemon`.
 
 When the default daemon cannot set up worker databases, because Mutineer refuses the database on purpose (SQLite in
 memory, an adapter it cannot copy, MySQL older than 8.0, a PostgreSQL role without CREATEDB, a lost connection, or a
@@ -189,7 +188,7 @@ Loading the schema removes copied rows from tables it defines.
 | Missing file or `structure.sql` | Leaves the copy unchanged. |
 | `schema_dump: false` | Leaves the copy unchanged unless `SCHEMA` is set. |
 
-Supported databases are **SQLite**, **PostgreSQL**, and **MySQL 8**, with Minitest.
+`--daemon` supports **SQLite files**, **PostgreSQL**, and **MySQL 8**, with Minitest and RSpec.
 
 | Database | Worker provisioning and cleanup |
 | --- | --- |
@@ -209,7 +208,7 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 
 | Run lock limit | Detail |
 | --- | --- |
-| In-process runs | An in-process `--rails` run (`--no-daemon`, RSpec, `--matrix`, `--coverage-from`), the one worker of the one-worker fallback (a daemon `reload` run), and a `--test-command` run, take no database lock. Beside a `--daemon` run, such a run can change the test database while a worker copies from it. A SQLite worker can copy it more than once during a run. |
+| In-process runs | An in-process `--rails` run (`--no-daemon`, RSpec without a written `--daemon`, `--matrix`, `--coverage-from`), the one worker of the one-worker fallback (a daemon `reload` run), and a `--test-command` run, take no database lock. Beside a `--daemon` run, such a run can change the test database while a worker copies from it. A SQLite worker can copy it more than once during a run. |
 | Boot file and `--require` files | A run takes its lock after its boot file and its `--require` files have loaded. A second run can write the test database in those files before it stops. |
 | First daemon dies mid-run | If the first daemon of a one-worker run dies after it has booted, the run does not replace it. The worker daemon still holds its shared lock, but while that worker respawns no process holds the lock. |
 | Parallel worker respawn | A parallel run holds no lock while all of its worker daemons are down at the same moment, until one of them has booted again. |
@@ -232,7 +231,7 @@ When a run stops with `another Mutineer run is using <base>`, wait for the other
 #### Extra load paths
 
 Mutineer 1.10.0 and later put the directories you name on `$LOAD_PATH` before the boot file, the sources and the tests.
-This works in-process and under `--daemon`, which runs Minitest only; with RSpec, use `--rails -I DIR` without `--daemon`. In Mutineer 1.11.0 and later, `--test-command` gets the directories in `RUBYLIB` ([#535](https://github.com/davidteren/mutineer/issues/535)). It skips an entry that is not a directory, or that has the path separator in its path, with a warning; 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)).
+This works in-process and under `--daemon`. In Mutineer 1.11.0 and later, `--test-command` gets the directories in `RUBYLIB` ([#535](https://github.com/davidteren/mutineer/issues/535)). It skips an entry that is not a directory, or that has the path separator in its path, with a warning; 2.0 exits 2 there ([#581](https://github.com/davidteren/mutineer/issues/581)).
 Use it for a test helper outside the test folder, such as `test/support`:
 
 ```yaml
@@ -543,4 +542,4 @@ A verdict that can be wrong is marked.
 
 Each `error` verdict leaves the score's denominator, so the score stays honest, but real kills can drop out of it.
 
-For Ruby ≥ 3.4 with Minitest and a supported database, use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. RSpec and other serial-only setups stay in-process under `--rails`.
+For Ruby ≥ 3.4 with Minitest or RSpec and a [supported database](https://github.com/davidteren/mutineer#is-it-production-ready), use [the daemon backend](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#faster-parallel-safe-rails-the---daemon-backend) for safe parallelism. RSpec needs a written `--daemon` there. Other setups stay in-process under `--rails`, and serial.

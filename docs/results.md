@@ -9,13 +9,13 @@ Read report rows, fix survivors, suppress equivalent mutants, and check which te
 | Killed | A test failed against the mutant. | Yes |
 | Survived | Every test passed. Inspect the change. | Yes |
 | No coverage | No test covers the line, or its tests do not reach this mutation. Add or extend a test first. | No |
-| Timeout | Tests exceeded `--timeout`. | No |
-| Errored | Tests crashed, or the first failed Minitest test had a database connection or lock error. No verdict. The JSON report names the cause in `no_verdict[].details` when the child raised, when a Minitest database error ended the run, when RSpec failed outside examples, or when `--matrix` ended early after a serial database error (#388, #417). It also names an RSpec database error, and for `--test-command` the last output line of the command (#480). The HTML report lists each errored mutant with that cause, and so does the human report under `--verbose`. A mutant with no recorded cause shows "no cause recorded; stderr of the run may name it". | No |
+| Timeout | Tests exceeded the time limit (`--timeout` in process), or an in-process worker hung outside the test run and was stopped. | No |
+| Errored | Tests crashed, the first failed Minitest test had a database connection or lock error, or Mutineer could not create or check a required reach probe file (#781). No verdict. The JSON report names the cause in `no_verdict[].details` for either reach probe file error, when the child raised, when a Minitest database error ended the run, when RSpec failed outside examples, or when `--matrix` ended early after a serial database error (#388, #417). It also names an RSpec database error, and for `--test-command` the last output line of the command (#480). The HTML report lists each errored mutant with that cause, and so does the human report under `--verbose`. A mutant with no recorded cause shows "no cause recorded; stderr of the run may name it". | No |
 | Ignored | You marked the mutant as equivalent. | No |
 | Skipped | The change produced invalid Ruby and did not run. | No |
 
 The first failed RSpec example follows that same connection and lock rule (#347).
-There is no `--daemon` for RSpec. Under `--matrix` the example is not a killer and the row stays incomplete.
+Under `--matrix` the example is not a killer and the row stays incomplete.
 
 A source with no paired test is not run.
 The report counts that source and its mutants.
@@ -173,12 +173,13 @@ Use the same sources and `--operators` as `run`. Migration runs no tests and cha
 mutineer run lib/calculator.rb --test test/calculator_test.rb --matrix
 ```
 
-Mutineer runs every test in each mutant's covering files and records failures. Coverage is per file, so tests that never reach the mutated line also count as run.
+Mutineer tries every test in each mutant's covering files and records failures. Coverage is per file, so tests that never reach the mutated line also count as run.
 
 | Row state | Meaning |
 | --- | --- |
 | Complete | Every covering test ran, and the suite returned normally |
-| Incomplete | The covering set did not finish normally, including a Minitest `Interrupt` |
+| Incomplete | Mutineer could not confirm that all covering tests finished normally, for example after a Minitest `Interrupt` |
+| Reach probe file error (#781) | A failure to create the file leaves an empty, incomplete row. A failure to check it after the tests preserves the row, which can be complete. |
 | Minitest database connection or lock failure | Leaves the row incomplete and adds no kill, even after an earlier assertion killed the mutant |
 
 | Test label | Meaning | Before deleting |
@@ -207,14 +208,15 @@ These labels apply only to this run's mutants. Mutate the code a test exercises 
 | Minitest name | For example, `CalculatorTest#test_add` |
 | RSpec name | Full description. Example ids such as `./spec/calc_spec.rb[1:2]` distinguish shared descriptions and preserve identity when generated descriptions change. |
 
-Every mutant with a covering test set runs that full set, costing as much as a survivor. Expect matrix runs to take 2.1 to 2.5 times as long. In 1.4, stopping at first failure reduced rack's `lib/rack/utils.rb` run from 86–89 seconds to 35–41 seconds.
+Running the full covering set costs as much as a survivor. Expect matrix runs to take 2.1 to 2.5 times as long. In 1.4, stopping at first failure reduced rack's `lib/rack/utils.rb` run from 86–89 seconds to 35–41 seconds.
 
 | Limit | Behaviour or action |
 | --- | --- |
 | Per-mutant `--timeout` | Defaults to 10 seconds |
 | Timeout after a test failure | Preserves the first failure's verdict; marks the row incomplete |
 | Incomplete rows | Report lists each row and warns that blind tests might have killed those mutants |
-| Complete the rows | Raise `--timeout`, or `.mutineer.yml` `timeout:` |
+| Timed-out rows | Raise `--timeout`, or `.mutineer.yml` `timeout:` |
+| Probe creation error | Check that the cache folder is writable. |
 | Backend | In-process only |
 | Incompatible settings | Exits 2 with `--daemon`, `--test-command`, `--fail-fast`, or `--dry-run`. The message identifies command-line or `.mutineer.yml` origins. |
 | Config has `matrix: true` | Pass `--no-matrix` to use incompatible settings |

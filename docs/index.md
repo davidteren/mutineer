@@ -75,7 +75,7 @@ mutineer run --dry-run lib/discount.rb
 | `--format human\|json\|html` | Report format (default: human) |
 | `--output FILE` | Write the report to FILE instead of stdout |
 | `--jobs N` | Parallel worker count; forced to 1 by `--test-command`, `--fail-fast`, or an in-process `--rails` run |
-| `--rails` | Boot `config/environment` once. Minitest uses the daemon, `reload`, and one worker per CPU. `--no-daemon`, RSpec, `--matrix`, `--coverage-from`, and a written `--strategy redefine` with no written daemon stay in-process: `redefine` unless `--strategy` is written, one worker. A written `--daemon` on Minitest forces `reload` |
+| `--rails` | Boot `config/environment` once. Minitest uses the daemon, `reload`, and one worker per CPU. `--no-daemon`, RSpec without a written `--daemon`, `--matrix`, `--coverage-from`, and a written `--strategy redefine` with no written daemon stay in-process: `redefine` unless `--strategy` is written, one worker. A written `--daemon` forces `reload` over `redefine`, for Minitest and RSpec |
 | `--boot FILE` | Require this file once before the sources. An app entry point, or a gem's `lib/<name>.rb` |
 | `--daemon` | Persistent daemon + per-worker DB isolation. Needs `--rails` or `--boot`; not with `--test-command`. Minitest `--rails` turns it on. A default daemon that cannot set up worker databases falls back to one daemon worker on the test database, with one warning; a written `--daemon` exits 3 |
 | `--timeout SECONDS` | Per-mutant time limit for in-process runs (default: 10); raise it for a slow suite |

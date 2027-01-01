@@ -6,8 +6,9 @@ module Mutineer
   #   survived     - every test passed, so the mutation went undetected.
   #   error        - the child crashed (unhandled exception), or a Minitest
   #                  run's first failure was a database connection or lock
-  #                  error (#296): exit status 2.
-  #   timeout      - the parent SIGKILLed a child that overran its wall clock.
+  #                  error (#296): exit status 2. Also a failure to create a
+  #                  reach probe file or check it for a survivor (#781).
+  #   timeout      - the parent stopped a child that overran its wall clock.
   #   skipped      - the mutated source failed to re-parse (invalid); no fork.
   #   no_coverage  - no test exercises the mutated line; not run, not scored.
   #                  Also a mutant on a later line of a multi-line statement
@@ -71,9 +72,9 @@ module Mutineer
   #                  (never run); excluded from the denominator so a strong
   #                  file can reach 100%.
   #
-  # `error` and `skipped` are deliberately distinct: skipped is a pre-fork
-  # validity failure (counted separately by the reporter), error is a runtime
-  # crash. Never conflate them via `details` string parsing. `uncapturable` is
+  # `skipped` is a pre-fork validity failure. `error` covers failures after
+  # the coverage capture: setting up, running or checking a mutant. Use the
+  # status to tell them apart, since `details` can be absent. `uncapturable` is
   # a pre-fork result, and `unplaceable`, `no_coverage` and `ran_at_load` are
   # pre-fork or a reclassified result (JobPlan.placement_verdict,
   # JobPlan.selection_verdict, JobPlan.load_verdict,
@@ -93,7 +94,8 @@ module Mutineer
   # `seconds` is the wall-clock time of the mutant's run step, set by the
   # backend after the verdict is final (#495). It is nil when no time was
   # measured: a verdict made before any run (skipped, a coverage-selection
-  # verdict, unplaceable, ignored), or a worker that crashed before it reported.
+  # verdict, unplaceable, ignored, or a reach probe creation error), or a
+  # worker that crashed before it reported.
   # A verdict changed after the run (a survivor made no_coverage or ran_at_load,
   # or a mutant that reload did not place made unplaceable)
   # keeps the run's time.
@@ -313,10 +315,11 @@ module Mutineer
     # @return [Integer] errored + timed out + uncapturable.
     def no_verdict_count = errored_count + timeout_count + uncapturable_count
 
-    # Mutants that were actually run. Deliberately not `total`: no_coverage,
-    # skipped-invalid and ignored mutants are not counted (a #254 no_coverage
-    # mutant ran its statement's tests but is not a verdict), so counting them
-    # would dilute the share and let a broken run slip under the limit.
+    # The denominator of the no-verdict share includes errors before the
+    # tests start, such as a failure to create a reach probe file (#781).
+    # Counting every mutant would dilute the share and let a broken run
+    # slip under the limit. The count excludes a #254 no_coverage mutant
+    # even when it ran its statement's tests.
     #
     # skipped-invalid is excluded from both sides: it means a mutant did not
     # re-parse and was correctly never run, which is a validity outcome rather

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "test_helper"
+require_relative "rspec_daemon_helpers"
 require "mutineer/config"
 require "mutineer/runner"
 require "mutineer/reporter"
@@ -14,6 +15,8 @@ require "json"
 # that made --jobs unsafe under Rails before per-worker DB isolation. Postgres is U10;
 # error/killed/timeout distinctness is covered by the daemon core tests.
 class RailsDogfoodDaemonTest < Minitest::Test
+  include RspecDaemonHelpers
+
   APP = File.expand_path("fixtures/rails_app", __dir__)
 
   def config_for(jobs, model: "order", shared_databases: [])
@@ -54,6 +57,22 @@ class RailsDogfoodDaemonTest < Minitest::Test
     Dir.glob(File.join(APP, "storage", "test.sqlite3-*"))
       .concat(Dir.glob(File.join(APP, "storage", "test.sqlite3_*")))
       .select { |path| File.basename(path).match?(/\Atest\.sqlite3[-_]\d+\z/) }
+  end
+
+  # The RSpec half of test_two_sqlite_databases_run_parallel_workers_and_match_one_worker.
+  # A shared second database also gives parallel workers, and no parallel worker
+  # copies it. The one-worker run shares nothing, so it always makes extra-0.
+  def test_rspec_two_sqlite_databases_run_parallel_workers
+    extras = 2.times.map { |slot| File.join(APP, "storage", "extra-#{slot}.sqlite3") }
+    databases = 4.times.map { |slot| "test-#{slot}.sqlite3" }
+    with_env("MUTINEER_SECOND_DB" => "1") do
+      [[], %w[extra]].each do |shared|
+        extras.each { |path| File.delete(path) if File.exist?(path) }
+        err = assert_rspec_workers(databases, shared_databases: shared)
+        refute_includes err, "Mutineer runs one worker"
+        assert_equal [true, shared.empty?], extras.map { |path| File.exist?(path) }, "extra-0 and extra-1, shared: #{shared.inspect}"
+      end
+    end
   end
 
   # Each worker copies every SQLite database, so an app with two SQLite

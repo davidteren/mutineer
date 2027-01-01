@@ -731,6 +731,11 @@ class CoverageMapTest < Minitest::Test
       File.write(File.join(outside, "settings.yml.mutineer-backup"), "x")
       File.write(report, "{}")
       refute build.().phase_a_ran, "a .git folder, an empty folder and Mutineer's own files leave the key as it was"
+
+      probe = Mutineer::ReachProbe.sentinel(dir)
+      refute build.().phase_a_ran, "the cache inside the load directory holds another run's probe"
+      File.write(File.join(outside, File.basename(probe)), "fixture")
+      assert build.().phase_a_ran, "the same name outside the cache changes the load directory key"
     end
   end
 
@@ -1418,7 +1423,7 @@ class CoverageMapTest < Minitest::Test
     cmap = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: Dir.pwd)
     cmap.instance_variable_set(:@test_paths, %w[a_test.rb b_test.rb])
     cmap.instance_variable_set(:@capture_timeout, 120)
-    def cmap.combined_clean_pass(paths, _after_fork, floor:) = [false, "", paths.size * 10]
+    def cmap.combined_clean_pass(paths, _after_fork, timeout:) = [false, "", paths.size * 10]
     cmap.verify_fallback_clean
     label = Mutineer::CoverageMap::FALLBACK_CLEAN_LABEL
     assert_equal({ label => 20 }, cmap.clean_timeouts)
@@ -3470,6 +3475,7 @@ class CoverageMapTest < Minitest::Test
     assert_equal 181, map.send(:combined_clean_timeout, %w[a_test.rb b_test.rb])
     assert_equal 120, map.send(:combined_clean_timeout, %w[a_test.rb])
     assert_equal 120, map.send(:combined_clean_timeout, %w[new_test.rb])
+    assert_equal 600, map.fallback_clean_timeout, "at least five capture timeouts (#736)"
   end
 
   def test_combined_clean_check_records_a_timeout_not_a_failure

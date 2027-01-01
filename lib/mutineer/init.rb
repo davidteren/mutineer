@@ -3,6 +3,7 @@
 require "optparse"
 require_relative "config"
 require_relative "mutator_registry"
+require_relative "version"
 
 module Mutineer
   # Writes a starter `.mutineer.yml` and prints the first run command.
@@ -23,11 +24,13 @@ module Mutineer
       rails = false
       force = false
       help = false
+      version = false
       parser = OptionParser.new do |o|
         o.banner = USAGE
         o.on("--rails") { rails = true }
         o.on("--force") { force = true }
         o.on("--help") { help = true }
+        o.on("--version") { version = true }
       end
       begin
         parser.parse!(argv)
@@ -35,8 +38,12 @@ module Mutineer
         err.puts "mutineer: #{e.message}"
         return 2
       end
+      if version
+        out.puts Mutineer::VERSION
+        return 0
+      end
       if help
-        out.puts USAGE
+        out.puts parser
         return 0
       end
       unless argv.empty?

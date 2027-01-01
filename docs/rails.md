@@ -171,7 +171,7 @@ Details: [Rails parallel tests, Spring, Bootsnap, and Redis](https://github.com/
 ## Daemon
 
 A Minitest `--rails` run uses the daemon by default. It gives each worker its own test database.
-It works with Minitest on a SQLite file, PostgreSQL, or MySQL 8 (`mysql2` or `trilogy`).
+A written `--daemon` works with Minitest or RSpec on a SQLite file, PostgreSQL, or MySQL 8 (`mysql2` or `trilogy`).
 MariaDB and MySQL 9 or later are not tested: `--daemon` prints a warning and runs.
 If Mutineer cannot read the server version, it prints a warning and runs.
 On MySQL older than 8.0 (such as 5.7), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` stops the run before it copies any database.

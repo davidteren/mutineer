@@ -23,17 +23,31 @@ jq '.summary.score = null | .baseline.regressed = false | .baseline.incomplete =
 jq '.schema_version = "1.8" | del(.baseline.incomplete) | .baseline.regressed = false' "$SCRATCH/report.json" > "$SCRATCH/report-old-baseline.json"
 jq 'del(.baseline)' "$SCRATCH/report-old-baseline.json" > "$SCRATCH/report-old-no-baseline.json"
 
-mkdir -p "$SCRATCH/bin"
+mkdir -p "$SCRATCH/bin" "$SCRATCH/no-gems"
 cat > "$SCRATCH/bin/mutineer" <<STUB
 #!/usr/bin/env bash
+# A first argument _X.Y.Z_ is the RubyGems version pin (#693). By default the
+# stub answers as a RubyGems wrapper: the pinned version, or a failure for a
+# version that is not installed. STUB_IGNORE_PIN: a command that reads no pin.
+# STUB_PIN_FAIL: a wrapper that fails for each pinned version.
+pin=none
+case "\${1:-}" in _*_) pin="\$1"; shift ;; esac
+if [ "\$pin" != "none" ] && [ -z "\${STUB_IGNORE_PIN:-}" ]; then
+  [ "\$pin" = "_0.0.0_" ] || [ -n "\${STUB_PIN_FAIL:-}" ] && exit 1
+  STUB_VERSION="\${pin//_/}"
+fi
 # The action's version-floor check asks for --version before running.
 if [ "\${1:-}" = "--version" ]; then [ -n "\${STUB_VERSION_FAIL:-}" ] && exit 1; echo "\${STUB_VERSION:-2.0.0}"; exit 0; fi
+echo "STUB-PIN: \$pin" >> "$SCRATCH/stub-pin.txt"
+if [ "\$pin" != "none" ] && [ -n "\${STUB_IGNORE_PIN:-}" ]; then echo "mutineer: unknown command '\$pin'" >&2; exit 2; fi
 # The action asks \`mutineer config KEY\` for resolved settings (#394).
 # STUB_CONFIG unset: answer with this checkout's real CLI. "old": act as a
 # release without the command. Any other value: print that value.
 if [ "\${1:-}" = "config" ]; then
   case "\${STUB_CONFIG:-}" in
-    "") exec ruby -I"$ROOT/lib" "$ROOT/bin/mutineer" "\$@" ;;
+    # The real CLI loads prism from the default gem folders, not from the
+    # scratch folder that run_step sets.
+    "") exec env -u GEM_HOME -u GEM_PATH ruby -I"$ROOT/lib" "$ROOT/bin/mutineer" "\$@" ;;
     old) echo "mutineer: unknown command 'config'" >&2; exit 2 ;;
     *) echo "\$STUB_CONFIG"; exit 0 ;;
   esac
@@ -64,11 +78,14 @@ run_step() { # name, then env overrides as KEY=VAL...
   local out="$SCRATCH/$name"
   mkdir -p "$out"
   : > "$SCRATCH/stub-args.txt"
+  : > "$SCRATCH/stub-pin.txt"
+  # The empty gem folder hides a mutineer gem installed on this computer.
   # env -i drops the suite's trace2 overrides (#174), so pass them on.
   env -i PATH="$PATH" HOME="$HOME" GIT_TRACE2=0 GIT_TRACE2_EVENT=0 GIT_TRACE2_PERF=0 \
     SOURCES="lib/calc.rb" TESTS="" THRESHOLD="90" BASELINE="" BASELINE_EPSILON="" \
     OPERATORS="" FRAMEWORK="" STRATEGY="" JOBS="" RAILS="false" FORMAT="json" \
     OUTPUT="" EXTRA_ARGS="" USE_BUNDLER="false" SINCE="" WORKING_DIRECTORY="." \
+    MUTINEER_VERSION_INPUT="" GEM_HOME="$SCRATCH/no-gems" GEM_PATH="$SCRATCH/no-gems" \
     RUNNER_TEMP="$out" GITHUB_OUTPUT="$out/gh-output.txt" \
     GITHUB_STEP_SUMMARY="$out/summary.md" GITHUB_BASE_REF="" GITHUB_EVENT_NAME="" \
     STUB_EXIT=1 STUB_WRITE=1 \
@@ -709,3 +726,49 @@ grep -q 'needs >= 1.0.0' "$SCRATCH/case33d/stdout.txt" && echo "  FAIL: a failed
 run_step case33e GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main STUB_EXIT=0 STUB_VERSION_FAIL=1
 grep -q 'needs >= 1.0.0' "$SCRATCH/case33e/stdout.txt" && echo "  FAIL: a failed version probe hit the PR since floor" || echo "  OK: a failed version probe skips the PR since floor"
 rm -rf glob33
+
+# Other gems beside the 2.x gem on a self-hosted runner (#693): the run step
+# pins the version that the install step's requirement selects. RubyGems runs
+# the newest installed gem for a plain command, so that is 3.0.0 here.
+echo; echo "== 34: the 2.x gem runs beside an installed 1.x and 3.x gem (#693) =="
+mkdir -p "$SCRATCH/gems/specifications"
+for v in 1.9.0 2.0.0 2.1.0 3.0.0; do
+  cat > "$SCRATCH/gems/specifications/mutineer-$v.gemspec" <<SPEC
+Gem::Specification.new { |s| s.name = "mutineer"; s.version = "$v"; s.summary = "stub"; s.authors = ["harness"] }
+SPEC
+done
+run_pin() { # case name, then env overrides
+  run_step "$@" STUB_EXIT=0 GEM_HOME="$SCRATCH/gems" GEM_PATH="$SCRATCH/gems"
+}
+ran_with() { # label, expected pin: the CLI ran, and each call had this pin
+  if [ -s "$SCRATCH/stub-args.txt" ] && [ "$(sort -u "$SCRATCH/stub-pin.txt")" = "STUB-PIN: $2" ]; then
+    echo "  OK: $1"
+  else
+    echo "  FAIL: $1; pins: $(sort -u "$SCRATCH/stub-pin.txt" | tr '\n' ' ')"
+  fi
+}
+run_pin case34 STUB_VERSION=3.0.0
+ran_with "case34 pins the newest 2.x gem in each call" _2.1.0_
+grep -q '::error::' "$SCRATCH/case34/stdout.txt" && echo "  FAIL: case34 printed an error: $(grep '::error::' "$SCRATCH/case34/stdout.txt")" || echo "  OK: case34 prints no error"
+# The run step runs the project's tests, so it must not set VERSION for them.
+ruby -ryaml -e 'env = YAML.load_file(ARGV[0]).dig("runs", "steps", 1, "env"); exit(env.key?("MUTINEER_VERSION_INPUT") && !env.key?("VERSION") ? 0 : 1)' -- "$ROOT/action.yml" && echo "  OK: the run step does not set VERSION" || echo "  FAIL: the run step sets VERSION"
+run_pin case34b STUB_VERSION=3.0.0 MUTINEER_VERSION_INPUT=2.0.0
+ran_with "case34b pins the version input" _2.0.0_
+run_pin case34g STUB_VERSION=3.0.0 MUTINEER_VERSION_INPUT='>= 1.8'
+ran_with "case34g: a 1.x or 3.x gem that the range also fits does not change the gem that runs" _2.1.0_
+run_pin case34h STUB_VERSION=3.0.0 MUTINEER_VERSION_INPUT='>= 2.0, < 2.1'
+ran_with "case34h reads a comma range" _2.0.0_
+run_pin case34c STUB_VERSION=3.0.0 MUTINEER_VERSION_INPUT=1.9.0
+v2_stop case34c
+grep -q "resolved mutineer 1.9.0.*leave the 'version' input blank" "$SCRATCH/case34c/stdout.txt" && ! grep -q 'could not pin' "$SCRATCH/case34c/stdout.txt" && echo "  OK: case34c message names only the version input" || echo "  FAIL: case34c message: $(cat "$SCRATCH/case34c/stdout.txt")"
+run_pin case34d STUB_VERSION=2.0.0 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"
+ran_with "case34d never pins with Bundler" none
+# A wrapper of another gem folder, which holds only the 1.x gem: each 2.x pin fails.
+run_pin case34e STUB_VERSION=1.9.0 STUB_PIN_FAIL=1
+v2_stop case34e
+grep -q "could not pin the 'version' input, so the plain command ran mutineer 1.9.0\..*uninstall the other mutineer gem from this runner, or set 'use-bundler: true'" "$SCRATCH/case34e/stdout.txt" && ! grep -q "leave the 'version' input blank" "$SCRATCH/case34e/stdout.txt" && echo "  OK: case34e says the pin failed" || echo "  FAIL: case34e message: $(cat "$SCRATCH/case34e/stdout.txt")"
+run_pin case34f STUB_VERSION=3.0.0 STUB_IGNORE_PIN=1
+ran_with "case34f runs the plain command when the pin is not read" none
+grep -q 'unknown command' "$SCRATCH/case34f/stderr.txt" && echo "  FAIL: case34f gave the pin to the CLI" || echo "  OK: case34f gives the CLI no pin"
+run_pin case34i STUB_VERSION=3.0.0 STUB_PIN_FAIL=1
+ran_with "case34i runs the plain command when the pinned command fails" none

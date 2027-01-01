@@ -3,6 +3,7 @@
 require "json"
 require "optparse"
 require "yaml"
+require_relative "version"
 
 module Mutineer
   # Prints `.mutineer.yml` `ignore:` entries for survivors in a JSON report,
@@ -24,17 +25,23 @@ module Mutineer
       reason = nil
       ids = []
       all = false
+      version = false
       parser = OptionParser.new do |o|
         o.banner = USAGE
         o.on("--reason TEXT") { |text| reason = text }
         o.on("--id ID") { |id| ids << id }
         o.on("--all") { all = true }
+        o.on("--version") { version = true }
       end
       begin
         parser.parse!(argv)
       rescue OptionParser::ParseError => e
         err.puts "mutineer: #{e.message}"
         return 2
+      end
+      if version
+        out.puts Mutineer::VERSION
+        return 0
       end
 
       report = argv.shift

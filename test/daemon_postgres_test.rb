@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require_relative "run_lock_helpers"
+require_relative "rspec_daemon_helpers"
 require "mutineer/daemon_client"
 require "mutineer/rails_worker_db"
 require "mutineer/runner"
@@ -15,6 +16,7 @@ require "fileutils"
 # and provides Postgres 16. These tests use the fixture app's pg client.
 class DaemonPostgresTest < Minitest::Test
   include RunLockHelpers
+  include RspecDaemonHelpers
 
   APP = File.expand_path("fixtures/rails_app", __dir__)
   ROOT = File.expand_path("..", __dir__)
@@ -125,6 +127,12 @@ class DaemonPostgresTest < Minitest::Test
     assert_equal statuses(serial), statuses(parallel)
     assert_equal 100.0, parallel.mutation_score
     assert_operator parallel.killed_count, :>, 0
+  end
+
+  def test_rspec_jobs_4_matches_jobs_1
+    databases = 4.times.map { |slot| Mutineer::RailsWorkerDb.postgres_worker_database(BASE, slot) }
+    err = assert_rspec_workers(databases)
+    assert_includes err, "provisioned 4 postgres worker database(s) from #{BASE}"
   end
 
   def test_a_restarted_worker_reconnects_without_provisioning_again

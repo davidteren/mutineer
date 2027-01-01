@@ -730,7 +730,7 @@ class JsonReporterTest < Minitest::Test
     assert_equal "timeout", entries.find { |e| e["status"] == "timeout" }["status"]
   end
 
-  # A pre-fork failure has no subject or mutation, so its file and line are null.
+  # An error without a subject or mutation has a null file and line.
   # It must still appear rather than break the sort or vanish from the array.
   def test_no_verdict_entry_without_a_subject_still_appears
     doc = render([Mutineer::Result.error("boot failed"), survivor])
@@ -784,9 +784,8 @@ class JsonReporterTest < Minitest::Test
     assert_equal 1, doc["uncapturable"].size
   end
 
-  # Entries collide on (file, line) far more than survivors do — every pre-fork
-  # entry lands on the same key — and sort_by is not stable, so without id and
-  # status in the key the array would carry worker finish order between runs.
+  # Entries without a location share the same sort key. Several mutants
+  # can also share a line, so ties must not preserve worker finish order.
   def test_no_verdict_order_is_stable_for_colliding_entries
     a = Mutineer::Result.error("one").with(subject: subject, mutation: mutation_at(">=", ">", :comparison), id: "aaa")
     b = Mutineer::Result.error("two").with(subject: subject, mutation: mutation_at(">=", ">", :comparison), id: "bbb")

@@ -43,7 +43,9 @@ class ActionHarnessTest < Minitest::Test
       "case26g" => 1, "case26h" => 2, "case26i" => 2, "case27" => 3, "case28" => 0, "case28b" => 3,
       "case29" => 0, "case29b" => 0, "case30" => 0,
       "case32" => 2, "case32b" => 0, "case32c" => 2, "case32d" => 2, "case32e" => 2,
-      "case33d" => 0, "case33e" => 0, "case33" => 2 }.each do |c, code|
+      "case33d" => 0, "case33e" => 0, "case33" => 2,
+      "case34" => 0, "case34b" => 0, "case34c" => 2, "case34d" => 0, "case34e" => 2, "case34f" => 0,
+      "case34g" => 0, "case34h" => 0, "case34i" => 0 }.each do |c, code|
       assert_includes out, "#{c}: exit=#{code}", "#{c} exit code drifted:\n#{out}"
     end
     assert_includes out, "OK: abbreviation rejected"
@@ -190,5 +192,18 @@ class ActionHarnessTest < Minitest::Test
     assert_includes near, "OK: newline parent is not the cache dir"
     assert_includes near, "OK: newline cache dir created"
     refute_includes near, "FAIL:"
+    assert_includes out, "OK: case34 pins the newest 2.x gem in each call" # #693
+    assert_includes out, "OK: case34 prints no error"
+    assert_includes out, "OK: the run step does not set VERSION"
+    assert_includes out, "OK: case34b pins the version input"
+    assert_includes out, "OK: case34g: a 1.x or 3.x gem that the range also fits does not change the gem that runs"
+    assert_includes out, "OK: case34h reads a comma range"
+    assert_includes out, "OK: case34c stops at the v2 floor"
+    assert_includes out, "OK: case34c message names only the version input"
+    assert_includes out, "OK: case34d never pins with Bundler"
+    assert_includes out, "OK: case34e says the pin failed"
+    assert_includes out, "OK: case34f runs the plain command when the pin is not read"
+    assert_includes out, "OK: case34f gives the CLI no pin"
+    assert_includes out, "OK: case34i runs the plain command when the pinned command fails"
   end
 end

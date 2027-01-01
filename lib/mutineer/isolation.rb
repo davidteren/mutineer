@@ -12,6 +12,7 @@ require_relative "redaction"
 require_relative "child_cause"
 require_relative "output_filter"
 require_relative "reach_probe"
+require_relative "orphan_guard"
 
 module Mutineer
   # Fork-based isolation for running one mutant. The block runs in a child
@@ -63,6 +64,7 @@ module Mutineer
       wr&.sync = true
       cause_rd, cause_wr = IO.pipe
       cause_wr.sync = true
+      parent = Process.pid
       pid = fork do
         child = Process.pid
         rd&.close
@@ -71,6 +73,8 @@ module Mutineer
         # Own process group so a timeout kill can reap grandchildren (match
         # daemon/external backends). Best-effort: if setpgid fails, kill the pid.
         Process.setpgid(0, 0) rescue nil # rubocop:disable Style/RescueModifier
+        # A SIGKILL to the parent runs no cleanup there, so the child watches it (#784).
+        OrphanGuard.start(parent)
         code = 0
         begin
           ChildStdout.silence
@@ -106,21 +110,17 @@ module Mutineer
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
       loop do
         reaped, status = Process.waitpid2(pid, Process::WNOHANG)
-        return finish(decode(status, ChildCause.read(cause_rd)), rd, buffer, finished: true) if reaped
+        if reaped
+          pid = nil
+          return finish(decode(status, ChildCause.read(cause_rd)), rd, buffer, finished: true)
+        end
 
         if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-          begin
-            Process.kill(:KILL, -pid)
-          rescue Errno::ESRCH, Errno::EPERM
-            Process.kill(:KILL, pid) rescue nil # rubocop:disable Style/RescueModifier
-          end
-          begin
-            _reaped, status = Process.waitpid2(pid)
-            # Child may have finished cleanly between WNOHANG and kill; honor it.
-            return finish(decode(status, ChildCause.read(cause_rd)), rd, buffer, finished: true) if status && status.exited? && !status.signaled?
-          rescue Errno::ECHILD
-            # already reaped
-          end
+          # Cleared in the same step, so the ensure below never signals a reaped pid.
+          status = uninterrupted { kill_child(pid).tap { pid = nil } }
+          # Child may have finished cleanly between WNOHANG and kill; honor it.
+          return finish(decode(status, ChildCause.read(cause_rd)), rd, buffer, finished: true) if status&.exited?
+
           return finish(Result.timeout, rd, buffer, finished: false)
         end
         if reading
@@ -131,11 +131,52 @@ module Mutineer
         end
       end
     ensure
+      # Still set only when an interrupt or a stop signal ends the wait. The
+      # child leads its own group, so that signal did not reach it (#774).
+      uninterrupted { kill_child(pid) } if pid
       rd&.close
       cause_rd&.close
       # Closed after the fork in the normal path; still open if fork raised.
       wr.close if wr && !wr.closed?
       cause_wr.close if cause_wr && !cause_wr.closed?
+    end
+
+    # SIGKILLs an unreaped child and its process group, then reaps the child.
+    #
+    # @api private
+    # @param pid [Integer] the child's pid, also its group id.
+    # @return [Process::Status, nil] nil when something else reaped it.
+    def self.kill_child(pid)
+      begin
+        Process.kill(:KILL, -pid)
+      rescue Errno::ESRCH, Errno::EPERM
+        Process.kill(:KILL, pid) rescue nil # rubocop:disable Style/RescueModifier
+      end
+      Process.waitpid2(pid).last
+    rescue Errno::ECHILD
+      nil
+    end
+
+    # Runs a cleanup to its end, then raises a signal that arrived meanwhile.
+    # Ruby raises signals in the main thread only, so the block runs in another
+    # one. A Ctrl-C reaches a pool worker twice, from the terminal and as the
+    # pool's SIGTERM, and a user can press it again.
+    #
+    # @api private
+    # @yieldreturn [Object]
+    # @return [Object] the block's value.
+    def self.uninterrupted(&cleanup)
+      thread = interrupt = nil
+      begin
+        thread ||= Thread.new(&cleanup)
+        thread.join
+      rescue SignalException => e
+        interrupt = e
+        retry
+      end
+      raise interrupt if interrupt
+
+      thread.value
     end
 
     # Reads what the channel holds now, without blocking.
@@ -151,6 +192,8 @@ module Mutineer
         return false if chunk.nil?
 
         buffer << chunk
+      rescue Errno::EINTR # a signal cut the read short; read again
+        next
       end
     end
 

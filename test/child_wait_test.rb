@@ -48,4 +48,11 @@ class ChildWaitTest < Minitest::Test
       Process.waitpid(pid) rescue nil if pid # rubocop:disable Style/RescueModifier
     end
   end
+
+  # The process can be reaped between the signal and `ps`, which then prints nothing.
+  def test_a_process_reaped_before_ps_looks_is_not_alive
+    { "" => false, "Z+\n" => false, "S+\n" => true }.each do |stat, alive|
+      stub(:`, stat) { assert_equal alive, process_alive?(Process.pid), stat.inspect }
+    end
+  end
 end

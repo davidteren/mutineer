@@ -12,7 +12,7 @@ Changes that still pass reveal possible test gaps. This is **mutation testing**.
 **Features**
 
 - **Minitest and RSpec.** Detected from test filenames; override with `--framework`.
-- **Rails support.** `--rails` boots once. A Minitest run uses the daemon by default: each worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database. `--no-daemon` runs in-process, one mutant at a time.
+- **Rails support.** `--rails` boots once. A Minitest run uses the daemon by default: each worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database. RSpec does the same with a written `--daemon`. `--no-daemon` runs in-process, one mutant at a time.
 - **Focused tests.** Runs tests that reach each changed line, likely and fast tests first. Stops at the first failure by default.
 - **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs. When tests change, run a full scan (`--no-since`).
 - **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and one runtime gem dependency (`prism`).
@@ -75,11 +75,11 @@ In the Status column, `supported` means parallel runs work and `serial only` run
 | Ruby | Database | Framework | Parallelism | Status |
 | --- | --- | --- | --- | --- |
 | 3.4 or later | SQLite file | Minitest | supported | supported |
-| 3.4 or later | SQLite file | RSpec | not supported | serial only |
+| 3.4 or later | SQLite file | RSpec | supported with a written `--daemon` | supported |
 | 3.4 or later | PostgreSQL | Minitest | supported | supported |
-| 3.4 or later | PostgreSQL | RSpec | not supported | serial only |
+| 3.4 or later | PostgreSQL | RSpec | supported with a written `--daemon` | supported |
 | 3.4 or later | MySQL 8 | Minitest | supported | supported |
-| 3.4 or later | MySQL 8 | RSpec | not supported | serial only |
+| 3.4 or later | MySQL 8 | RSpec | supported with a written `--daemon` | supported |
 | 3.4 or later | MariaDB | Minitest | not tested | not tested |
 | 3.4 or later | MySQL 9 or later | Minitest | not tested | not tested |
 | 3.4 or later | SQLite in memory | Minitest | not supported | serial only |
@@ -87,7 +87,7 @@ In the Status column, `supported` means parallel runs work and `serial only` run
 | 3.4 or later | more than one database, all SQLite files | Minitest | supported on Rails 7.1 or later | supported |
 | 3.4 or later | more than one database, with an extra one that no worker copies (a Postgres or MySQL primary, a database that is not a SQLite file, or Rails 7.0) outside `shared_databases` | Minitest | one worker | serial only |
 | 3.4 or later | more than one database, the extra ones in `shared_databases` (`.mutineer.yml` only) | Minitest | supported on Rails 7.1 or later | supported, unless the test environment registers a pool for a shared database, or a test runs SQL on one (each such mutant scores `error`) |
-| 3.4 or later | more than one database | RSpec | not supported | serial only |
+| 3.4 or later | more than one database | RSpec | as the Minitest rows, with a written `--daemon` | as the Minitest rows |
 
 This matrix is for a Rails app on Ruby 3.4 or later. A plain Ruby project
 with no database runs in parallel with either framework.
@@ -95,8 +95,8 @@ with no database runs in parallel with either framework.
 job runs it. SQLite file means a plain filesystem path, not `:memory:` or a `file:` URI.
 
 - A Minitest `--rails` run uses the daemon by default (`reload`, one worker per CPU). `--no-daemon` is serial on
-  every row. An in-process run uses `redefine` unless you write `--strategy`. RSpec, `--matrix` and `--coverage-from`
-  runs are in-process and serial. `--daemon` is Minitest only.
+  every row. An in-process run uses `redefine` unless you write `--strategy`. RSpec uses the daemon
+  only with a written `--daemon`. `--matrix` and `--coverage-from` runs are in-process and serial.
 - When the default daemon cannot set up worker databases (SQLite in memory, or a PostgreSQL role that cannot create
   databases), the run prints one warning and runs one daemon worker on the test database itself. A written `--daemon` exits 3 instead.
   An app with an extra database that no worker copies runs one daemon worker, with the default daemon and with `--daemon`.
@@ -258,9 +258,9 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 | `--since REF` | Mutate only lines changed since git `REF`, such as `origin/main` |
 | `--[no-]since-paired-tests` | With `--since`, run only the tests paired with the sources that have a mutant on a changed line (in-process and `--daemon`). Default: on for a `--since` run with no `--threshold` above 0 and no `--baseline`; `--no-since-paired-tests` runs every test. Not with `--test`, `--test-command`, `--baseline`, or `--coverage-from` on an in-process `--rails` or `--boot` run |
 | `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior JSON report from a full run. Exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. |
-| `--rails` | Boot `config/environment` once. Minitest: the daemon, `reload`, one worker per CPU. `--strategy full_reload` reloads the app for each mutant (daemon and Minitest only). `--no-daemon`, RSpec, `--matrix` and `--coverage-from`: in-process, `redefine` unless `--strategy` is written, one worker |
+| `--rails` | Boot `config/environment` once. Minitest: the daemon, `reload`, one worker per CPU. `--strategy full_reload` reloads the app for each mutant (daemon and Minitest only). `--no-daemon`, RSpec without a written `--daemon`, `--matrix` and `--coverage-from`: in-process, `redefine` unless `--strategy` is written, one worker |
 | `--boot FILE` | Require this file once before the sources. An app entry point, or a gem's `lib/<name>.rb`. `require:` files load after this file |
-| `--[no-]daemon` | Use or skip the daemon: isolated worker databases, Minitest only. On by default for Minitest `--rails` |
+| `--[no-]daemon` | Use or skip the daemon: isolated worker databases. On by default for Minitest `--rails`; RSpec needs `--daemon` written |
 | `--jobs N` | Worker count; default: one per CPU. `--test-command`, `--fail-fast`, or an in-process `--rails` run forces 1 |
 | `--format human\|json\|html` | Report format; default: human |
 | `--dry-run` | List mutants without running tests. With `--format json`, print them with their ids |

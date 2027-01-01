@@ -87,9 +87,11 @@ In `mutineer run`, a folder source leaves out these test files:
 - With `--test`, each file of the test list.
 - With `--test`, each folder named `test`, `spec` or `tests` that a `--test` path goes through, wherever that folder is. So `mutineer run . --test tests` leaves out all of `tests/`. A glob before the folder name, as in `--test 'packs/*/tests/**/*_test.rb'`, names each folder it matches that holds a file of that glob. The glob must spell the folder name: `tests`, `{test,tests}` and `[t]ests` count. A segment with `*` or `?` does not. A brace that holds a slash, such as `{tests,spec/unit}`, names no folder, because the rule splits the glob on every slash (#750). A `--test` path that exists as typed, such as `component[1]/tests`, is that path and not a glob. A pack whose `tests/` holds no file of the glob, only a helper, is not named.
 
+For a folder outside the project root, the folder rules start at the typed folder. For example, `mutineer run ../other --dry-run` leaves out `../other/test/` when it sits beside `../other/lib/`. When the path from the project root to the typed folder goes through a folder named `app` or `lib`, such as `../other/lib` or a folder in an installed gem, only the `--test` rules apply. Relative `--test` paths still start at the project root.
+
 This is the same with and without `--test-command`. Stderr then prints one line with the count and only the first left-out path, such as `[mutineer] folder sources: left out 1 file, such as packs/catalog/test/models/item_test.rb (...)`. The other paths are counted but not named (#706). To keep the files of a left-out test folder as sources, type that folder too. A file of the `--test` list that a folder source yields is always left out.
 
-Any other test file in a folder source is still read as a source (#705). Examples: a test beside its source, a test folder inside `lib/` that the list does not name, or `tests/` with `--test '**/*_test.rb'`, because that glob names no folder. A folder outside the project root, such as `../other/lib`, is not filtered (#707). Pack roots other than `packs/` need a `tests:` map (#554).
+Any other test file in a folder source is still read as a source (#705). Examples: a test beside its source, a test folder inside `lib/` that the list does not name, or `tests/` with `--test '**/*_test.rb'`, because that glob names no folder. Pack roots other than `packs/` need a `tests:` map (#554).
 
 A source with no paired test is skipped. The report counts its mutants. If that count fails, `unpaired_sources[].mutants` is `null` in JSON. These mutants are excluded from the score. They join the unrun-share warning unless `--fail-fast` is set.
 A `tests:` map in `.mutineer.yml` adds its test files when the run holds a matching source; see [Extra tests for a source](cli.md#extra-tests-for-a-source).
@@ -111,8 +113,7 @@ The composite action (`action.yml`) runs the CLI:
 ```
 
 Keep `--no-fail-fast` in `extra-args` when `.mutineer.yml` sets `fail_fast: true`. Without it the step fails with exit 2, and the reason is in the step log.
-
-On `pull_request` this normally checks changed lines only; if the PR base cannot be resolved, the Action warns and falls back to a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
+On `pull_request` this normally checks changed lines only. If the PR base cannot be resolved (the Action also tries the base branch tip), it warns and supplies no `--since` override. A `since:` setting in `.mutineer.yml` can still apply. With none, the run is a full scan. A changed-lines run cannot see a weakened test on unchanged code, so set `since: none` for any pull request that changes tests.
 
 A pull request run uses `--since`, so the empty-run rule applies to it: it passes when the changed lines hold no mutant, and exits 3 when the sources it was given hold no mutant at all, or when every mutant on a changed line is in a source with no paired test. Pass `extra-args: --allow-empty` when such a run is expected. The upgrade steps are in the [CHANGELOG](https://github.com/davidteren/mutineer/blob/main/CHANGELOG.md) ("Upgrade from 1.x").
 
@@ -234,7 +235,9 @@ If a directory is rejected, check that version.
 The `@v2` Action runs only mutineer 2.x.
 An empty `version` installs the newest 2.x gem.
 A 1.x gem, from `version` or from the Gemfile, stops the step with exit 2, and the error names `davidteren/mutineer@v1`.
-On a self-hosted runner, the `mutineer` command runs the newest installed gem, not the `version` input (issue #693): uninstall the other gem, or set `use-bundler: "true"`.
+On a self-hosted runner, the Action pins the newest installed 2.x gem that fits `version` (issue #693).
+When it cannot pin, the plain command runs the newest installed gem, which can be a newer gem than `version` names.
+If that gem is a 1.x gem, the step stops: uninstall it from the runner, or set `use-bundler: "true"` with a Gemfile that pins a 2.x gem.
 When the Action cannot read the gem version, it warns and the step runs.
 One case stops instead: a run with a baseline and a `format` other than `json` exits 2, because that check needs a version it can read.
 
@@ -371,6 +374,7 @@ The score is `killed / (killed + survived)`.
 | Rule | Behaviour |
 |------|-----------|
 | In-process tests exceed `--timeout` | The mutant receives `timeout`, neither killed nor survived. `--timeout` does not apply to `--daemon` or `--test-command` |
+| An in-process worker hangs outside the test run | Mutineer stops it 60 seconds after `--timeout`, names the method on stderr, and scores the mutant `timeout` |
 | Score exclusions | `timeout`, `no_coverage`, `uncapturable`, `unplaceable`, `ran_at_load`, `errored`, skipped and ignored mutants |
 | Timeout counts | Human report: `Timeout:`; JSON: `summary.timeout` |
 | `--threshold` failure | Exit 3 when multiple mutants lack verdicts and exceed 10% of attempted mutants |
