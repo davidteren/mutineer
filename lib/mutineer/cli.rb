@@ -37,8 +37,9 @@ module Mutineer
   #      operator or config key, bad ignore: entry, out-of-range threshold)
   #   3  the run is not trustworthy: a red unmutated suite, a load or read
   #      failure, a daemon or worker database failure, another run that owns
-  #      the files, an unexpected error, an unexpected empty run, or an
-  #      incomplete run under --threshold or --baseline
+  #      the files, a system error in the middle of a run, an unexpected
+  #      error, an unexpected empty run, or an incomplete run under --threshold
+  #      or --baseline
   class CLI
     # How to run a source that pairing skipped.
     # The reporter keeps its own copy of the longer hint.
@@ -538,18 +539,8 @@ module Mutineer
         warn "mutineer: run requires at least one source file"
         exit 2
       end
-      # Before validate!: it clears the settings a capture-only run ignores,
-      # so their checks do not exit 2. Here, so a caller of run gets it too (#739).
-      apply_capture_only!(config) if config.capture_only
-      validate!(config)
-      warn_fail_fast_jobs(config)
-
+      check_run!(config)
       config.dry_run ? dry_run(config) : execute(config)
-    rescue ArgumentError => e
-      # Unknown --operators value surfaces here; no backtrace reaches the user.
-      # shortcut: one raised during the run also exits 2, not 3, #631.
-      warn "mutineer: #{Redaction.text(e.message)}"
-      exit 2
     rescue Mutineer::ConfigError => e
       # A config value that only the booted app can check (`shared_databases`
       # naming the primary database), or a macro operator without --test-command
@@ -557,11 +548,17 @@ module Mutineer
       warn "mutineer: #{e.message}"
       exit 2
     rescue SystemCallError => e
-      # A missing/unreadable path reaches here as Errno::ENOENT etc. A plain
-      # message and usage exit, never a raw backtrace.
-      # shortcut: one raised during the run also exits 2, not 3, #631.
-      warn "mutineer: #{Redaction.text(e.message)}"
-      exit 2
+      # In the run phase the run cannot be trusted (#631). check_run! has
+      # already turned a bad path into exit 2.
+      warn "mutineer: the run stopped on a system error: #{Redaction.text(e.message)}"
+      warn "mutineer: do not use the result of this run. Fix the cause and run again."
+      if config.verbose
+        (e.backtrace || []).each { |frame| warn "\t#{Redaction.text(frame)}" }
+      else
+        warn "mutineer: re-run with --verbose for the backtrace"
+      end
+      warn_default_daemon_hint(config) unless config.dry_run
+      exit 3
     rescue SyntaxError => e
       # Boot, source and require files report a SyntaxError as ProjectLoadError
       # below. This covers a file loaded on any other path; report it cleanly
@@ -592,10 +589,7 @@ module Mutineer
       # Exit 3: the run is not trustworthy.
       warn "mutineer: #{Redaction.text(e.message)}"
       # A held lock already says another run uses the database: no hint.
-      if config.daemon_by_default? && !e.is_a?(Mutineer::RunLockHeld)
-        warn "mutineer: the daemon is the default for a Minitest --rails run. " \
-             "Pass --no-daemon (or daemon: false) to run in-process."
-      end
+      warn_default_daemon_hint(config) unless e.is_a?(Mutineer::RunLockHeld)
       exit 3
     rescue Mutineer::ProjectLoadError => e
       # A boot file, source or --require file failed to load. The message is
@@ -611,6 +605,37 @@ module Mutineer
         warn "mutineer: re-run with --verbose for the backtrace and causes"
       end
       exit 3
+    end
+
+    # The check phase of {run}: every check that needs no app and no test run.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.check_run!(config)
+      # Before validate!: it clears the settings a capture-only run ignores,
+      # so their checks do not exit 2. Here, so a caller of run gets it too (#739).
+      apply_capture_only!(config) if config.capture_only
+      validate!(config)
+      warn_fail_fast_jobs(config)
+    rescue ArgumentError, SystemCallError => e
+      # Before the run starts these are usage errors: an unknown --operators
+      # value, a path Ruby cannot expand, a missing or unreadable file.
+      warn "mutineer: #{Redaction.text(e.message)}"
+      exit 2
+    end
+
+    # Names --no-daemon when the run used the daemon only because it is the
+    # default, so a user who never asked for it knows the way out.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @return [void]
+    def self.warn_default_daemon_hint(config)
+      return unless config.daemon_by_default?
+
+      warn "mutineer: the daemon is the default for a Minitest --rails run. " \
+           "Pass --no-daemon (or daemon: false) to run in-process."
     end
 
     # A written --jobs above 1 has no effect under --fail-fast, which runs one
@@ -633,6 +658,8 @@ module Mutineer
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
+    # @raise [ArgumentError] rescued by {check_run!} as exit 2.
+    # @raise [SystemCallError] rescued by {check_run!} as exit 2.
     # @return [void]
     def self.validate!(config)
       # Before every other check, so a dry run refuses a macro run too (#397).
@@ -693,6 +720,7 @@ module Mutineer
       end
 
       validate_paths!(config)
+      preflight_run_inputs!(config)
     end
 
     # --test-command runs the target suite in the app's own runtime. Validate its
@@ -754,7 +782,8 @@ module Mutineer
     end
 
     # True when a word of the command holds %{files} but is not exactly %{files}.
-    # An unclosed quote cannot be split; the run reports that, so it counts as false here.
+    # An unclosed quote cannot be split; `CLI.preflight_run_inputs!` reports that
+    # before the run (#631), so it counts as false here.
     #
     # @api private
     # @param command [String] the --test-command text.
@@ -1020,6 +1049,30 @@ module Mutineer
 
       warn "mutineer: not a directory: #{not_dirs.join(', ')} (#{config.origin(:extra_load_paths)})"
       exit 2
+    end
+
+    # Usage checks that once rose inside the run (#631). Here they stay exit 2.
+    # A dry run uses no cache folder, boot file, require: file or test command.
+    # A --test-command run uses no cache folder, boot file or require: file.
+    #
+    # @api private
+    # @param config [Mutineer::Config] run configuration.
+    # @raise [ArgumentError] for an unknown operator, a path Ruby cannot expand,
+    #   or an unclosed quote in --test-command.
+    # @raise [Errno::ENOENT] for a missing boot or require: file.
+    # @return [void]
+    def self.preflight_run_inputs!(config)
+      MutatorRegistry.resolve(config.operators || MutatorRegistry::DEFAULT_NAMES)
+      return if config.dry_run
+
+      if config.test_command
+        ExternalBackend.build_argv(config.test_command, []) # raises for an unclosed quote
+        return
+      end
+
+      File.expand_path(config.cache_dir, config.project_root)
+      File.expand_path(config.coverage_from, config.project_root) if JobPlan.coverage_from_reused?(config)
+      Runner.check_boot_files!(config)
     end
 
     # Pairs each source with its conventional tests and any matching
@@ -1288,7 +1341,8 @@ module Mutineer
     # failure to create it exits 2 up front. A later failed check can leave the
     # empty cache directory behind (a real run creates it anyway). A human dry
     # run writes no report, so it creates nothing; `--dry-run --format json`
-    # writes the candidate list and may create the cache dir (#362).
+    # writes the candidate list and may create the cache dir (#362). A path that
+    # is a folder or a read-only file exits 2 too, before any mutant runs (#631).
     #
     # @api private
     # @param path [String] output file path.
@@ -1306,9 +1360,15 @@ module Mutineer
           exit 2
         end
       end
-      return if File.directory?(dir) && File.writable?(dir)
+      file = File.expand_path(path)
+      reason =
+        if !File.directory?(dir) then "no such directory"
+        elsif !File.writable?(dir) then "directory is not writable"
+        elsif File.directory?(file) then "is a directory"
+        elsif File.exist?(file) && !File.writable?(file) then "file is not writable"
+        end
+      return unless reason
 
-      reason = File.directory?(dir) ? "directory is not writable" : "no such directory"
       warn "mutineer: cannot write to #{path}: #{reason}"
       exit 2
     end
@@ -1404,8 +1464,10 @@ module Mutineer
                                  "lack the lines they cover; the run deleted it. Fix the cause (a load error, a timeout or a crash) and run again."
         end
       rescue SystemCallError => e
-        # Only the cache folder or the map save is a failed capture (#766); a
-        # missing boot or require file stays a usage error (exit 2).
+        # Only the cache folder or the map save is a failed capture (#766). Another
+        # system error is raised again and stops the run with exit 3 (#631). A
+        # missing boot or require file never comes here: CLI.preflight_run_inputs!
+        # stopped it with exit 2.
         raise unless !File.directory?(cache) || e.message.include?(map)
 
         File.delete(map) if map_signature(map) != before && File.file?(map)

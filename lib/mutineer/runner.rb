@@ -142,8 +142,8 @@ module Mutineer
 
       if config.daemon
         # The daemon loads these files itself and would report a missing one as
-        # a boot failure (exit 3). Check here so it stays a usage error (exit 2),
-        # as it is in process.
+        # a boot failure. Check here so a library caller gets Errno::ENOENT, as in
+        # process. The command stops before the run: CLI.preflight_run_inputs!, exit 2.
         check_boot_files!(config)
         result = DaemonBackend.execute(config, operator_classes)
         result[2][:callback_growth] = callback_growth(growth_log, checks_growth, config.project_root)
@@ -173,8 +173,9 @@ module Mutineer
       since_scope = nil
       # A capture-only run captures every source, so it ignores --since (#739).
       if config.since && !config.capture_only
-        # The empty-scope return skips the later require calls, so keep missing
-        # boot and --require paths as usage errors on that path too.
+        # The empty-scope return skips the later require calls. Check here so a
+        # library caller gets Errno::ENOENT for a missing boot or require file on
+        # that path too. The command stops before the run: CLI.preflight_run_inputs!, exit 2.
         check_boot_files!(config)
 
         since_jobs, since_ignored, since_source_map, since_extras =
@@ -797,17 +798,19 @@ module Mutineer
     end
     private_class_method :project_file!
 
-    # Checks that the boot file and every --require file exist, so a missing
-    # one stays a usage error (exit 2) on paths that skip the later require.
+    # Checks that the boot file and every --require file exist, so a library
+    # caller gets its own error for a missing one on paths that skip the later
+    # require. `CLI.preflight_run_inputs!` calls it before the run starts (#631),
+    # which gives the command exit 2.
     #
     # @api private
     # @param config [Config]
     # @raise [Errno::ENOENT] when a file does not exist.
+    # @raise [ArgumentError] when Ruby cannot expand a path.
     # @return [void]
     def self.check_boot_files!(config)
       [config.boot, *config.require_paths].compact.each { |f| project_file!(config.project_root, f) }
     end
-    private_class_method :check_boot_files!
 
     # Installs the RSpec seed watcher in this process when the run uses
     # RSpec. Boot and `--require` files then load with the watcher on, and
@@ -891,7 +894,8 @@ module Mutineer
     # @return [void]
     def self.require_project_file(root, path, on_name_error: nil)
       # Outside the rescue: a path Ruby cannot expand (`~nosuchuser/boot.rb`)
-      # stays a usage error (exit 2), not a load failure.
+      # gives a library caller its ArgumentError, not a load failure. The command
+      # stops before the run: CLI.preflight_run_inputs!, exit 2.
       file = project_file!(root, path)
 
       begin

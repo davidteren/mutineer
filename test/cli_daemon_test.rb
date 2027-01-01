@@ -164,6 +164,56 @@ class CliDaemonTest < Minitest::Test
     end
   end
 
+  # Runs CLI.run with the steps of `stubs` ({ validate!: callable or nil, ... })
+  # replaced. Returns [exit status, stderr].
+  def run_with_stubs(config, stubs)
+    status = nil
+    run = -> { status = assert_raises(SystemExit) { Mutineer::CLI.run(config) } }
+    body = stubs.reduce(run) { |inner, (name, value)| -> { Mutineer::CLI.stub(name, value) { inner.call } } }
+    _out, err = capture_io { body.call }
+    [status.status, err]
+  end
+
+  # #631: for a system error the phase decides the exit code, not the message.
+  def test_the_phase_decides_the_exit_code_of_a_system_error
+    config = Mutineer::Config.new(sources: ["x.rb"], project_root: Dir.tmpdir)
+    status, err = run_with_stubs(config, validate!: ->(_) { raise Errno::EACCES, "x.rb" })
+    assert_equal 2, status
+    assert_includes err, "mutineer: Permission denied - x.rb"
+    refute_includes err, "the run stopped"
+
+    status, err = run_with_stubs(config, validate!: nil, execute: ->(_) { raise Errno::ENOSPC })
+    assert_equal 3, status
+    assert_includes err, "the run stopped on a system error"
+
+    config.dry_run = true
+    status, err = run_with_stubs(config, validate!: nil, dry_run: ->(_) { raise Errno::ENOSPC })
+    assert_equal 3, status
+    assert_includes err, "the run stopped on a system error"
+  end
+
+  # It reaches the last-resort rescue of CLI.start, which exits 3.
+  def test_an_argument_error_in_the_run_phase_is_not_a_usage_error
+    config = Mutineer::Config.new(sources: ["x.rb"], project_root: Dir.tmpdir)
+    Mutineer::CLI.stub(:validate!, nil) do
+      Mutineer::CLI.stub(:execute, ->(_) { raise ArgumentError, "boom631" }) do
+        capture_io { assert_equal "boom631", assert_raises(ArgumentError) { Mutineer::CLI.run(config) }.message }
+      end
+    end
+  end
+
+  # R13 for a system error: only a default-daemon run names --no-daemon.
+  def test_a_system_error_of_a_default_daemon_run_names_no_daemon
+    broken = ->(_) { raise Errno::EPIPE }
+    [[{}, true], [{ daemon: true }, false], [{ dry_run: true }, false]].each do |extra, named|
+      config = default_daemon_config(extra)
+      config.sources = ["app/models/order.rb"]
+      status, err = run_with_stubs(config, validate!: nil, execute: broken, dry_run: broken)
+      assert_equal 3, status, extra.inspect
+      assert_equal named, err.include?("Pass --no-daemon (or daemon: false) to run in-process."), "#{extra}: #{err}"
+    end
+  end
+
   # --matrix keeps a --rails run in-process, so its --capture-only run must
   # stay there too: a daemon map has another cache key, and the full run
   # would capture again. --matrix then has an effect, so no line says it is ignored.
