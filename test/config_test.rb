@@ -1167,7 +1167,7 @@ class ConfigTest < Minitest::Test
     assert_equal [], cfg.unpaired_sources
     assert_equal({}, cfg.tests_by_source)
     assert_equal [], cfg.test_map
-    assert_equal false, cfg.since_paired_tests
+    assert_nil cfg.since_paired_tests # unset: the run decides (#553)
     assert_equal [], cfg.extra_load_paths
     assert_equal "/tmp/custom-root", Config.new(project_root: "/tmp/custom-root").project_root
   end
@@ -1182,7 +1182,7 @@ class ConfigTest < Minitest::Test
     cfg = nil
     _, err = capture_io { cfg = Config.resolve({ rails: true, jobs: 1 }, {}) }
     assert_equal "config/environment", cfg.boot
-    assert_equal "redefine", cfg.strategy
+    assert_equal "reload", cfg.strategy
     assert_equal 1, cfg.jobs
     assert_empty err
 
@@ -1223,11 +1223,9 @@ class ConfigTest < Minitest::Test
     end
   end
 
-  def test_ignore_list_deduplicates_skips_blanks_accepts_single_mapping_and_warns_on_invalid_entries
-    parsed = nil
-    _, err = capture_io { parsed = Config.parse(:ignore, true) }
-    assert_equal({ ids: [], reasons: {} }, parsed)
-    assert_includes err, "ignore in .mutineer.yml must be a list"
+  def test_ignore_list_deduplicates_skips_blanks_accepts_single_mapping_and_rejects_invalid_entries
+    err = assert_raises(Mutineer::ConfigError) { Config.parse(:ignore, true) }
+    assert_equal "ignore in .mutineer.yml must be a list", err.message
 
     yaml = <<~YAML
       ignore:
@@ -1254,20 +1252,12 @@ class ConfigTest < Minitest::Test
       assert_equal({ "abc123def456" => "equivalent" }, hash[:ignore_reasons])
     end
 
-    bad_yaml = <<~YAML
-      ignore:
-        - true
-        - id: abc123def456
-          reason: 123
-        - 998877665544
-    YAML
-    with_config(bad_yaml) do |path|
-      hash = nil
-      _, err = capture_io { hash = Config.from_file(path) }
-      assert_includes err, "ignore entry 1 in .mutineer.yml is not an id or a mapping"
-      assert_includes err, "ignore entry 2 in .mutineer.yml reason must be text"
-      assert_equal ["998877665544"], hash[:ignore]
-      assert_equal({}, hash[:ignore_reasons])
+    { "- true" => "ignore entry 2 in .mutineer.yml is not an id or a mapping",
+      "- {id: abc123def456, reason: 123}" => "ignore entry 2 in .mutineer.yml reason must be text" }.each do |entry, message|
+      with_config("ignore:\n  - 998877665544\n  #{entry}\n") do |path|
+        err = assert_raises(Mutineer::ConfigError) { Config.from_file(path) }
+        assert_includes err.message, message
+      end
     end
   end
 
