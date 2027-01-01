@@ -143,6 +143,18 @@ class BootModeTest < Minitest::Test
                  counts)
   end
 
+  # #780: a class_eval block can hold every method in the file. Its unknown
+  # owner must not move the file's load from the booted parent to a test.
+  def test_redefine_preloads_a_source_with_only_a_block_method
+    src = File.expand_path("fixtures/singleton/block_owner.rb", __dir__)
+    pid = fork do
+      config = Mutineer::Config.new(sources: [src], tests: [], project_root: __dir__)
+      Mutineer::Runner.send(:preload_owners, config)
+      exit!(defined?(BlockOwnerRow) && !require(src) ? 0 : 1)
+    end
+    assert Process.wait2(pid).last.success?, "the parent must load the source before a test requires it"
+  end
+
   # A source that raises at file level does not stop the owner preload.
   def test_preload_owners_survives_a_source_that_raises_while_it_loads
     Dir.mktmpdir("mutineer-742") do |dir|

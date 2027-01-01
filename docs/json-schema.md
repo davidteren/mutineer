@@ -169,8 +169,13 @@ with `--strategy redefine`, or assign the class to a constant with a builder who
 literals or constants (`Fields = Struct.new(:v)`), which reload keeps (#575). A superclass that reaches a rebuilt class through another
 file or a registry keeps the old parent, so a mutant in that class can survive falsely (#574).
 
+A call can run its block in another class, as `Row.class_eval` does. When Mutineer cannot tell which
+class owns a method defined in a block or lambda, `--strategy redefine` counts its covered mutants
+as `unplaceable` (#780). A line with no coverage stays `no_coverage`. A fresh process
+(`--test-command`) can run the file as written.
+
 Under `--strategy reload` and `--daemon`, a method is `unplaceable` for one of these causes. Each row is
-explained below.
+explained below. Where the table lists `--strategy redefine`, it requires a known owner.
 
 | Under `--strategy reload` and `--daemon`, a method is `unplaceable` when it is | Why reload cannot place it | What runs it |
 |---|---|---|

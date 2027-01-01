@@ -177,7 +177,7 @@ class ProjectTest < Minitest::Test
 
   # #780: an ordinary call can run its block in another class. A nested
   # namespace or a named builder establishes its own owner again.
-  def test_discover_marks_defs_in_call_blocks_owner_unknown
+  def test_discover_marks_defs_in_call_blocks_unplaceable_under_redefine
     src = <<~RUBY
       Row = make do
         def custom; end
@@ -204,8 +204,9 @@ class ProjectTest < Minitest::Test
     RUBY
     with_source(src) do |path|
       subjects = Mutineer::Project.discover([path])
-      assert_equal %i[custom evaluated after_builder hooked refined], subjects.select(&:owner_unknown).map(&:name)
-      assert_equal %i[known built included outside], subjects.reject(&:owner_unknown).map(&:name)
+      skipped, placed = subjects.partition { |subject| subject.unplaceable?("redefine") }
+      assert_equal %i[custom evaluated after_builder hooked refined], skipped.map(&:name)
+      assert_equal %i[known built included outside], placed.map(&:name)
     end
   end
 
@@ -947,7 +948,7 @@ class ProjectTest < Minitest::Test
   # In a def, a non-builder block (Rails' `concerning`) or `class << self`, no
   # constant names the ClassMethods the block runs in, so its defs keep their
   # names with their owner unknown. A call with a receiver or arguments is not
-  # the Concern DSL. Its plain block also has no known owner (#780).
+  # the Concern DSL. Redefine also skips its ordinary call block (#780).
   def test_discover_marks_class_methods_outside_a_module_body_owner_unknown
     src = <<~RUBY
       module Billing
@@ -980,8 +981,10 @@ class ProjectTest < Minitest::Test
       assert_equal %w[Billing#setup Billing#in_def Billing#in_block Billing.in_singleton Billing#with_receiver
                       Billing#with_args], subjects.map(&:qualified_name)
       assert(subjects.none?(&:block_owner))
-      assert_equal %w[Billing#in_def Billing#in_block Billing.in_singleton Billing#with_receiver Billing#with_args],
+      assert_equal %w[Billing#in_def Billing#in_block Billing.in_singleton],
                    subjects.select(&:owner_unknown).map(&:qualified_name)
+      assert_equal %i[in_def in_block in_singleton with_receiver with_args],
+                   subjects.select { |subject| subject.unplaceable?("redefine") }.map(&:name)
     end
   end
 

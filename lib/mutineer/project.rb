@@ -1734,6 +1734,7 @@ module Mutineer
         @namespace_unknown = false # the namespace is under a singleton class (#208) or a block's `self` (#229)
         @anonymous_block = false   # inside a builder block not assigned to a constant
         @self_unknown = false      # inside a def or a block that is not a builder, so `self` is not the namespace
+        @in_call_block = false     # a block can run its defs in another class (#780)
         @self_scope = nil          # the def or block whose `self` the code runs with
         @singleton_uncertain = false # the open `class << self` was inside a def or a non-builder block
         @concern_modules = Set.new   # the {#module_key} of each module that ran `extend ActiveSupport::Concern`
@@ -1865,11 +1866,11 @@ module Mutineer
       def visit_block_node(node)
         return super if node.equal?(@self_scope) # a builder block
 
-        saved_self = [@self_unknown, @self_scope, @owner_unknown]
-        @self_unknown = @owner_unknown = true
+        saved_self = [@self_unknown, @self_scope, @in_call_block]
+        @self_unknown = @in_call_block = true
         @self_scope = node
         super
-        @self_unknown, @self_scope, @owner_unknown = saved_self
+        @self_unknown, @self_scope, @in_call_block = saved_self
       end
       alias visit_lambda_node visit_block_node
 
@@ -1996,6 +1997,7 @@ module Mutineer
           lexical: @lexical_stack.dup,
           block_owner: @block_owner,
           owner_unknown: @owner_unknown,
+          in_call_block: @in_call_block,
           hook_block: @hook_block,
           reload_hook_call: reload_hook_call_for(node),
           in_superclass_block: @in_superclass_block,
@@ -2106,7 +2108,7 @@ module Mutineer
           @namespace_unknown = @owner_unknown = in_singleton || self_in_block || @namespace_unknown
           @singleton_depth = 0
           @singleton_cref = nil
-          @anonymous_block = @self_unknown = @singleton_uncertain = false
+          @anonymous_block = @self_unknown = @in_call_block = @singleton_uncertain = false
           @body = Object.new
           yield
         end
@@ -2115,7 +2117,7 @@ module Mutineer
       # Visitor state a class/module body or builder block sets for what it contains.
       SCOPE_STATE = %i[@namespace_stack @lexical_stack @module_function_active @block_owner @block_namespace
                        @owner_unknown @singleton_depth @singleton_cref @namespace_unknown @anonymous_block @body
-                       @self_unknown @self_scope @singleton_uncertain @hook_block @hook_call @hook_uses].freeze
+                       @self_unknown @self_scope @in_call_block @singleton_uncertain @hook_block @hook_call @hook_uses].freeze
 
       # Runs the block and then restores every {SCOPE_STATE} variable, so a
       # nested body's state never leaks out of it.
@@ -2348,7 +2350,7 @@ module Mutineer
           @singleton_cref = singleton_name if @singleton_depth.positive?
           @block_owner, @block_namespace, @owner_unknown = owner
           @anonymous_block = anonymous
-          @self_unknown = @singleton_uncertain = false
+          @self_unknown = @in_call_block = @singleton_uncertain = false
           @module_function_active = false
           @singleton_depth = 0
           @body = Object.new
