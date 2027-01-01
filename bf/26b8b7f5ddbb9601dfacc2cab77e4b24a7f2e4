@@ -1,0 +1,49 @@
+.expectation-fit/decisions/json-schema-and-baseline.md
+  s_bc809fe0bb4043::t_0432ed0f6c8c77 8
+CHANGELOG.md
+  s_bc809fe0bb4043::t_f24f3614c3950f 27-28,498-500
+README.md
+  s_bc809fe0bb4043::t_06da84edfa083d 242,277
+STABILITY.md
+  s_bc809fe0bb4043::t_3b49fe77395e17 55,204-206
+docs/agentic-coding.html
+  s_bc809fe0bb4043::t_7829324258c280 170
+docs/agentic-coding.md
+  s_bc809fe0bb4043::t_848180ffdb2bef 221
+docs/cli.md
+  s_bc809fe0bb4043::t_11ef6bfc2a6c8e 85
+docs/fragments/contract.yml
+  s_bc809fe0bb4043::t_3023e41c7dbea5 37
+docs/index.md
+  s_bc809fe0bb4043::t_a001473f52310f 105
+docs/json-schema.md
+  s_bc809fe0bb4043::t_f6ca4a48511040 698
+docs/results.md
+  s_bc809fe0bb4043::t_352e4b002546bf 88,148
+lib/mutineer/baseline.rb
+  s_bc809fe0bb4043::t_3243e4917e991b 113
+lib/mutineer/mutant_id.rb
+  s_bc809fe0bb4043::t_c335de36bbe309 29-45
+lib/mutineer/triage.rb
+  s_bc809fe0bb4043::t_636411cc69722b 7,146-153
+skills/mutineer/SKILL.md
+  s_bc809fe0bb4043::t_581f915f553f12 88
+test/triage_test.rb
+  s_bc809fe0bb4043::t_a2de9d66a17b57 21-25,33,84-105,110,147,164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf26b8b7f5ddbb9601dfacc2cab77e4b24a7f2e4",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
