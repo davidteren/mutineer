@@ -502,7 +502,7 @@ class DaemonBackendContractTest < Minitest::Test
       end
     end
 
-    # The last element: the deadline of the check a worker must run (#733).
+    # The fifth of six: the deadline of the check a worker must run (#733).
     assert_equal [nil, 1, nil, nil, 600, true], results[true]
     assert_equal [nil, 4, nil, nil, 600, true], results[false]
     assert_includes err, "daemon coverage map unavailable"
@@ -764,23 +764,24 @@ class DaemonBackendContractTest < Minitest::Test
   end
 
   # #733, #728: execute hands the check deadline (nil for none) to both run paths, and the
-  # build's narrowed files to the JSON report.
+  # build's narrowed files to the JSON report. The serial path also gets the database role (#245).
   def test_execute_passes_the_check_deadline_and_the_narrowed_files_on
     with_jobs do |jobs, config, source_map|
       map = Mutineer::CoverageMap.from_data(map: {}, failed_test_files: [], project_root: config.project_root,
                                            narrowed_clean_failed: %w[test/a_test.rb])
       { 1 => :run_serial, 2 => :run_parallel }.each do |count, path|
         [44, nil].each do |seconds|
-          seen = nil
+          seen = role = nil
           Mutineer::JobPlan.stub(:collect_jobs, [jobs, [], source_map, {}]) do
-            Mutineer::DaemonBackend.stub(:prepare_run, [map, count, nil, nil, seconds]) do
-              Mutineer::DaemonBackend.stub(path, ->(*, clean_check:, **) { seen = clean_check; [] }) do
+            Mutineer::DaemonBackend.stub(:prepare_run, [map, count, nil, "base", seconds]) do
+              Mutineer::DaemonBackend.stub(path, ->(*, clean_check:, db_role: nil, **) { seen, role = clean_check, db_role; [] }) do
                 _aggregate, _map, extras = Mutineer::DaemonBackend.execute(config, [])
                 assert_equal %w[test/a_test.rb], extras[:narrowed_clean_failed]
               end
             end
           end
           seconds.nil? ? assert_nil(seen, path) : assert_equal(seconds, seen, path)
+          path == :run_serial ? assert_equal("base", role) : assert_nil(role)
         end
       end
     end
@@ -2345,6 +2346,7 @@ class DaemonBackendContractTest < Minitest::Test
       end
       assert sent.first["reach_path"]
       assert sent.first["reach_key"]
+      assert_includes sent.first["code"], sent.first["reach_path"], "the snippet must hold the probe"
     end
   end
 

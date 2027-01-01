@@ -60,16 +60,17 @@ class RailsDogfoodDaemonTest < Minitest::Test
   end
 
   # The RSpec half of test_two_sqlite_databases_run_parallel_workers_and_match_one_worker.
-  # A shared second database also gives parallel workers.
+  # A shared second database also gives parallel workers, and no parallel worker
+  # copies it. The one-worker run shares nothing, so it always makes extra-0.
   def test_rspec_two_sqlite_databases_run_parallel_workers
     extras = 2.times.map { |slot| File.join(APP, "storage", "extra-#{slot}.sqlite3") }
-    extras.each { |path| File.delete(path) if File.exist?(path) }
     databases = 4.times.map { |slot| "test-#{slot}.sqlite3" }
     with_env("MUTINEER_SECOND_DB" => "1") do
       [[], %w[extra]].each do |shared|
+        extras.each { |path| File.delete(path) if File.exist?(path) }
         err = assert_rspec_workers(databases, shared_databases: shared)
         refute_includes err, "Mutineer runs one worker"
-        extras.each { |path| assert File.exist?(path), "#{File.basename(path)} must exist" }
+        assert_equal [true, shared.empty?], extras.map { |path| File.exist?(path) }, "extra-0 and extra-1, shared: #{shared.inspect}"
       end
     end
   end
