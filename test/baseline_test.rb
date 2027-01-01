@@ -310,6 +310,11 @@ class BaselineTest < Minitest::Test
     end
   end
 
+  def test_a_stored_file_that_is_no_string_does_not_stop_the_diff
+    delta = Mutineer::Baseline.new(baseline_doc(%w[old], file: 5)).diff(agg(Mutineer::Result.killed))
+    assert_empty delta.unverified_survivors
+  end
+
   # The byte itself: a deleted file with such a name still counts as deleted,
   # and a name that holds the text \xNN is that file.
   def test_disk_path_reads_the_escape_only_when_the_stored_name_is_missing

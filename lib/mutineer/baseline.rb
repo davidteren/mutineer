@@ -380,7 +380,7 @@ module Mutineer
     # @param project_root [String] root for stored project-relative paths.
     # @return [String, nil] `"not_run"`, `"foreign_path"`, or nil for fixed.
     def absent_status(stored, sources, operators, project_root)
-      path = stored["file"] && disk_path(stored["file"], project_root)
+      path = stored["file"] && disk_path(stored["file"].to_s, project_root)
       key = path && ProjectPath.relative(path, ProjectPath.root_real(project_root))
       foreign = key && File.absolute_path?(key)
       # A source file removed from this checkout is a fix whatever was selected.
