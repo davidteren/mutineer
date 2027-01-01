@@ -700,6 +700,10 @@ class ReporterTest < Minitest::Test
       assert_includes err, "no test deletes it"
     end
     assert_empty unrun_err([Mutineer::Result.killed, survivor_result])
+    [0, 30, 80].each do |threshold|
+      known = [survivor_result, survivor_result, Mutineer::Result.killed]
+      assert_equal reporter(known).exit_code(threshold: threshold), reporter(results).exit_code(threshold: threshold)
+    end
   end
 
   def test_warns_when_the_unplaceable_share_is_over_the_limit

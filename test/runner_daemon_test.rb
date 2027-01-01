@@ -128,7 +128,9 @@ class RunnerDaemonTest < Minitest::Test
       cfg = config_for("order_test.rb")
       cfg.cache_dir = cache
       cfg.jobs = 3
-      _out, err = capture_io { assert_raises(SystemExit) { Mutineer::CLI.run(cfg) } }
+      status = nil
+      _out, err = capture_io { status = assert_raises(SystemExit) { Mutineer::CLI.run(cfg) } }
+      assert_equal 0, status.status, err
       refute_match(/capturing every test/, err)
       assert_match(%r{\[mutineer\] \d+/\d+ mutants}, err)
     end
