@@ -278,6 +278,8 @@ class BaselineTest < Minitest::Test
       "operators in another order" => [{ sources: %w[a.rb], operators: %w[comparison arithmetic] },
                                        { operators: %w[arithmetic comparison] }],
       "a deleted baseline source" => [{ sources: %w[a.rb gone.rb], operators: %w[arithmetic] }, {}],
+      "a baseline source that pairing dropped" => [{ sources: %w[a.rb b.rb], operators: %w[arithmetic] },
+                                                   { unpaired: %w[b.rb] }],
       "one more source in this run" => [{ sources: %w[a.rb], operators: %w[arithmetic] }, { sources: %w[a.rb b.rb] }],
       "a baseline with no lists" => [{}, {}],
       "lists of another form" => [{ sources: "b.rb", operators: [1] }, {}],
@@ -527,9 +529,10 @@ class BaselineTest < Minitest::Test
       File.write(path, JSON.generate(baseline_doc(%w[old1], id_format: nil)))
       err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
       assert_equal "#{path} has no summary.id_format, so Mutineer 1.x wrote it. This version reads only " \
-                   "id_format 3 (#508). Make a new baseline: run this version one time " \
-                   "with no baseline (leave out --baseline, or take the baseline key out of " \
-                   ".mutineer.yml for that run) and with --format json --output <new file>.", err.message
+                   "id_format 3 (#508). Make a new baseline: run this version one time with no baseline (leave out " \
+                   "--baseline, or take the baseline key out of .mutineer.yml for that run), with --no-since " \
+                   "and --no-fail-fast, with no --only flag and no only: key, and with --format json " \
+                   "--output <new file>.", err.message
     end
   end
 

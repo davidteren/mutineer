@@ -97,7 +97,8 @@ class TriageTest < Minitest::Test
           assert_empty out, found
           assert_equal "mutineer: triage report report.json has #{found}. This version reads only id_format 3 " \
                        "(#508). Write a new report with this version: mutineer run <sources> --format json " \
-                       "--output <file>.\n", err
+                       "--output <file>. If .mutineer.yml has a baseline key for an old report, take the key out " \
+                       "for that run.\n", err
         end
       end
     end

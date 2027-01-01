@@ -72,6 +72,12 @@ module Mutineer
     # survivor leaves it unverified, not fixed.
     DECIDED = %i[killed survived ignored].freeze
 
+    # How to make a report that {.load} takes, for its two "make it again" errors.
+    NEW_BASELINE_STEPS = "Make a new baseline: run this version one time with no baseline (leave out " \
+                         "--baseline, or take the baseline key out of .mutineer.yml for that run), with " \
+                         "--no-since and --no-fail-fast, with no --only flag and no only: key, and with " \
+                         "--format json --output <new file>."
+
     # Load a prior --format json run. Raises ConfigError (NOT exit: a data class
     # must never kill the host) on a missing/unreadable file, unparseable JSON,
     # a doc that is not a baseline shape, or a report whose
@@ -105,16 +111,11 @@ module Mutineer
       # would read as new (#652).
       if summary["partial"] == true
         raise ConfigError, "#{path} was written by a --fail-fast or --only run and can leave out survivors. " \
-                           "Make a new baseline: run this version one time with no baseline (leave out " \
-                           "--baseline, or take the baseline key out of .mutineer.yml for that run), with " \
-                           "--no-since and --no-fail-fast, with no --only flag and no only: key, and with " \
-                           "--format json --output <new file>."
+                           "#{NEW_BASELINE_STEPS}"
       end
       if (found = MutantId.format_problem(doc))
         raise ConfigError, "#{path} has #{found}. This version reads only " \
-                           "id_format #{MutantId::FORMAT} (#508). Make a new baseline: run this version one time " \
-                           "with no baseline (leave out --baseline, or take the baseline key out of " \
-                           ".mutineer.yml for that run) and with --format json --output <new file>."
+                           "id_format #{MutantId::FORMAT} (#508). #{NEW_BASELINE_STEPS}"
       end
 
       new(doc)
@@ -209,6 +210,8 @@ module Mutineer
     # @param scoped [Boolean] current run was diff-scoped (`--since`).
     # @param partial [Boolean] current run can omit mutants (`--only` or fail-fast).
     # @param sources [Array<String>, nil] selected source paths; nil keeps full-source semantics.
+    # @param unpaired [Array<String>] selected source paths that pairing dropped (no paired test).
+    #   Their stored survivors are `not_run`, and they are no selection gap (#651).
     # @param operators [Array<String>, nil] selected operator names; nil keeps all-operator semantics.
     # @param copies [Hash{String => Array<String>}] this run's kept id => the ids it dropped as
     #   repeats of that edit ({JobPlan.collect_jobs}, #566).
@@ -216,8 +219,8 @@ module Mutineer
     #   evidence a stored `copies` id needs. nil makes every stored `copies` link count as none.
     # @param project_root [String] root that survivor `file` paths resolve against.
     # @return [Mutineer::Baseline::Delta] delta summary.
-    def diff(aggregate, epsilon: 0.0, scoped: false, partial: false, sources: nil, operators: nil,
-             copies: {}, diff_of: nil, project_root: Dir.pwd)
+    def diff(aggregate, epsilon: 0.0, scoped: false, partial: false, sources: nil, unpaired: [],
+             operators: nil, copies: {}, diff_of: nil, project_root: Dir.pwd)
       current = aggregate.surviving_mutants
       source_keys = sources&.map { |path| ProjectPath.relative(path, project_root) }&.to_set
       operator_names = operators&.map(&:to_s)&.to_set
@@ -258,8 +261,8 @@ module Mutineer
       # the denominators differ, so the scores are not comparable. A partial
       # run (`--only`) scores a part of the mutants, so its denominator differs
       # too (#570). So does a run with other operators than the baseline run, or
-      # without a source of the baseline run that still exists (#651).
-      gap = unscoped && !partial ? selection_gap(source_keys, operator_names, project_root) : nil
+      # one that does not select a source of it that still exists (#651).
+      gap = unscoped && !partial ? selection_gap(source_keys, unpaired, operator_names, project_root) : nil
       comparable = unscoped && !partial && gap.nil? && !@score.nil? && !current_score.nil?
       score_drop = comparable && score_dropped?(aggregate, epsilon)
 
@@ -275,17 +278,20 @@ module Mutineer
 
     # Why this run's selection does not cover the baseline run's, or nil when it
     # does or when one side did not record it (#651). Another operator list
-    # makes another set of mutants. A baseline source that still exists and is
-    # not in this run takes its mutants out of the score. So does one outside the
-    # project: this machine cannot tell if it was deleted ({#absent_status}). A
-    # deleted project file, and a source that only this run has, keep the
-    # scores comparable.
+    # makes another set of mutants. A baseline source that still exists and
+    # that this run does not select takes its mutants out of the score. So does
+    # one outside the project: this machine cannot tell if it was deleted
+    # ({#absent_status}). A deleted project file, and a source that only this run
+    # has, keep the score check. So does a source that pairing dropped: a lost
+    # test file must not turn the gate off. The scores are then over different
+    # mutants, so only a lower score shows it (#816).
     #
-    # @param source_keys [Set<String>, nil] normalized selected source paths.
+    # @param source_keys [Set<String>, nil] normalized source paths of the run.
+    # @param unpaired [Array<String>] selected source paths that pairing dropped.
     # @param operator_names [Set<String>, nil] selected operator names.
     # @param project_root [String] root for stored project-relative paths.
     # @return [String, nil]
-    def selection_gap(source_keys, operator_names, project_root)
+    def selection_gap(source_keys, unpaired, operator_names, project_root)
       return if source_keys.nil? || operator_names.nil?
 
       if @operators && @operators.to_set != operator_names
@@ -294,9 +300,10 @@ module Mutineer
       end
 
       root = ProjectPath.root_real(project_root)
+      selected = source_keys | unpaired.map { |path| ProjectPath.relative(path, root) }
       missing = (@sources || []).select do |path|
         key = ProjectPath.relative(path, root)
-        !source_keys.include?(key) && (File.absolute_path?(key) || File.exist?(ProjectPath.absolute(path, root)))
+        !selected.include?(key) && (File.absolute_path?(key) || File.exist?(ProjectPath.absolute(path, root)))
       end
       return if missing.empty?
 

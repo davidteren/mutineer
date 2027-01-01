@@ -81,8 +81,8 @@ All notable changes to this project are documented here. The format is based on
     the baseline to the `--baseline` flag of the gate job.
 13. A job that uses `--baseline` with `--only` no longer fails on a score
     drop. Remove `--only` from the job if it must check the score. The same
-    holds for a job with other operators than the baseline run, or without a
-    source file of it that still exists: give it the sources and operators of
+    holds for a job with other operators than the baseline run, or one that
+    does not select a source file of it that still exists: give it the sources and operators of
     the baseline run, or make a baseline for the job's own selection.
 14. A job that runs `mutineer matrix merge` must make each report with
     Mutineer 2.x. `matrix merge` refuses a report from 1.x with exit 2.
@@ -239,12 +239,12 @@ All notable changes to this project are documented here. The format is based on
   `only:` key.
 - **Breaking: `--baseline` skips the score check when the run covers less than
   the baseline (#651).** A run with other operators than the baseline run, or
-  without a source file of it that still exists, has other mutants in its
-  score. A lower score could then exit 1 with no weaker test. The score check is
+  one that does not select a source file of it that still exists, has other
+  mutants in its score. A lower score could then exit 1 with no weaker test. The score check is
   now skipped, and each report says why (`baseline.selection_gap`). A new
   survivor still exits 1. The JSON report now has `summary.sources` and
-  `summary.operators`. A baseline without them is compared as before. A source whose paired test file is gone is not in the
-  run, so that case skips the check too.
+  `summary.operators`. A baseline without them is compared as before. A
+  source whose paired test file is gone keeps the check, as in 1.x.
 - **Breaking: a `load_path` entry that `--test-command` cannot use exits 2 (#581).**
   Such an entry is not a directory, cannot be resolved (such as
   `~nosuchuser/lib`), or has the path separator (`:` on Linux and macOS) in

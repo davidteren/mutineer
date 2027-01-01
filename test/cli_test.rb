@@ -4111,15 +4111,26 @@ class CliTest < Minitest::Test
   end
 
   # A source that pairing drops (no paired test, #381) is not run, so its stored
-  # survivor is undecided: not_run, never fixed (#283).
+  # survivor is undecided: not_run, never fixed (#283). The user did select that
+  # source, so the score check stays on (#651).
   def test_baseline_survivor_in_an_unpaired_source_is_not_run_not_fixed
     with_autopair_project do |proj|
-      File.write(File.join(proj, "lib/other.rb"), "class Other\n  def add(a, b)\n    a + b\n  end\nend\n")
+      File.write(File.join(proj, "lib/other.rb"), <<~RUBY)
+        class Other
+          def add(a, b) = a + b
+          def sub(a, b) = a - b
+          def mul(a, b) = a * b
+          def both(a, b) = a * b - a
+        end
+      RUBY
       File.write(File.join(proj, "test/other_test.rb"), <<~RUBY)
         require "minitest/autorun"
         require_relative "../lib/other"
         class OtherTest < Minitest::Test
           def test_add = assert_equal(0, Other.new.add(0, 0))
+          def test_sub = assert_equal(1, Other.new.sub(3, 2))
+          def test_mul = assert_equal(6, Other.new.mul(3, 2))
+          def test_both = assert_equal(3, Other.new.both(3, 2))
         end
       RUBY
       _, err, first = mutineer("run", "lib", "--operators", "arithmetic", "--format", "json",
@@ -4131,10 +4142,13 @@ class CliTest < Minitest::Test
       File.delete(File.join(proj, "test/other_test.rb"))
       out, err, status = mutineer("run", "lib", "--operators", "arithmetic", "--baseline", "base.json",
                                   "--format", "json", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 1, status.exitstatus, err
       doc = JSON.parse(out)
       assert_equal 1, doc["summary"]["unpaired_sources"]
       delta = doc.fetch("baseline")
+      assert_empty delta["new_survivors"]
+      assert_equal [true, true, nil], delta.values_at("score_comparable", "score_dropped", "selection_gap"),
+                   "a lost test file must not turn the score check off"
       assert_empty delta["fixed_survivors"]
       unverified = delta["unverified_survivors"]
       refute_empty unverified
@@ -4178,7 +4192,7 @@ class CliTest < Minitest::Test
       run = lambda do |sources, operators, *rest|
         mutineer("run", *sources, "--test", "all_test.rb", "--operators", operators, *rest, chdir: dir)
       end
-      _, err, status = run.(%w[a.rb b.rb], "comparison,arithmetic", "--format", "json", "--output", "base.json")
+      _, err, status = run.(%w[b.rb a.rb], "comparison,arithmetic", "--format", "json", "--output", "base.json")
       assert_equal 0, status.exitstatus, err
       summary = JSON.parse(File.read(File.join(dir, "base.json")))["summary"]
       assert_equal [%w[a.rb b.rb], %w[arithmetic comparison]], summary.values_at("sources", "operators")

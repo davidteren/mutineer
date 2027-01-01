@@ -91,8 +91,8 @@ module Mutineer
                              drop vs a prior --format json run (CI delta gate); an
                              incomplete run exits 3. Not with --fail-fast (exit 2).
                              --only skips the score check, and so does a run
-                             with other operators, or without a source of the
-                             prior run that still exists
+                             with other operators, or one that does not select
+                             a source of the prior run that still exists
         --baseline-epsilon FLOAT  Score-drop tolerance for --baseline (default: 0)
         --only NAME          Restrict to one fully-qualified subject
         --since REF          Only mutate lines changed since git REF (e.g. origin/main)
@@ -1471,7 +1471,8 @@ module Mutineer
       # scoped: its score covers a different denominator than a full-run baseline,
       # so only the new-survivor half of the gate applies (see Baseline#diff).
       # An --only run is a partial run. It keeps the new-survivor check and skips
-      # the score check. --fail-fast never gets here (validate_baseline!).
+      # the score check. --fail-fast makes the report partial too, but it never has a
+      # baseline (validate_baseline!).
       partial_run = !config.only.nil? || config.fail_fast == true
       # The selection goes in the report too, so that a later --baseline run can
       # see if it covers the same code (#651).
@@ -1484,6 +1485,7 @@ module Mutineer
                               scoped: !config.since.nil?,
                               partial: partial_run,
                               sources: sources,
+                              unpaired: config.unpaired_sources,
                               operators: operators,
                               copies: extras.fetch(:copies, {}),
                               diff_of: reporter.method(:unified_diff),

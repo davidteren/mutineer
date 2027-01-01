@@ -147,7 +147,8 @@ module Mutineer
       if (found = MutantId.format_problem(doc))
         err.puts "mutineer: triage report #{path} has #{found}. This version reads only " \
                  "id_format #{MutantId::FORMAT} (#508). Write a new report with this version: " \
-                 "mutineer run <sources> --format json --output <file>."
+                 "mutineer run <sources> --format json --output <file>. If .mutineer.yml has a baseline " \
+                 "key for an old report, take the key out for that run."
         return nil
       end
 
