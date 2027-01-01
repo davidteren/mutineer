@@ -549,7 +549,7 @@ module Mutineer
       exit 2
     rescue SystemCallError => e
       # In the run phase the run cannot be trusted (#631). check_run! has
-      # already turned a bad path into exit 2.
+      # already turned a bad path in an option it checks into exit 2.
       warn "mutineer: the run stopped on a system error: #{Redaction.text(e.message)}"
       warn "mutineer: do not use the result of this run. Fix the cause and run again."
       if config.verbose

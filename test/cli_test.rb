@@ -1170,6 +1170,28 @@ class CliTest < Minitest::Test
     end
   end
 
+  def test_a_cache_folder_that_cannot_be_made_exits_three
+    with_project do |proj|
+      File.write(File.join(proj, "blocker"), "")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--cache-dir", "blocker/cache", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "the run stopped on a system error"
+      assert_includes err, "blocker"
+    end
+  end
+
+  def test_a_test_file_that_cannot_be_read_exits_three
+    skip "root can read every file" if Process.uid.zero?
+    with_project do |proj|
+      File.chmod(0o000, File.join(proj, "calculator_strong_test.rb"))
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "the run stopped on a system error"
+      assert_includes err, "calculator_strong_test.rb"
+    end
+  end
+
   def test_unknown_operator_exits_two_on_a_real_run
     with_project do |proj|
       out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
@@ -2100,8 +2122,6 @@ class CliTest < Minitest::Test
     err.lines.grep(/\A\s/)
   end
 
-  # #341: an unexpected error is printed redacted, with exit 3, instead of
-  # reaching Ruby's default printer with the raw password.
   # #631: in the run phase an ArgumentError is a defect, not a usage error.
   def test_an_argument_error_in_the_run_phase_exits_three_from_start
     with_project do |proj|
@@ -2119,6 +2139,8 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #341: an unexpected error is printed redacted, with exit 3, instead of
+  # reaching Ruby's default printer with the raw password.
   def test_unexpected_error_is_redacted_and_exits_3
     cli = Mutineer::CLI.singleton_class
     original = Mutineer::CLI.method(:run)
@@ -2308,15 +2330,22 @@ class CliTest < Minitest::Test
     end
   end
 
-  # #631: an empty --since run returns before it expands the cache path, so it exited 0.
-  def test_empty_since_run_rejects_a_cache_dir_ruby_cannot_expand
+  # #631: an empty --since run returns before it uses these values, so it exited 0.
+  def test_empty_since_run_rejects_a_value_the_run_cannot_use
     with_project do |proj|
+      File.write(File.join(proj, "boot.rb"), "require_relative \"calculator\"\n")
       init_git_project(proj)
-      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
-                                "--since", "HEAD", "--cache-dir", "~nosuchuser631/x", chdir: proj)
+      {
+        ["--cache-dir", "~nosuchuser631/x"] => "nosuchuser631",
+        ["--boot", "boot.rb", "--coverage-from", "~nosuchuser631/c.json"] => "nosuchuser631",
+        ["--test-command", "ruby 'x %{files}"] => "Unmatched"
+      }.each do |args, text|
+        _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--since", "HEAD", *args, chdir: proj)
 
-      assert_equal 2, status.exitstatus, err
-      assert_includes err, "nosuchuser631"
+        assert_equal 2, status.exitstatus, "#{args}: #{err}"
+        assert_includes err, text
+      end
     end
   end
 

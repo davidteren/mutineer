@@ -47,8 +47,7 @@ exit_codes:
       failure, a `--capture-only` run that cannot build or save its map,
       another run that owns the files, a failure to filter stdout
       and stderr, a system error in the middle of a run (such as a report
-      folder that is gone, a cache folder that cannot be made, or a
-      `--test-command` program that cannot be started), an unexpected error, an empty
+      folder that is gone or a `--test-command` program that cannot be started), an unexpected error, an empty
       run without `--allow-empty` (a `--since` run whose sources hold mutants
       but whose changes hold none passes), or an incomplete run under
       `--threshold` or `--baseline`: nothing could be scored and something
