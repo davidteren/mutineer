@@ -54,6 +54,23 @@ class CliDaemonTest < Minitest::Test
     assert_includes err, "mutineer: no such file: x.rb", "the run stops at the path check, after the daemon checks"
   end
 
+  # #745: RSpec alone runs in-process; a written --daemon keeps the daemon.
+  def test_a_written_daemon_keeps_an_rspec_run_on_the_daemon
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "config"))
+      %w[a.rb a_spec.rb config/environment.rb].each { |f| File.write(File.join(dir, f), "") }
+      paths = [{}, { daemon: true }].map do |written|
+        config = Mutineer::Config.resolve({ sources: ["a.rb"], tests: ["a_spec.rb"], project_root: dir, rails: true,
+                                            framework: "rspec", **written }, {})
+        capture_io do
+          Dir.chdir(dir) { Mutineer::CLI.stub(:execute, ->(_config) {}) { Mutineer::CLI.run(config) } }
+        end
+        [config.daemon, config.strategy]
+      end
+      assert_equal [[false, "redefine"], [true, "reload"]], paths
+    end
+  end
+
   # PR #183 review: the daemon never reads the in-process time limits, so a
   # value the user set says it is ignored instead of doing nothing silently.
   def test_daemon_warns_that_timeout_flags_have_no_effect

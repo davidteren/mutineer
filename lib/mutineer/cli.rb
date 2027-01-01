@@ -140,9 +140,9 @@ module Mutineer
                              --no-daemon, RSpec tests, --matrix, --coverage-from
                              and a written --strategy redefine (with no written
                              daemon) stay in-process: redefine by default, one
-                             worker. A written --daemon wins over redefine
-                             for Minitest; RSpec and --matrix with --daemon
-                             exit 2.
+                             worker. A written --daemon runs Minitest and
+                             RSpec, and wins over redefine; --matrix with
+                             --daemon exits 2.
         --test-command CMD   Run the target suite in the app's own runtime as a
                              subprocess (for apps on Ruby < 3.4). CMD must contain
                              %{files}. Scrubs Mutineer Ruby PATH pins; set RAILS_ENV

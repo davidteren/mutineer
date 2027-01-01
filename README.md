@@ -258,9 +258,9 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 | `--since REF` | Mutate only lines changed since git `REF`, such as `origin/main` |
 | `--[no-]since-paired-tests` | With `--since`, run only the tests paired with the sources that have a mutant on a changed line (in-process and `--daemon`). Default: on for a `--since` run with no `--threshold` above 0 and no `--baseline`; `--no-since-paired-tests` runs every test. Not with `--test`, `--test-command`, `--baseline`, or `--coverage-from` on an in-process `--rails` or `--boot` run |
 | `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior JSON report from a full run. Exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. |
-| `--rails` | Boot `config/environment` once. Minitest: the daemon, `reload`, one worker per CPU. `--strategy full_reload` reloads the app for each mutant (daemon and Minitest only). `--no-daemon`, RSpec, `--matrix` and `--coverage-from`: in-process, `redefine` unless `--strategy` is written, one worker |
+| `--rails` | Boot `config/environment` once. Minitest: the daemon, `reload`, one worker per CPU. `--strategy full_reload` reloads the app for each mutant (daemon and Minitest only). `--no-daemon`, RSpec without a written `--daemon`, `--matrix` and `--coverage-from`: in-process, `redefine` unless `--strategy` is written, one worker |
 | `--boot FILE` | Require this file once before the sources. An app entry point, or a gem's `lib/<name>.rb`. `require:` files load after this file |
-| `--[no-]daemon` | Use or skip the daemon: isolated worker databases. On by default for Minitest `--rails` |
+| `--[no-]daemon` | Use or skip the daemon: isolated worker databases. On by default for Minitest `--rails`; RSpec needs `--daemon` written |
 | `--jobs N` | Worker count; default: one per CPU. `--test-command`, `--fail-fast`, or an in-process `--rails` run forces 1 |
 | `--format human\|json\|html` | Report format; default: human |
 | `--dry-run` | List mutants without running tests. With `--format json`, print them with their ids |

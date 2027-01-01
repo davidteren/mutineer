@@ -59,14 +59,18 @@ class RailsDogfoodDaemonTest < Minitest::Test
       .select { |path| File.basename(path).match?(/\Atest\.sqlite3[-_]\d+\z/) }
   end
 
-  def test_rspec_several_databases_fall_back_unless_extra_is_shared
+  # The RSpec half of test_two_sqlite_databases_run_parallel_workers_and_match_one_worker.
+  # A shared second database also gives parallel workers.
+  def test_rspec_two_sqlite_databases_run_parallel_workers
+    extras = 2.times.map { |slot| File.join(APP, "storage", "extra-#{slot}.sqlite3") }
+    extras.each { |path| File.delete(path) if File.exist?(path) }
+    databases = 4.times.map { |slot| "test-#{slot}.sqlite3" }
     with_env("MUTINEER_SECOND_DB" => "1") do
-      err = assert_rspec_workers(["test-0.sqlite3"])
-      assert_equal 1, err.scan("this app has 2 databases; Mutineer runs one worker.").size
-
-      databases = 4.times.map { |slot| "test-#{slot}.sqlite3" }
-      err = assert_rspec_workers(databases, shared_databases: %w[extra])
-      refute_includes err, "Mutineer runs one worker"
+      [[], %w[extra]].each do |shared|
+        err = assert_rspec_workers(databases, shared_databases: shared)
+        refute_includes err, "Mutineer runs one worker"
+        extras.each { |path| assert File.exist?(path), "#{File.basename(path)} must exist" }
+      end
     end
   end
 

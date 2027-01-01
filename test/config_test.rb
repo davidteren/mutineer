@@ -1012,6 +1012,13 @@ class ConfigTest < Minitest::Test
     assert cfg.explicit?(:daemon)
   end
 
+  # #745: a daemon written in the file also keeps an RSpec run on the daemon.
+  def test_daemon_from_the_file_keeps_an_rspec_run_on_the_daemon
+    cfg = Config.resolve({ rails: true, tests: ["spec/a_spec.rb"] }, { daemon: true })
+    assert_equal "rspec", cfg.framework
+    assert cfg.daemon
+  end
+
   # JobPlan.narrow_tests_for_since narrows a dup of the config. The copy
   # keeps the mark, so the in-process fallback still applies to it.
   def test_dup_keeps_the_default_daemon_mark
@@ -1127,17 +1134,15 @@ class ConfigTest < Minitest::Test
   def test_check_full_reload_rejects_rspec_on_a_daemon_config
     config = Mutineer::Config.new(strategy: "full_reload", daemon: true, framework: "rspec")
     error = assert_raises(Mutineer::ConfigError) { config.check_full_reload! }
-    assert_equal "--strategy full_reload supports only --framework minitest (the daemon runs only Minitest)",
-                 error.message
+    assert_equal "--strategy full_reload supports only --framework minitest", error.message
   end
 
-  # When RSpec has already turned the daemon off, name the framework,
+  # An RSpec run with no written daemon has no daemon: name the framework,
   # not a missing --daemon that cannot fix the run.
   def test_check_full_reload_rejects_rspec_before_naming_a_missing_daemon
     config = Mutineer::Config.new(strategy: "full_reload", daemon: false, framework: "rspec")
     error = assert_raises(Mutineer::ConfigError) { config.check_full_reload! }
-    assert_equal "--strategy full_reload supports only --framework minitest (the daemon runs only Minitest)",
-                 error.message
+    assert_equal "--strategy full_reload supports only --framework minitest", error.message
   end
 
   def test_config_new_sets_documented_defaults

@@ -196,8 +196,8 @@ module Mutineer
       strategy == "full_reload"
     end
 
-    # Refuse `full_reload` outside the daemon, and for a framework the daemon
-    # does not run. The CLI and {Runner.execute} both call this: a dry run
+    # Refuse `full_reload` outside the daemon, and for a framework other than
+    # Minitest. The CLI and {Runner.execute} both call this: a dry run
     # does not reach the runner, and a library call does not reach the CLI.
     #
     # @return [void]
@@ -205,10 +205,10 @@ module Mutineer
     #   framework is not Minitest.
     def check_full_reload!
       return unless full_reload?
-      # Framework before daemon: RSpec / --matrix / --coverage-from turn the
-      # daemon off first, and naming --daemon would not make those runs valid.
+      # Framework before daemon: an RSpec run has no daemon by default, and
+      # naming --daemon would not make it valid.
       unless framework.nil? || framework == "minitest"
-        raise ConfigError, "--strategy full_reload supports only --framework minitest (the daemon runs only Minitest)"
+        raise ConfigError, "--strategy full_reload supports only --framework minitest"
       end
       return if daemon
 
@@ -415,7 +415,8 @@ module Mutineer
 
     # The setting that keeps a `--rails` run in-process, or nil when the
     # default daemon applies. In this order: a written `daemon: false`
-    # (`--no-daemon`), RSpec tests, `--matrix` and `--coverage-from` (both work
+    # (`--no-daemon`), RSpec tests (a written `--daemon` runs them on the
+    # daemon), `--matrix` and `--coverage-from` (both work
     # in-process only), a written `--strategy redefine` (the daemon runs
     # `reload` or `full_reload`), and `--dry-run` (it runs no tests). A dry
     # run with `--strategy full_reload` still takes the default daemon so

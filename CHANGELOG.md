@@ -254,16 +254,15 @@ All notable changes to this project are documented here. The format is based on
   With no `daemon` value, it boots the app once, gives each worker its own
   test database, uses the `reload` strategy, and runs one worker per
   processor (`--jobs N` sets the count; `--jobs 1` is a serial daemon run).
-  `--no-daemon` or `daemon: false`, RSpec tests, `--matrix`,
-  `--coverage-from`, a written `--strategy redefine` with no written daemon,
+  `--no-daemon` or `daemon: false`, RSpec tests with no written daemon,
+  `--matrix`, `--coverage-from`, a written `--strategy redefine` with no written daemon,
   and `--dry-run` stay in-process: `redefine` unless a strategy is written,
   and one worker. A Rails dry-run with `--strategy full_reload` keeps the
   default daemon path so the preview matches a real run. A written
-  `--daemon` or `daemon: true` wins for a Minitest run: it keeps the daemon,
+  `--daemon` or `daemon: true` wins, for Minitest and for RSpec: it keeps the daemon,
   forces `reload` when the strategy was `redefine`, and preserves the
   requested `jobs` value (effective workers may still be one under database
-  constraints or `--fail-fast`). `--matrix --daemon` exits 2. RSpec with a
-  written `--daemon` exits 2. A
+  constraints or `--fail-fast`). `--matrix --daemon` exits 2. A
   written `--jobs N` on an in-process run prints one warning. When the default
   daemon cannot set up worker databases because Mutineer refuses them (SQLite
   in memory, a SQLite pool or config class the workers cannot copy, an
