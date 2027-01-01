@@ -1855,20 +1855,21 @@ module Mutineer
         end
       end
 
-      # A block that does not build a class may run with any `self` (`class_eval`,
-      # `instance_eval`, a callback), so a `class << self` in it names a singleton
-      # class Mutineer cannot be sure of (#216). A lambda is treated the same.
+      # A call may run its block with another `self` (`class_eval`, for example).
+      # Outside a known builder, redefine cannot assume that a def in the block
+      # belongs to the surrounding namespace (#780), or place a class inside
+      # `class << self` there (#216). A lambda is treated the same.
       #
       # @param node [Prism::BlockNode, Prism::LambdaNode] block or lambda node.
       # @return [void]
       def visit_block_node(node)
         return super if node.equal?(@self_scope) # a builder block
 
-        saved_self = [@self_unknown, @self_scope]
-        @self_unknown = true
+        saved_self = [@self_unknown, @self_scope, @owner_unknown]
+        @self_unknown = @owner_unknown = true
         @self_scope = node
         super
-        @self_unknown, @self_scope = saved_self
+        @self_unknown, @self_scope, @owner_unknown = saved_self
       end
       alias visit_lambda_node visit_block_node
 

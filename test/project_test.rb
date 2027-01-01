@@ -175,6 +175,40 @@ class ProjectTest < Minitest::Test
     end
   end
 
+  # #780: an ordinary call can run its block in another class. A nested
+  # namespace or a named builder establishes its own owner again.
+  def test_discover_marks_defs_in_call_blocks_owner_unknown
+    src = <<~RUBY
+      Row = make do
+        def custom; end
+      end
+      Row.class_eval do
+        def evaluated; end
+        class Named
+          def known; end
+        end
+        Built = Class.new do
+          def built; end
+        end
+        def after_builder; end
+      end
+      module M
+        def self.included(base)
+          base.class_eval { def hooked; end }
+        end
+        refine Integer do
+          def refined; end
+        end
+        def outside; end
+      end
+    RUBY
+    with_source(src) do |path|
+      subjects = Mutineer::Project.discover([path])
+      assert_equal %i[custom evaluated after_builder hooked refined], subjects.select(&:owner_unknown).map(&:name)
+      assert_equal %i[known built included outside], subjects.reject(&:owner_unknown).map(&:name)
+    end
+  end
+
   # A def in a builder block inside a method still links to that method, and
   # its owner is unknown, so redefine never reaches the enclosing load (#290).
   def test_discover_links_a_def_in_a_builder_block_to_its_enclosing_def
@@ -913,7 +947,7 @@ class ProjectTest < Minitest::Test
   # In a def, a non-builder block (Rails' `concerning`) or `class << self`, no
   # constant names the ClassMethods the block runs in, so its defs keep their
   # names with their owner unknown. A call with a receiver or arguments is not
-  # the Concern DSL, so its block is a plain block.
+  # the Concern DSL. Its plain block also has no known owner (#780).
   def test_discover_marks_class_methods_outside_a_module_body_owner_unknown
     src = <<~RUBY
       module Billing
@@ -946,7 +980,7 @@ class ProjectTest < Minitest::Test
       assert_equal %w[Billing#setup Billing#in_def Billing#in_block Billing.in_singleton Billing#with_receiver
                       Billing#with_args], subjects.map(&:qualified_name)
       assert(subjects.none?(&:block_owner))
-      assert_equal %w[Billing#in_def Billing#in_block Billing.in_singleton],
+      assert_equal %w[Billing#in_def Billing#in_block Billing.in_singleton Billing#with_receiver Billing#with_args],
                    subjects.select(&:owner_unknown).map(&:qualified_name)
     end
   end
@@ -1628,7 +1662,7 @@ class ProjectTest < Minitest::Test
 
   # #529, test the rule: a second load does not run the value of a constant
   # `||=`, nor the statements of `unless defined?(X)` or `if !defined?(X)`
-  # that define `X`, so each def there is unplaceable under reload only.
+  # that define `X`, so each def there is unplaceable under reload.
   # Names match by their last segment (R2 of the plan), which fails closed.
   NOT_RELOADED_TEXTS = {
     m1: "X ||= Struct.new(:a) do def m1; end end\n",
@@ -1802,14 +1836,15 @@ class ProjectTest < Minitest::Test
     n22: "if defined?(X)\n  X = 2\n  return\nend\ndef n22; end\n"
   }.freeze
 
-  def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload_only
+  def test_a_def_that_a_second_load_skips_is_unplaceable_under_reload
     NOT_RELOADED_TEXTS.each do |name, src|
       with_source(src) do |path|
         subject = Mutineer::Project.discover([path]).find { |s| s.name == name }
         refute_nil subject, src
         assert subject.not_reloaded, src
         assert subject.unplaceable?("reload"), src
-        refute subject.unplaceable?("redefine"), src
+        # Only m3 defines its method directly in a call block (lambda), with no known owner (#780).
+        assert_equal name == :m3, subject.unplaceable?("redefine"), src
       end
     end
     RELOADED_TEXTS.each do |name, src|
