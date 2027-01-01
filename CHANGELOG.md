@@ -24,7 +24,8 @@ All notable changes to this project are documented here. The format is based on
    decline rule (the CHANGELOG entries of #460, #506 and #550) can name a
    later swap of the same name in that method (#680): find the mutant of each
    rewritten id with `mutineer run <sources> --dry-run` and compare it with
-   the entry's reason.
+   the entry's reason. For new `ignore:` entries, run `mutineer triage` on a
+   report that 2.0 wrote: it refuses a 1.x report with exit 2.
 3. Only after that migrate: make a new baseline with 2.0, and commit it in
    the pull request that moves to 2.0. Run it with no baseline: leave out
    `--baseline`, take the `baseline:` key out of `.mutineer.yml`, or leave
@@ -494,6 +495,9 @@ All notable changes to this project are documented here. The format is based on
   Compared with an earlier build of the `integration/v2.0` branch, two kinds of `string_literal` id change:
   the id of a string of only whitespace, and the id of each empty string that comes after one in the same
   method. No released version wrote ids of format 3. `mutineer migrate` still finds the 1.x ids.
+- **`mutineer triage` refuses a report with ids of another format (#677).**
+  It printed `ignore:` entries from a 1.x report, and those ids match nothing in 2.0.
+  A report whose `summary.id_format` is not `3` now exits 2, and the error names the command for a new report.
 - **With `--boot`, a file that the source requires while it loads no longer loads the original over the mutant (#782).**
   When `row.rb` requires `holder.rb`, and `holder.rb` requires `row` back, Ruby loaded the original `row.rb` over the mutant. The mutant then survived a test that catches it.
   This holds for the reload strategy, with a source that the boot file does not load.

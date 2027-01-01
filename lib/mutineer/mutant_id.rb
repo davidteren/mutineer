@@ -26,6 +26,23 @@ module Mutineer
 
     module_function
 
+    # What a JSON report says about its id format when this version cannot use
+    # its ids (#508, #677). A missing key or `2` is a 1.x report. Any other
+    # value is a format this version does not read.
+    #
+    # @param doc [Hash] parsed `--format json` report.
+    # @return [String, nil] the text after "has" in an error message, or nil for {FORMAT}.
+    def format_problem(doc)
+      summary = doc["summary"]
+      format = summary["id_format"] if summary.is_a?(Hash)
+      case format
+      when FORMAT then nil
+      when nil then "no summary.id_format, so Mutineer 1.x wrote it"
+      when 2 then "summary.id_format 2, so Mutineer 1.x wrote it"
+      else "summary.id_format #{format.inspect}"
+      end
+    end
+
     # Computes the stable id for a single mutant.
     #
     # NUL-joined so token delimiters (`||=`, spaces, `::`, `#`) can never collide

@@ -110,15 +110,7 @@ module Mutineer
                            "--no-since and --no-fail-fast, with no --only flag and no only: key, and with " \
                            "--format json --output <new file>."
       end
-      format = summary["id_format"]
-      unless format == MutantId::FORMAT
-        found = if format.nil?
-                  "no summary.id_format, so Mutineer 1.x wrote it"
-                elsif format == 2
-                  "summary.id_format 2, so Mutineer 1.x wrote it"
-                else
-                  "summary.id_format #{format.inspect}"
-                end
+      if (found = MutantId.format_problem(doc))
         raise ConfigError, "#{path} has #{found}. This version reads only " \
                            "id_format #{MutantId::FORMAT} (#508). Make a new baseline: run this version one time " \
                            "with no baseline (leave out --baseline, or take the baseline key out of " \

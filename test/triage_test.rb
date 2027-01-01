@@ -18,9 +18,11 @@ class TriageTest < Minitest::Test
     Open3.capture3(RbConfig.ruby, "-I#{File.join(ROOT, 'lib')}", BIN, *args, chdir: chdir)
   end
 
-  def write_report(dir, ids)
-    rows = ids.map { |id| { "id" => id } }
-    File.write(File.join(dir, "report.json"), JSON.generate("schema_version" => "1.8", "survivors" => rows))
+  SUMMARY = { "id_format" => 3 }.freeze
+
+  def write_report(dir, ids, summary: SUMMARY)
+    doc = { "schema_version" => "2.0", "summary" => summary, "survivors" => ids.map { |id| { "id" => id } } }
+    File.write(File.join(dir, "report.json"), JSON.generate(doc.compact))
   end
 
   # #303: with LANG unset Ruby reads the report as US-ASCII. A non-ASCII
@@ -28,7 +30,7 @@ class TriageTest < Minitest::Test
   def test_reads_a_non_ascii_report_under_an_ascii_locale
     Dir.mktmpdir("mutineer-triage") do |dir|
       path = File.join(dir, "report.json")
-      File.write(path, JSON.generate("survivors" => [{ "id" => "aaaaaaaaaaaa", "diff" => "+ caf\u00e9\n" }]))
+      File.write(path, JSON.generate("summary" => SUMMARY, "survivors" => [{ "id" => "aaaaaaaaaaaa", "diff" => "+ caf\u00e9\n" }]))
       ids = with_ascii_default_external { Mutineer::Triage.survivor_ids(path, StringIO.new) }
       assert_equal %w[aaaaaaaaaaaa], ids
     end
@@ -79,11 +81,33 @@ class TriageTest < Minitest::Test
     end
   end
 
+  # #677: an id of another format matches nothing under ignore: in this version.
+  def test_a_report_with_another_id_format_exits_two
+    {
+      { "id_format" => 2 } => "summary.id_format 2, so Mutineer 1.x wrote it",
+      nil => "no summary.id_format, so Mutineer 1.x wrote it",
+      [3] => "no summary.id_format, so Mutineer 1.x wrote it",
+      { "id_format" => 4 } => "summary.id_format 4"
+    }.each do |summary, found|
+      Dir.mktmpdir("mutineer-triage") do |dir|
+        write_report(dir, %w[aaaaaaaaaaaa], summary: summary)
+        [%w[--all], %w[--id aaaaaaaaaaaa]].each do |selection|
+          out, err, status = mutineer("triage", "report.json", *selection, "--reason", "x", chdir: dir)
+          assert_equal 2, status.exitstatus, found
+          assert_empty out, found
+          assert_equal "mutineer: triage report report.json has #{found}. This version reads only id_format 3 " \
+                       "(#508). Write a new report with this version: mutineer run <sources> --format json " \
+                       "--output <file>.\n", err
+        end
+      end
+    end
+  end
+
   # A report that exists but cannot be read is a usage error, not a crash.
   def test_an_unreadable_report_exits_two
     Dir.mktmpdir("mutineer-triage") do |dir|
       path = File.join(dir, "report.json")
-      File.write(path, JSON.generate("survivors" => [{ "id" => "aaaaaaaaaaaa" }]))
+      File.write(path, JSON.generate("summary" => SUMMARY, "survivors" => [{ "id" => "aaaaaaaaaaaa" }]))
       denied = false
       begin
         File.chmod(0o000, path)
@@ -120,7 +144,7 @@ class TriageTest < Minitest::Test
         { "id" => "cccccccccccc", "copies" => "not-a-list" },
         { "id" => "dddddddddddd", "copies" => ["", 12, "aaaaaaaaaaaa", "eeeeeeeeeeee", "eeeeeeeeeeee"] }
       ]
-      File.write(File.join(dir, "report.json"), JSON.generate("survivors" => rows))
+      File.write(File.join(dir, "report.json"), JSON.generate("summary" => SUMMARY, "survivors" => rows))
       out, err, status = mutineer("triage", "report.json", "--all", "--reason", "same edit", chdir: dir)
       assert_equal 0, status.exitstatus, err
       assert_equal [
@@ -137,7 +161,7 @@ class TriageTest < Minitest::Test
   def test_id_of_a_dropped_copy_prints_the_whole_group
     Dir.mktmpdir("mutineer-triage") do |dir|
       rows = [{ "id" => "aaaaaaaaaaaa", "copies" => ["bbbbbbbbbbbb"] }]
-      File.write(File.join(dir, "report.json"), JSON.generate("survivors" => rows))
+      File.write(File.join(dir, "report.json"), JSON.generate("summary" => SUMMARY, "survivors" => rows))
       out, err, status = mutineer("triage", "report.json", "--id", "bbbbbbbbbbbb", "--reason", "same edit",
                                   chdir: dir)
       assert_equal 0, status.exitstatus, err
