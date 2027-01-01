@@ -469,6 +469,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **With `--boot`, a file that the source requires while it loads no longer loads the original over the mutant (#782).**
+  When `row.rb` requires `holder.rb`, and `holder.rb` requires `row` back, Ruby loaded the original `row.rb` over the mutant. The mutant then survived a test that catches it.
+  This holds for the reload strategy, with a source that the boot file does not load.
+- **With `--boot` and redefine, a `module_function` name that the source computes credits the copy that is mutated.**
+  For `module_function(name)`, redefine mutates the instance copy, but the coverage map counted only the calls to the module's own copy. A mutant that a test reached only through an `include` read as `no_coverage`.
+  The saved map format has a new revision. A map saved by 1.13.0 or earlier is not reused.
+- **A `--capture-only` run says that a typed `--jobs` has no effect.**
+  The run uses one worker for the capture. Before, it ignored the flag and printed nothing, except on an in-process `--rails` run.
 - **The advice in the #585 and #655 errors works with a daemon (#655).** It
   named `--strategy redefine`, which the daemon of a Minitest run turns back
   into reload. It now says `--no-daemon --strategy redefine`, or a

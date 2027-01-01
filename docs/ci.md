@@ -259,9 +259,9 @@ Four rules make this work:
 3. Check out with `fetch-depth: 0`. The run reuses a map only when the commit that saved it is in the checkout.
 4. Turn `since_paired_tests` off on the pull request, with `--no-since-paired-tests` (or `since_paired_tests: false` in `.mutineer.yml`). In 2.0 it is on by default for a `--since` run with no `--threshold` above 0 and no `--baseline`. A run that narrows its tests keeps its map in `<cache_dir>/since/`, so it does not reuse the map from `main`. With another `cache_dir`, restore and save `coverage.json` in that folder.
 
-On a push to `main`, this workflow runs `mutineer run --capture-only` ([#739](https://github.com/davidteren/mutineer/issues/739)). It captures the map for every source, runs the clean check, saves the map and runs no mutant. It ignores `--since`, also a `since:` key in `.mutineer.yml`. It exits 0 when the map is saved, and 3 when the clean check fails or the capture of a test file fails, so `main` keeps no map from a red suite or a failed capture. The flag needs mutineer 1.13.0 or later; an older gem exits 2 with `invalid option`.
+On a push to `main`, this workflow runs `mutineer run --capture-only` ([#739](https://github.com/davidteren/mutineer/issues/739)). It captures the map for every source, runs the clean check, saves the map and runs no mutant. It ignores `--since`, also a `since:` key in `.mutineer.yml`. It exits 0 when the map is saved, and 3 when the clean check fails or the capture of a test file fails, so `main` keeps no map from a red suite or a failed capture. The flag needs mutineer 1.13.0 or later; an older gem exits 2 with `invalid option`. Before 2.0, the run exits 1, not 3, for these failures.
 
-The pull request restores the map that `main` saved at the base commit that GitHub merged the pull request into (`github.event.pull_request.base.sha`). The merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
+The `pull_request` workflow tests GitHub's merge commit of the pull request's head into its base. It restores the map that `main` saved at the base commit (`github.event.pull_request.base.sha`), and the merge checkout holds that commit. When `main` saved no map at that commit, it restores the newest map from `main`.
 
 ```yaml
 name: Mutineer
@@ -306,7 +306,7 @@ When it cannot reuse a restored map, it prints one line that says why and ends w
 | Change in the pull request | What the line names |
 |----------------------------|---------------------|
 | A file that a test loads and that is not a source (a helper, a support file) | That file. Issue [#738](https://github.com/davidteren/mutineer/issues/738) tracks this limit |
-| Any other file that git lists as changed (a view, a fixture, a lock file, a doc, the CHANGELOG, a Ruby file no test loads) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
+| Any other file that git lists as changed, except `.mutineer.yml` and the cache folder (a view, a fixture, a lock file, a doc, the CHANGELOG, a Ruby file no test loads) | That file ([#595](https://github.com/davidteren/mutineer/issues/595)) |
 | A class-body edit, a method added or removed, or a method body that gained or lost lines | The source |
 | A method that ran while its file loaded | The source |
 | An added or removed source file, or another source list | The sources it adds or drops |

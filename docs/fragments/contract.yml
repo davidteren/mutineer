@@ -15,9 +15,10 @@ exit_code_action: >-
   score or a baseline regression; 2 for a usage or config error, including a
   missing --boot or require: file, an unknown operator or config key, or a bad
   ignore: entry; 3 for a run that is not trustworthy: a red unmutated suite, a
-  file load failure, a daemon or worker database failure, another run that
-  owns the files, an unexpected error, an empty run without --allow-empty, or
-  an incomplete run under threshold or baseline.
+  file load failure, a daemon or worker database failure, a --capture-only run
+  that cannot build or save its map, another run that owns the files, an
+  unexpected error, an empty run without --allow-empty, or an incomplete run
+  under threshold or baseline.
 exit_codes:
   - code: "0"
     meaning: No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr.
