@@ -198,10 +198,11 @@ module Mutineer
     #   run ends, once the worker has booted in a serial run without rails, or
     #   after the worker daemons of a parallel run hold their locks. It is nil
     #   when this process could not boot one. Then the worker db_role: "base"
-    #   after the one-worker fallback ({use_base_database}), else nil. Last, the
+    #   after the one-worker fallback ({use_base_database}), else nil. Then the
     #   deadline in seconds of the clean check a worker must run before the
     #   fallback to every kept test (#733, #758), or nil when no worker check
-    #   is needed.
+    #   is needed. Last, `daemon_failed`: true when the daemon did not boot or
+    #   died during the map build, else false.
     # @param timing [Hash] phase seconds; this fills boot, coverage and clean check.
     # @param narrowed [Boolean] passed to {coverage_map_from_client} (#496).
     # @param macros [Boolean] the run has a macro job. The coverage daemon then
@@ -226,7 +227,7 @@ module Mutineer
         unknown = { "error" => "the first daemon did not boot" }
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         return [nil, config.rails ? worker_count_for(unknown, [], worker_count) : worker_count, nil, nil,
-                fallback_clean_seconds(config)]
+                fallback_clean_seconds(config), true]
       end
 
       begin
@@ -249,13 +250,17 @@ module Mutineer
         timing[:boot_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - boot_started
         coverage_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         clean_check = nil
-        on_unchecked = ->(measured) { clean_check = fallback_clean_seconds(config, measured) }
+        daemon_failed = false
+        on_unchecked = lambda do |measured, no_reply|
+          clean_check = fallback_clean_seconds(config, measured)
+          daemon_failed = no_reply
+        end
         coverage_map = coverage_map_from_client(client, config, timing, narrowed: narrowed, macros: macros,
                                                                         capture_only: config.capture_only,
                                                                         on_unchecked: on_unchecked)
         # The daemon runs the clean checks inside its map build; report them apart.
         timing[:coverage_seconds] = Process.clock_gettime(Process::CLOCK_MONOTONIC) - coverage_started - timing[:clean_check_seconds].to_f
-        [coverage_map, worker_count, client, db_role, clean_check]
+        [coverage_map, worker_count, client, db_role, clean_check, daemon_failed]
       rescue Exception # rubocop:disable Lint/RescueException
         # An interrupt must also quit it, or the daemon keeps its database lock.
         client.quit
@@ -413,7 +418,8 @@ module Mutineer
     # @param on_unchecked [Proc, nil] called when the map falls back and no
     #   clean check ran every kept test: the daemon died or failed during the
     #   build (#733), or no test recorded coverage and a capture failed (#758).
-    #   It gets the deadline the daemon measured, or nil.
+    #   It gets the deadline the daemon measured, or nil, and true when the
+    #   daemon sent no reply.
     # @return [Mutineer::CoverageMap, nil]
     def self.coverage_map_from_client(client, config, timing = {}, narrowed: false, macros: false,
                                       capture_only: false, on_unchecked: nil)
@@ -490,7 +496,7 @@ module Mutineer
         # files whose capture failed out of its clean check (#758).
         unchecked = !data.is_a?(Hash) || (data["error"].nil? && failed.any?)
         warn_coverage_fallback(reason, narrowed: narrowed, capture_only: capture_only, unchecked: unchecked)
-        on_unchecked&.call(data && data["fallback_clean_timeout"]) if unchecked
+        on_unchecked&.call(data && data["fallback_clean_timeout"], data.nil?) if unchecked
         # No narrowing ({job_result} runs every test), but the lines and
         # methods that ran at boot still classify a survivor on one of them.
         load_lines = data.is_a?(Hash) ? Array(data["load_lines"]) : []
@@ -520,7 +526,7 @@ module Mutineer
       raise # a second daemon for the mutant runs would hang just as long
     rescue DaemonBootError => e
       warn_coverage_fallback("#{e.class}: #{e.message}", narrowed: narrowed, capture_only: capture_only, unchecked: true)
-      on_unchecked&.call(nil)
+      on_unchecked&.call(nil, true)
       nil
     end
 
@@ -723,7 +729,7 @@ module Mutineer
     # @raise [Mutineer::SmokeCheckError] when the map could not be built for another reason.
     def self.capture_map(config)
       abs_tests = config.tests.map { |t| File.expand_path(t, config.project_root) }
-      coverage_map, _count, client, _db_role, daemon_failed = prepare_run(config, abs_tests, 1)
+      coverage_map, _count, client, _db_role, _clean_check, daemon_failed = prepare_run(config, abs_tests, 1)
       if coverage_map.nil? || coverage_map.fallback?
         raise daemon_failed ? DaemonBootError : SmokeCheckError,
               "--capture-only could not build the coverage map (the line above gives the reason)"

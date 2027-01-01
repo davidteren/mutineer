@@ -503,8 +503,8 @@ class DaemonBackendContractTest < Minitest::Test
     end
 
     # The last element: the deadline of the check a worker must run (#733).
-    assert_equal [nil, 1, nil, nil, 600], results[true]
-    assert_equal [nil, 4, nil, nil, 600], results[false]
+    assert_equal [nil, 1, nil, nil, 600, true], results[true]
+    assert_equal [nil, 4, nil, nil, 600, true], results[false]
     assert_includes err, "daemon coverage map unavailable"
     assert_equal 1, err.scan("could not list this app's databases (the first daemon did not boot); " \
                              "Mutineer runs one worker.").size
@@ -543,7 +543,7 @@ class DaemonBackendContractTest < Minitest::Test
         result = Mutineer::DaemonBackend.send(:prepare_run, config, [], 4)
       end
     end
-    assert_equal [1, client, "base", false], result[1..]
+    assert_equal [1, client, "base", nil, false], result[1..]
     assert client.base, "routing must be off before coverage"
     assert client.covered
     assert_equal 1, err.scan("This run uses one daemon worker on the test database itself.").size
@@ -721,13 +721,14 @@ class DaemonBackendContractTest < Minitest::Test
       replies = Struct.new(:coverage)
       { dead => true, gone => true, replies.new(reply) => false, replies.new(green) => false,
         replies.new(failed) => true, replies.new(failed.merge("load_lines" => ["app/other.rb:1"])) => true }.each do |client, unchecked|
-        flagged = false
+        flagged = no_reply = false
         _out, err = capture_io do
           map = Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {},
-                                             on_unchecked: ->(_measured) { flagged = true })
+                                             on_unchecked: ->(_measured, lost) { flagged, no_reply = true, lost })
           assert map.nil? || map.fallback?, client.inspect
         end
         assert_equal unchecked, flagged, client.inspect
+        assert_equal [dead, gone].include?(client), no_reply, client.inspect
         assert_equal unchecked, err.include?("; checking the unmutated tests first, then running every mutant"), err
       end
     end
@@ -2437,6 +2438,28 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # A failed capture makes the map unchecked (#758), and a run with mutants
+  # then checks the tests on a worker. The daemon worked, so a --capture-only
+  # run on the default daemon names no --no-daemon.
+  def test_capture_only_names_no_flag_when_a_capture_failed_on_a_working_daemon
+    client = Object.new
+    client.define_singleton_method(:start) { self }
+    %i[quit databases provision].each { |name| client.define_singleton_method(name) { |*| nil } }
+    client.define_singleton_method(:coverage) { { "map" => {}, "failed_test_files" => ["a_test.rb"] } }
+    config = Mutineer::Config.new(strategy: "reload", capture_only: true)
+    config.define_singleton_method(:daemon_by_default?) { true }
+    status, err = run_cli_with_daemon(client, config: config)
+    assert_equal 3, status, err
+    assert_includes err, "capture failed for a_test.rb"
+    assert_match(/^mutineer: --capture-only could not build the coverage map/, err)
+    refute_includes err, "--no-daemon"
+    capture_io do
+      Mutineer::DaemonClient.stub(:new, ->(**) { client }) do
+        assert_raises(Mutineer::SmokeCheckError) { Mutineer::DaemonBackend.send(:capture_map, config) }
+      end
+    end
+  end
+
   # A capture-only run builds no matrix, so --matrix with a written --daemon
   # is no conflict (exit 2): the run says that the flag has no effect.
   def test_capture_only_ignores_matrix_with_a_written_daemon
@@ -2510,6 +2533,27 @@ class DaemonBackendContractTest < Minitest::Test
       def never.unmanaged_sources = []
       result = Mutineer::DaemonBackend.send(:job_result, jobs.first, 0, never, 0, config, map, [], source_map)
       assert_predicate result, :no_coverage?
+    end
+  end
+
+  # Under full_reload an empty map with a failed capture stops the run before
+  # the fallback, so the worker check of #758 never runs.
+  def test_a_full_reload_run_with_an_empty_map_and_a_failed_capture_stops_before_the_fallback
+    with_jobs do |_jobs, config, _source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      client = Object.new
+      client.define_singleton_method(:coverage) { { "map" => {}, "failed_test_files" => ["test/a_test.rb"] } }
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      unchecked = false
+      _out, err = capture_io do
+        assert_raises(Mutineer::SmokeCheckError) do
+          Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config, {},
+                                       on_unchecked: ->(*) { unchecked = true })
+        end
+      end
+      refute unchecked
+      refute_includes err, "running every mutant"
     end
   end
 
