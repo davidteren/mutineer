@@ -1,0 +1,39 @@
+.expectation-fit/decisions/json-schema-and-baseline.md
+  s_bc809fe0bb4043::t_8c29993fb104df 15
+docs/results.md
+  s_bc809fe0bb4043::t_231ced4ac6a0cc 115-116
+lib/mutineer/mutant_id.rb
+  s_bc809fe0bb4043::t_f42695077ca1db 96,112,129,134,139,162-164,168-169,173-186
+test/mutant_id_occurrence_test.rb
+  s_bc809fe0bb4043::t_520f882dd31bd0 79-92
+lib/mutineer/baseline.rb
+  s_bc809fe0bb4043::t_9afe0e4bd5eb93 183-189
+docs/json-schema.md
+  s_bc809fe0bb4043::t_960447281783b8 124
+CHANGELOG.md
+  s_bc809fe0bb4043::t_b06a7c6eddd0a6 474-479
+test/baseline_test.rb
+  s_bc809fe0bb4043::t_39793cfc8a7c95 73-94
+test/migrate_test.rb
+  s_bc809fe0bb4043::t_96f68ba0607ad6 60-75
+test/mutant_id_test.rb
+  s_bc809fe0bb4043::t_b73269b7b7d950 196-240
+test/cli_test.rb
+  s_bc809fe0bb4043::t_543b84bddca350 1348-1351,1356,1365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f5dfa0fd9cc37704252fa9cf32a19050e8455c4",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
