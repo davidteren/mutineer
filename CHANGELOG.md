@@ -294,7 +294,9 @@ All notable changes to this project are documented here. The format is based on
   version it cannot copy, a PostgreSQL role
   without CREATEDB, a lost connection, a busy template database), the run
   prints one warning and runs one daemon worker on the test database itself; a written
-  `--daemon` exits 3. A held run lock never falls back. An app with no
+  `--daemon` exits 3. Known limit: that worker takes no run lock, so a busy
+  PostgreSQL template can put two runs on one test database (#641). A held
+  run lock never falls back. An app with no
   ActiveRecord runs one worker on the default daemon (#640). A written
   `timeout:` has no effect on the daemon (#639). Some verdicts differ between
   `redefine` and `reload`, so a score can change (#284). The 1.x notice
