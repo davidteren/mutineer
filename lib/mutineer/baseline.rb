@@ -114,11 +114,13 @@ module Mutineer
         raise ConfigError, "#{path} was written by a --fail-fast or --only run and can leave out survivors. " \
                            "#{NEW_BASELINE_STEPS}"
       end
-      # No file name can hold a NUL byte, and File.exist? raises on one after
-      # all the mutants ran.
-      paths = [*summary["sources"], *doc["survivors"].grep(Hash).map { |h| h["file"] }]
-      if paths.any? { |file| file.is_a?(String) && file.include?("\0") }
-        raise ConfigError, "#{path} holds a file path with a NUL byte. #{NEW_BASELINE_STEPS}"
+      # A path that Ruby cannot expand (a NUL byte, `~` with an unknown user)
+      # would raise in #diff, after all the mutants ran.
+      begin
+        files = [*summary["sources"], *doc["survivors"].grep(Hash).map { |entry| entry["file"] }]
+        files.grep(String).each { |file| ProjectPath.absolute(file, Dir.pwd) }
+      rescue ArgumentError => e
+        raise ConfigError, "#{path} holds a file path that cannot be read (#{e.message}). #{NEW_BASELINE_STEPS}"
       end
       if (found = MutantId.format_problem(doc))
         raise ConfigError, "#{path} has #{found}. This version reads only " \
@@ -328,7 +330,7 @@ module Mutineer
     def disk_path(path, root)
       return path if File.exist?(ProjectPath.absolute(path, root))
 
-      FsPath.read(path.b.gsub(/\\x(?!00)(\h\h)/n) { $1.hex.chr })
+      FsPath.read(path.b.gsub(/\\x([89A-F]\h)/n) { $1.hex.chr })
     end
 
     # Whether the score fell by more than `epsilon` percentage points. Uses the

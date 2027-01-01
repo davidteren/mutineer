@@ -233,7 +233,7 @@ class BaselineTest < Minitest::Test
   # that scored 90. Returns the delta. The new survivor fails each run.
   def selection_delta(stored, run = {}, results: [Mutineer::Result.killed, survivor("new")])
     Dir.mktmpdir do |root|
-      %w[a.rb b.rb c.rb].each { |name| File.write(File.join(root, name), "") }
+      %w[a.rb b.rb c.rb é.rb].each { |name| File.write(File.join(root, name), "") }
       base = Mutineer::Baseline.new(baseline_doc([], score: 90.0, **stored))
       delta = base.diff(agg(*results), project_root: root,
                                        **{ sources: %w[a.rb], operators: %w[arithmetic] }, **run)
@@ -273,18 +273,18 @@ class BaselineTest < Minitest::Test
   end
 
   # #651: a report writes a byte that is not UTF-8 as \xNN, so the file is not
-  # on disk under its stored name. macOS refuses such a name, so b.rb stands in
-  # for it here, with an escaped dot.
+  # on disk under its stored name. macOS refuses such a name, so é.rb stands
+  # in for it here, with its two bytes escaped.
   def test_an_escaped_stored_path_names_the_file_on_disk
-    stored = { sources: ["a.rb", "b\\x2Erb"], operators: %w[arithmetic] }
+    stored = { sources: ["a.rb", "\\xC3\\xA9.rb"], operators: %w[arithmetic] }
     delta = selection_delta(stored)
     refute delta.score_comparable
-    assert_includes delta.selection_gap, "1 source file(s) that the baseline run mutated (first: b\\x2Erb)"
-    assert_nil selection_delta(stored, { sources: %w[a.rb b.rb] }).selection_gap
+    assert_includes delta.selection_gap, "1 source file(s) that the baseline run mutated (first: \\xC3\\xA9.rb)"
+    assert_nil selection_delta(stored, { sources: %w[a.rb é.rb] }).selection_gap
 
     Dir.mktmpdir do |root|
-      File.write(File.join(root, "b.rb"), "")
-      base = Mutineer::Baseline.new(baseline_doc(%w[old], file: "b\\x2Erb"))
+      File.write(File.join(root, "é.rb"), "")
+      base = Mutineer::Baseline.new(baseline_doc(%w[old], file: "\\xC3\\xA9.rb"))
       delta = base.diff(agg(Mutineer::Result.killed), sources: %w[a.rb], operators: %w[comparison], project_root: root)
       assert_equal [%w[old not_run]], unverified(delta)
     end
@@ -298,6 +298,7 @@ class BaselineTest < Minitest::Test
       assert_equal "caf\xE9.rb".b, base.send(:disk_path, "caf\\xE9.rb", root)
       assert_equal "é\xFF.rb".b, base.send(:disk_path, "é\\xFF.rb", root)
       assert_equal "a\\x00.rb", base.send(:disk_path, "a\\x00.rb", root)
+      assert_equal "\\x7Ea.rb", base.send(:disk_path, "\\x7Ea.rb", root)
       File.write(File.join(root, "a\\x2Erb"), "")
       assert_equal "a\\x2Erb", base.send(:disk_path, "a\\x2Erb", root)
     end
@@ -423,14 +424,16 @@ class BaselineTest < Minitest::Test
     end
   end
 
-  # File.exist? raises on a NUL byte, and only after all the mutants ran.
-  def test_load_refuses_a_path_with_a_nul_byte
-    [baseline_doc(%w[aaa], sources: ["lib/a\0.rb"]), baseline_doc(%w[aaa], file: "lib/a\0.rb")].each do |doc|
+  # Such a path raises in #diff, after all the mutants ran.
+  def test_load_refuses_a_path_that_cannot_be_expanded
+    ["lib/a\0.rb", "~no_such_user_here/a.rb"].flat_map do |file|
+      [baseline_doc(%w[aaa], sources: [file]), baseline_doc(%w[aaa], file: file)]
+    end.each do |doc|
       Dir.mktmpdir do |dir|
         path = File.join(dir, "base.json")
         File.write(path, JSON.generate(doc))
         error = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
-        assert_includes error.message, "NUL byte"
+        assert_includes error.message, "holds a file path that cannot be read"
       end
     end
   end
