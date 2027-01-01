@@ -1784,6 +1784,7 @@ module Mutineer
               @in_superclass_block = saved
             end
           end
+          @in_call_block = false # the class path and superclass still ran in the outer block
           visit(node.body) if node.body
         end
       end
@@ -1793,7 +1794,11 @@ module Mutineer
       # @param node [Prism::ModuleNode] module node.
       # @return [void]
       def visit_module_node(node)
-        with_namespace(node.constant_path) { super }
+        with_namespace(node.constant_path) do
+          visit(node.constant_path)
+          @in_call_block = false
+          visit(node.body) if node.body
+        end
       end
 
       # Track `module_function` so its methods are recorded as singletons (#20) —
@@ -1864,11 +1869,13 @@ module Mutineer
       # @param node [Prism::BlockNode, Prism::LambdaNode] block or lambda node.
       # @return [void]
       def visit_block_node(node)
-        return super if node.equal?(@self_scope) # a builder block
-
         saved_self = [@self_unknown, @self_scope, @in_call_block]
-        @self_unknown = @in_call_block = true
-        @self_scope = node
+        # A builder establishes an owner for its block, not its arguments.
+        @in_call_block = !node.equal?(@self_scope)
+        if @in_call_block
+          @self_unknown = true
+          @self_scope = node
+        end
         super
         @self_unknown, @self_scope, @in_call_block = saved_self
       end
@@ -2108,7 +2115,7 @@ module Mutineer
           @namespace_unknown = @owner_unknown = in_singleton || self_in_block || @namespace_unknown
           @singleton_depth = 0
           @singleton_cref = nil
-          @anonymous_block = @self_unknown = @in_call_block = @singleton_uncertain = false
+          @anonymous_block = @self_unknown = @singleton_uncertain = false
           @body = Object.new
           yield
         end
@@ -2350,7 +2357,7 @@ module Mutineer
           @singleton_cref = singleton_name if @singleton_depth.positive?
           @block_owner, @block_namespace, @owner_unknown = owner
           @anonymous_block = anonymous
-          @self_unknown = @in_call_block = @singleton_uncertain = false
+          @self_unknown = @singleton_uncertain = false
           @module_function_active = false
           @singleton_depth = 0
           @body = Object.new

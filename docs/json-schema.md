@@ -171,8 +171,9 @@ file or a registry keeps the old parent, so a mutant in that class can survive f
 
 A call can run its block in another class, as `Row.class_eval` does. When Mutineer cannot tell which
 class owns a method defined in a block or lambda, `--strategy redefine` counts its covered mutants
-as `unplaceable` (#780). A line with no coverage stays `no_coverage`. A fresh process
-(`--test-command`) can run the file as written.
+as `unplaceable` (#780). When a test ran the statement but Mutineer can only guess whether it ran
+the expression on a later line, the mutant stays `no_coverage`. A fresh process (`--test-command`)
+can run the file as written.
 
 Under `--strategy reload` and `--daemon`, a method is `unplaceable` for one of these causes. Each row is
 explained below. Where the table lists `--strategy redefine`, it requires a known owner.

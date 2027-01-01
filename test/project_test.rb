@@ -210,6 +210,27 @@ class ProjectTest < Minitest::Test
     end
   end
 
+  # The arguments and superclass run before the class body, under the
+  # surrounding block's receiver (#780).
+  def test_discover_keeps_the_call_block_until_a_class_body_starts
+    src = <<~RUBY
+      Row.class_eval do
+        Built = Struct.new(def argument; end) { def member; end }
+        class Child < (def parent; end; Object)
+          def child; end
+        end
+        module (def path; end; NS)::Named
+          def inside; end
+        end
+      end
+    RUBY
+    with_source(src) do |path|
+      subjects = Mutineer::Project.discover([path])
+      assert_equal %i[argument parent path], subjects.select(&:in_call_block).map(&:name)
+      assert_equal %i[member child inside], subjects.reject(&:in_call_block).map(&:name)
+    end
+  end
+
   # A def in a builder block inside a method still links to that method, and
   # its owner is unknown, so redefine never reaches the enclosing load (#290).
   def test_discover_links_a_def_in_a_builder_block_to_its_enclosing_def
