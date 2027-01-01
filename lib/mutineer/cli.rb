@@ -797,6 +797,7 @@ module Mutineer
     # @return [void]
     def self.warn_in_process_rails_jobs(config)
       return unless config.rails && !config.daemon && config.explicit?(:jobs) && !config.dry_run
+      return if config.capture_only # {.apply_capture_only!} says it for every backend.
       return unless config.jobs_before_in_process.to_i > 1
 
       word = case Config.rails_in_process_field(config)
@@ -1329,7 +1330,7 @@ module Mutineer
     # The settings a capture-only run ignores, because it runs no mutant (#739).
     # --format is left out: the GitHub Action always passes it.
     CAPTURE_ONLY_IGNORED = %i[since since_paired_tests baseline baseline_epsilon threshold only fail_fast matrix
-                              output timeout operators allow_empty].freeze
+                              output timeout operators allow_empty jobs].freeze
 
     # Checks --capture-only (#739): exits 2 for a setting that cannot go with
     # it, warns once for each typed flag it ignores, and clears the ignored

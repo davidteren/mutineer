@@ -374,11 +374,11 @@ class CliTest < Minitest::Test
                                 "--threshold", "80", "--baseline", "missing.json", "--since", "HEAD~1",
                                 "--only", "x", "--fail-fast", "--matrix", "--output", "no_such_dir/r.json",
                                 "--since-paired-tests", "--baseline-epsilon", "0.5", "--timeout", "5",
-                                "--operators", "arithmetic", "--allow-empty",
+                                "--operators", "arithmetic", "--allow-empty", "--jobs", "2",
                                 chdir: proj)
       assert_equal 0, status.exitstatus, err
       %w[--threshold --baseline --since --only --fail-fast --matrix --output --since-paired-tests
-         --baseline-epsilon --timeout --operators --allow-empty].each do |flag|
+         --baseline-epsilon --timeout --operators --allow-empty --jobs].each do |flag|
         line = "[mutineer] #{flag} has no effect with --capture-only (no mutant runs); ignoring it."
         assert_equal 1, err.lines.count { |l| l.chomp == line }, "#{flag}: #{err}"
       end
@@ -4269,6 +4269,16 @@ class CliTest < Minitest::Test
     assert_empty rails_jobs_warnings("--no-daemon", "--jobs", "4", "--dry-run")
     assert_empty rails_jobs_warnings("--no-daemon", "--jobs", "1")
     assert_empty rails_jobs_warnings("--no-daemon")
+  end
+
+  # A capture-only run uses one worker on every backend, so the flag gets its
+  # one line there and not this one too.
+  def test_a_capture_only_rails_run_says_once_that_jobs_has_no_effect
+    with_project do |proj|
+      _, err, = mutineer("run", "calculator.rb", "--rails", "--no-daemon", "--jobs", "4", "--capture-only", chdir: proj)
+      assert_equal ["[mutineer] --jobs has no effect with --capture-only (no mutant runs); ignoring it."],
+                   err.lines(chomp: true).grep(/--jobs/)
+    end
   end
 
   # The warning is the run's: `config` and `migrate` resolve the same flags
