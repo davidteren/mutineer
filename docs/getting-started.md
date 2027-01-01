@@ -132,10 +132,10 @@ RAILS_ENV=test bundle exec mutineer run app/models --rails
 For Minitest with one database (SQLite file, PostgreSQL, or MySQL 8), `--rails` uses the daemon by default and runs one worker per CPU. RSpec does the same with a written `--daemon`. `--jobs N` asks for another number. Mutineer starts no more workers than there are mutants, and `--fail-fast` always runs one worker.
 
 An app with more than one database runs one worker, unless its test databases are all SQLite files on Rails 7.1 or later (each worker then copies each file that `shared_databases` does not list), or `shared_databases` in `.mutineer.yml` lists each extra database the tests never use (Rails 7.1 or later). CI tests `shared_databases` on SQLite files only.
-A mutant scores `error` if a shared database runs SQL during its tests or a connection pool for it stays connected afterward, even if the app opened the connection at boot.
+A mutant scores `error` when Active Record runs SQL on a shared database during its tests, or when a connection pool for it is still connected after them, even if the app opened the connection at boot. Mutineer does not see a test that reaches the database without Active Record.
 On Rails 7.0, every parallel mutant scores `error` with this setting.
 
-MySQL older than 8.0, SQLite in memory, and a database the daemon cannot copy print one warning and run one daemon worker on the test database itself, when the daemon is the default (Minitest); MariaDB, MySQL 9 or later, and an unreadable version warn and continue. A written `--daemon`, which RSpec needs, stops the run with exit 3 instead of that fallback. Pass `--daemon` if you want that stop, or `--no-daemon` to choose the in-process path:
+MySQL older than 8.0, SQLite in memory, and a database the daemon cannot copy print one warning and run one daemon worker on the test database itself, when the daemon is the default (Minitest); MariaDB, MySQL 9 or later, and an unreadable version warn and continue. A written `--daemon`, which RSpec needs, stops the run with exit 3 instead of that fallback. The one worker for an extra database, above, is not that fallback: a written `--daemon` keeps it. Pass `--daemon` if you want that stop, or `--no-daemon` to choose the in-process path:
 
 ```sh
 RAILS_ENV=test bundle exec mutineer run app/models --rails --no-daemon

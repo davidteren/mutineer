@@ -72,9 +72,9 @@ module Mutineer
   #                  (never run); excluded from the denominator so a strong
   #                  file can reach 100%.
   #
-  # `skipped` is a pre-fork validity failure. `error` covers failures setting
-  # up, running or checking a mutant. Use the status to tell them apart,
-  # since `details` can be absent. `uncapturable` is
+  # `skipped` is a pre-fork validity failure. `error` covers failures after
+  # the coverage capture: setting up, running or checking a mutant. Use the
+  # status to tell them apart, since `details` can be absent. `uncapturable` is
   # a pre-fork result, and `unplaceable`, `no_coverage` and `ran_at_load` are
   # pre-fork or a reclassified result (JobPlan.placement_verdict,
   # JobPlan.selection_verdict, JobPlan.load_verdict,
