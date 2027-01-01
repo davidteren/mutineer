@@ -66,6 +66,11 @@ class RailsMacroFullReloadTest < Minitest::Test
   end
 
   def test_the_combined_clean_check_covers_each_test_file
+    # The run comes first: on MySQL and PostgreSQL it makes the worker
+    # database that the direct build below uses.
+    _out, err = capture_subprocess_io { daemon([STAMPED], [STRONG, COUNT]) }
+    refute_includes err, "the together check covers only"
+
     map = nil
     capture_subprocess_io do
       map = Mutineer::DaemonBackend.build_coverage_map(daemon_config([STAMPED], [STRONG, COUNT]), [STRONG, COUNT])
@@ -74,9 +79,6 @@ class RailsMacroFullReloadTest < Minitest::Test
     covered = lines_ran_by(map, STAMPED)
     assert_includes covered, "test/models/crate_strong_test.rb"
     refute_includes covered, "test/models/crate_count_test.rb"
-
-    _out, err = capture_subprocess_io { daemon([STAMPED], [STRONG, COUNT]) }
-    refute_includes err, "the together check covers only"
   end
 
   def test_the_daemon_with_reload_refuses_macro_operators
