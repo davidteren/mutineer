@@ -1,0 +1,25 @@
+action.yml
+  s_bc809fe0bb4043::t_4b5d5803436757 716
+lib/mutineer/baseline.rb
+  s_bc809fe0bb4043::t_36b517a6c44d86 117-122,331
+test/baseline_test.rb
+  s_bc809fe0bb4043::t_ab121c391fee92 300,426-437
+test/fixtures/action_harness.sh
+  s_bc809fe0bb4043::t_3f19bd740c1907 163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2b974f911c8baf608b0d5b41c3eef4c45743fee",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
