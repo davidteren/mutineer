@@ -1,0 +1,19 @@
+test/rails_macro_full_reload_test.rb
+  s_bc809fe0bb4043::t_9fec3864995d61 69-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c43c4280fb5e22393fe0055582aa2d642a57f82",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
