@@ -25,6 +25,12 @@ require_relative "database_urls"
 require_relative "output_filter"
 
 module Mutineer
+  # Marks the Errno::ENOENT of a boot, source or `require:` file that does not
+  # exist when the run needs it. The CLI maps it to a usage error (exit 2), while
+  # another system error in the run exits 3 (#631). A module, not a subclass: Ruby
+  # compares error numbers, so a rescue of a subclass catches every ENOENT.
+  module MissingProjectFile; end
+
   # Raised when the tool process cannot load a project file: the boot file, a
   # standalone source, or a `--require` path. The message is redacted and the
   # original exception is not kept as `cause`, so neither can show the
@@ -143,7 +149,7 @@ module Mutineer
       if config.daemon
         # The daemon loads these files itself and would report a missing one as
         # a boot failure. Check here so a library caller gets Errno::ENOENT, as in
-        # process. The command stops before the run: CLI.preflight_run_inputs!, exit 2.
+        # process. The command exits 2.
         check_boot_files!(config)
         result = DaemonBackend.execute(config, operator_classes)
         result[2][:callback_growth] = callback_growth(growth_log, checks_growth, config.project_root)
@@ -175,7 +181,7 @@ module Mutineer
       if config.since && !config.capture_only
         # The empty-scope return skips the later require calls. Check here so a
         # library caller gets Errno::ENOENT for a missing boot or require file on
-        # that path too. The command stops before the run: CLI.preflight_run_inputs!, exit 2.
+        # that path too. The command exits 2.
         check_boot_files!(config)
 
         since_jobs, since_ignored, since_source_map, since_extras =
@@ -786,31 +792,30 @@ module Mutineer
     # @api private
     # @param root [String] the project root.
     # @param path [String] the path as the user gave it.
-    # @raise [Errno::ENOENT] when the requested file does not exist.
+    # @raise [Errno::ENOENT] marked {MissingProjectFile}, when the requested file does not exist.
     # @raise [ArgumentError] when Ruby cannot expand the path.
     # @return [String]
     def self.project_file!(root, path)
       file = File.expand_path(path, root)
       suffixes = ["", ".rb", ".#{RbConfig::CONFIG.fetch('DLEXT')}"]
-      raise Errno::ENOENT, path unless suffixes.any? { |suffix| File.file?("#{file}#{suffix}") }
+      raise Errno::ENOENT.new(path).extend(MissingProjectFile) unless suffixes.any? { |suffix| File.file?("#{file}#{suffix}") }
 
       file
     end
     private_class_method :project_file!
 
-    # Checks that the boot file and every --require file exist, so a library
-    # caller gets its own error for a missing one on paths that skip the later
-    # require. `CLI.preflight_run_inputs!` calls it before the run starts (#631),
-    # which gives the command exit 2.
+    # Checks that the boot file and every `require:` file exist, for the run
+    # paths that skip the later require.
     #
     # @api private
     # @param config [Config]
-    # @raise [Errno::ENOENT] when a file does not exist.
+    # @raise [Errno::ENOENT] marked {MissingProjectFile}, when a file does not exist.
     # @raise [ArgumentError] when Ruby cannot expand a path.
     # @return [void]
     def self.check_boot_files!(config)
       [config.boot, *config.require_paths].compact.each { |f| project_file!(config.project_root, f) }
     end
+    private_class_method :check_boot_files!
 
     # Installs the RSpec seed watcher in this process when the run uses
     # RSpec. Boot and `--require` files then load with the watcher on, and
@@ -889,7 +894,7 @@ module Mutineer
     # @param on_name_error [String, nil] {ProjectLoadError#hint} when the file
     #   raises NameError. Sources pass {SOURCE_NEEDS_BOOT_HINT}. The boot
     #   file and `require:` files pass nil: those errors are not this case.
-    # @raise [Errno::ENOENT] when the requested file does not exist.
+    # @raise [Errno::ENOENT] marked {MissingProjectFile}, when the requested file does not exist.
     # @raise [ProjectLoadError] when the file raises while it loads.
     # @return [void]
     def self.require_project_file(root, path, on_name_error: nil)

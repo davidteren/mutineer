@@ -194,10 +194,12 @@ class CliDaemonTest < Minitest::Test
 
   # It reaches the last-resort rescue of CLI.start, which exits 3.
   def test_an_argument_error_in_the_run_phase_is_not_a_usage_error
-    config = Mutineer::Config.new(sources: ["x.rb"], project_root: Dir.tmpdir)
     Mutineer::CLI.stub(:validate!, nil) do
       Mutineer::CLI.stub(:execute, ->(_) { raise ArgumentError, "boom631" }) do
-        capture_io { assert_equal "boom631", assert_raises(ArgumentError) { Mutineer::CLI.run(config) }.message }
+        status = nil
+        _out, err = capture_io { status = assert_raises(SystemExit) { Mutineer::CLI.start(["run", "x.rb"]) } }
+        assert_equal 3, status.status
+        assert_includes err, "boom631"
       end
     end
   end

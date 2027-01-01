@@ -1255,6 +1255,23 @@ class CliTest < Minitest::Test
     end
   end
 
+  def test_a_dangling_output_link_is_checked_at_its_target
+    with_project do |proj|
+      File.symlink("gone/report.json", File.join(proj, "bad.json"))
+      File.symlink("report.json", File.join(proj, "good.json"))
+      run = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--format", "json", "--output"]
+
+      _, err, status = mutineer(*run, "bad.json", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "No such file or directory"
+      refute_path_exists File.join(proj, ".mutineer"), "no run started"
+
+      _, err, status = mutineer(*run, "good.json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_path_exists File.join(proj, "report.json")
+    end
+  end
+
   def test_an_output_path_that_is_a_folder_stops_before_the_run
     with_project do |proj|
       FileUtils.mkdir(File.join(proj, "outdir"))
@@ -2406,6 +2423,21 @@ class CliTest < Minitest::Test
       assert_equal 2, status.exitstatus, err
       assert_includes err, "missing_boot.rb"
       refute_includes err, "daemon"
+    end
+  end
+
+  # The boot file can create a require: file, so the check is at load time (#631).
+  def test_a_require_file_that_the_boot_file_creates_is_not_missing
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "require: [generated.rb]\n")
+      File.write(File.join(proj, "boot.rb"), <<~RUBY)
+        File.write(File.join(__dir__, "generated.rb"), "GENERATED = true\\n")
+        require_relative "calculator"
+      RUBY
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--boot", "boot.rb", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_match(/score: 100\.0%/, out)
     end
   end
 

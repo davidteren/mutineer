@@ -319,10 +319,12 @@ All notable changes to this project are documented here. The format is based on
   In 1.x, a system or argument error that reaches the command after the run
   started exits 2 (for example, the report folder is gone when the report is
   written). 2.0 checks these before the run starts and exits 2: an unknown
-  operator, a missing `--boot` or `require:` file, a source, `--test`,
+  operator, a source, `--test`,
   `--boot`, `-I`, `--cache-dir`, `--coverage-from`, `--output` or `--baseline`
   path that Ruby cannot expand, an unclosed quote in `--test-command`, and an
-  `--output` path that is a folder or a file it cannot write. A run does not
+  `--output` path that is a folder, a file it cannot write, or a link into a
+  folder that does not exist. A missing `--boot` or `require:` file still exits
+  2, when the run needs it. A run does not
   check a value that it does not use: a `--test-command` run skips the
   `require:` files, `--cache-dir` and `--coverage-from`, and a
   `--capture-only` run, which uses no report, checks its `--output` and

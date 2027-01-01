@@ -37,8 +37,8 @@ module Mutineer
   #      operator or config key, bad ignore: entry, out-of-range threshold)
   #   3  the run is not trustworthy: a red unmutated suite, a load or read
   #      failure, a daemon or worker database failure, another run that owns
-  #      the files, a system error in the middle of a run, an unexpected
-  #      error, an unexpected empty run, or an incomplete run under --threshold
+  #      the files, a system or argument error in the middle of a run, an
+  #      unexpected error, an unexpected empty run, or an incomplete run under --threshold
   #      or --baseline
   class CLI
     # How to run a source that pairing skipped.
@@ -549,6 +549,11 @@ module Mutineer
       # naming the primary database), or a macro operator without --test-command
       # (#397). A usage error, raised before any mutant runs.
       warn "mutineer: #{e.message}"
+      exit 2
+    rescue Mutineer::MissingProjectFile => e
+      # A mistyped boot or require: path. It is found when the run needs the
+      # file, because the boot file can create a require: file (#631).
+      warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
     rescue SystemCallError => e
       # In the run phase the run cannot be trusted (#631). check_run! has
@@ -1062,7 +1067,6 @@ module Mutineer
     # @param config [Mutineer::Config] run configuration.
     # @raise [ArgumentError] for an unknown operator, a path Ruby cannot expand,
     #   or an unclosed quote in --test-command.
-    # @raise [Errno::ENOENT] for a missing boot or require: file.
     # @return [void]
     def self.preflight_run_inputs!(config)
       MutatorRegistry.resolve(config.operators || MutatorRegistry::DEFAULT_NAMES)
@@ -1076,7 +1080,7 @@ module Mutineer
       File.expand_path(config.cache_dir, config.project_root)
       File.expand_path(config.coverage_from, config.project_root) if JobPlan.coverage_from_reused?(config)
       JobPlan.own_paths(config) # --output and --baseline, which --capture-only does not check
-      Runner.check_boot_files!(config)
+      [config.boot, *config.require_paths].compact.each { |path| File.expand_path(path, config.project_root) }
     end
 
     # Pairs each source with its conventional tests and any matching
@@ -1380,6 +1384,8 @@ module Mutineer
         end
       end
       file = File.expand_path(path)
+      # The write follows a dangling link. A link into a folder that does not exist raises here: exit 2.
+      dir = File.dirname(File.realdirpath(file)) if File.symlink?(file) && !File.exist?(file)
       reason =
         if !File.directory?(dir) then "no such directory"
         elsif !File.writable?(dir) then "directory is not writable"
@@ -1482,11 +1488,11 @@ module Mutineer
           raise SmokeCheckError, "--capture-only: the capture failed for #{failed.join(', ')}, so the map would " \
                                  "lack the lines they cover; the run deleted it. Fix the cause (a load error, a timeout or a crash) and run again."
         end
+      rescue MissingProjectFile
+        raise # a usage error, not a failed capture: CLI.run exits 2
       rescue SystemCallError => e
         # Only the cache folder or the map save is a failed capture (#766). Another
-        # system error is raised again and stops the run with exit 3 (#631). A
-        # missing boot or require file never comes here: CLI.preflight_run_inputs!
-        # stopped it with exit 2.
+        # system error is raised again and stops the run with exit 3 (#631).
         raise unless !File.directory?(cache) || e.message.include?(map)
 
         File.delete(map) if map_signature(map) != before && File.file?(map)
