@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_bc809fe0bb4043::t_c89933757a6a53 193-195
+STABILITY.md
+  s_bc809fe0bb4043::t_c73a6de0600676 127-129
+action.yml
+  s_bc809fe0bb4043::t_83a50c072f1c3d 284,288-291,317-322
+docs/ci.md
+  s_bc809fe0bb4043::t_7d171362b26958 238-239
+test/action_harness_test.rb
+  s_bc809fe0bb4043::t_9c278092b3eda6 46-48,195-207
+test/fixtures/action_harness.sh
+  s_bc809fe0bb4043::t_4380a44d449d26 729-774
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c991d707c0417d967166caf7b2b3b2ffe56999b6",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
