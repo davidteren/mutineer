@@ -325,8 +325,9 @@ All notable changes to this project are documented here. The format is based on
   `--output` path that is a folder or a file it cannot write. A run does not
   check a value that it does not use: a `--test-command` run skips the
   `require:` files, `--cache-dir` and `--coverage-from`, and a
-  `--capture-only` run writes no report. A dry run does not check the boot
-  file, the `require:` files, the quotes, or the `--cache-dir` and
+  `--capture-only` run, which writes no report, checks only that Ruby can
+  expand the `--output` and `--baseline` paths. A dry run does not check the
+  boot file, the `require:` files, the quotes, or the `--cache-dir` and
   `--coverage-from` paths (#821). It checks `--output` only with `--format
   json`, because only then it writes the file. A source or `--test` path that
   Ruby cannot expand exited 1 in 1.x, with a backtrace. A system error that
