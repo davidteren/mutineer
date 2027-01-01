@@ -148,6 +148,7 @@ module Mutineer
         unless partial_cache?(cached) && cached.key?(DEF_ENTRY) && cached.key?("load_methods") &&
                cached.key?("timings") && well_formed_timings?(cached["timings"]) && cached["dependencies"].is_a?(Hash) &&
                cached["load_method_bodies"].is_a?(Hash) &&
+               Array(cached["load_methods"]).all? { |key| cached["load_method_bodies"][key].is_a?(String) } &&
                tests.is_a?(Hash) && sources.is_a?(Hash) && skeletons.is_a?(Hash)
           return OLDER_MAP
         end

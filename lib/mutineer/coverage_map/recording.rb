@@ -62,7 +62,7 @@ module Mutineer
       def map_coverage(coverage)
         coverage.to_h do |file, data|
           lines = if data.is_a?(Hash) && (data.key?(:methods) || data.key?("methods"))
-                    lines_with_called_defs(data)
+                    lines_with_called_defs(data, file)
                   else
                     data
                   end
@@ -264,15 +264,16 @@ module Mutineer
       # @param data [Hash] `Coverage` result for one file, with `:lines` and
       #   `:methods`, or the JSON shape from {#test_coverage_assignment}
       #   (`"lines"` and `"methods"` as `[line, column, count]` rows).
+      # @param file [String, nil] the file's path, for {#def_calls}.
       # @return [Array, nil] line counts.
-      def lines_with_called_defs(data)
+      def lines_with_called_defs(data, file = nil)
         lines = data[:lines] || data["lines"]
         methods = data[:methods] || data["methods"]
         return lines unless lines && methods
 
         lines = lines.dup
         calls = method_call_entries(methods).group_by { |line, column, _count, _singleton| [line, column] }
-                                            .transform_values { |rows| def_calls(rows) }
+                                            .to_h { |start, rows| [start, def_calls(rows, file, start)] }
         starts = calls.keys.map(&:first).tally
         calls.each do |(line, _column), count|
           lines[line - 1] = [lines[line - 1].to_i, count].max if count.positive? && starts[line] == 1
@@ -282,15 +283,43 @@ module Mutineer
 
       # Calls of one def, from the rows of its owners. In a redefine run with a
       # boot file, when one owner is a singleton class (`module_function`),
-      # only its calls count: redefine mutates that copy, so a call to the
-      # mixed-in instance copy must not credit the line. Reload mutates both
-      # copies, so it adds up the calls of all owners.
+      # only the calls of the copy that redefine mutates count
+      # ({#redefined_on_singleton?}): a call to the other copy must not credit
+      # the line. Reload mutates both copies, so it adds up the calls of all
+      # owners.
       #
       # @api private
       # @param rows [Array<Array>] rows from {#method_call_entries} for one def.
+      # @param file [String, nil] the file's path.
+      # @param start [Array(Integer, Integer)] the def's start line and column.
       # @return [Integer] calls to count.
-      def def_calls(rows)
-        (@preloaded_owners && rows.any?(&:last) ? rows.select(&:last) : rows).sum { |row| row[2] }
+      def def_calls(rows, file, start)
+        if @preloaded_owners && rows.any?(&:last)
+          on_singleton = redefined_on_singleton?(file, start)
+          mutated = rows.select { |row| row.last == on_singleton }
+          rows = mutated unless mutated.empty?
+        end
+        rows.sum { |row| row[2] }
+      end
+
+      # Whether redefine mutates the singleton copy of a def with two copies.
+      # It follows the subject: `module_function :rate` makes a singleton
+      # subject, but a name that the source computes (`module_function(name)`)
+      # leaves an instance subject. True when no subject starts there. Only an
+      # in-process redefine run gets here, so Prism is loaded.
+      #
+      # @api private
+      # @param file [String, nil] the file's path.
+      # @param start [Array(Integer, Integer)] the def's start line and column.
+      # @return [Boolean]
+      def redefined_on_singleton?(file, start)
+        return true unless file
+
+        kinds = (@subject_kinds ||= {})[file] ||= Project.discover([file]).to_h do |subject|
+          at = subject.def_node.location
+          [[at.start_line, at.start_column], subject.singleton ? true : false]
+        end
+        kinds.fetch(start, true)
       end
 
       # Start line, start column and call count for each method in a Coverage

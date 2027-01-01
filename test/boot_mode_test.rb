@@ -59,8 +59,8 @@ class BootModeTest < Minitest::Test
       exit!(0)
     end
     writer.close
+    wait_child(pid, timeout: 120) # a whole run
     out = reader.read
-    Process.wait(pid)
     counts = JSON.parse(out)
     flunk(counts["error"]) if counts["error"]
     counts
@@ -169,8 +169,8 @@ class BootModeTest < Minitest::Test
         exit!(0)
       end
       writer.close
+      wait_child(pid)
       out = reader.read
-      Process.wait(pid)
       assert_equal "ok file-level failure", out
     end
   end
@@ -217,8 +217,8 @@ class BootModeTest < Minitest::Test
         exit!(0)
       end
       writer.close
+      wait_child(pid)
       out = reader.read
-      Process.wait(pid)
 
       assert_equal "true DIR/exits_742.rb called exit (status 3) while it loaded", out
     end
@@ -244,8 +244,8 @@ class BootModeTest < Minitest::Test
         exit!(0)
       end
       writer.close
+      wait_child(pid)
       out = reader.read
-      Process.wait(pid)
       assert_equal "ok 1", out
     end
   end
@@ -275,8 +275,8 @@ class BootModeTest < Minitest::Test
         exit!(0)
       end
       writer.close
+      wait_child(pid)
       out = reader.read
-      Process.wait(pid)
       assert_equal "ok still failing", out
     end
   end
@@ -315,8 +315,8 @@ class BootModeTest < Minitest::Test
         exit!(0)
       end
       writer.close
+      wait_child(pid)
       out = reader.read
-      Process.wait(pid)
       assert_equal "ok raises_742.rb", out
     end
   end
@@ -345,8 +345,8 @@ class BootModeTest < Minitest::Test
         exit!(0)
       end
       writer.close
+      wait_child(pid)
       out = reader.read
-      Process.wait(pid)
       assert_equal "ok kept=true loaded=nil", out
     end
   end
@@ -372,8 +372,8 @@ class BootModeTest < Minitest::Test
       exit!(0)
     end
     writer.close
+    wait_child(pid)
     out = reader.read
-    Process.wait(pid)
     out
   end
 
@@ -401,6 +401,44 @@ class BootModeTest < Minitest::Test
                           boot: File.join(MF, "boot.rb"), strategy: strategy, root: MF, operators: ["return_nil"])
       assert_equal({ "killed" => 0, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] }
                      .merge(expected), counts)
+    end
+  end
+
+  # #808: the source computes the `module_function` name, so its method is an
+  # instance subject. Redefine mutates the instance copy, and a test that runs
+  # only that copy must credit the line.
+  %w[reload redefine].each do |strategy|
+    define_method(:"test_#{strategy}_covers_the_instance_copy_of_a_computed_module_function") do
+      counts = run_forked(File.join(MF, "mf_computed.rb"), [File.join(MF, "mf_computed_test.rb")],
+                          boot: File.join(MF, "boot.rb"), strategy: strategy, root: MF, operators: ["return_nil"])
+      assert_equal({ "killed" => 2, "errored" => 0, "no_coverage" => 0, "ran_at_load" => 0, "survivor_lines" => [] },
+                   counts)
+    end
+  end
+
+  # #782: a file that the source requires while it loads requires the source
+  # back. With a boot file that loads neither, that require loaded the original
+  # over the mutant, so the mutant survived a test that catches it.
+  def test_reload_782_a_require_back_from_a_file_the_source_requires_keeps_the_mutant
+    Dir.mktmpdir("mutineer-782") do |dir|
+      FileUtils.mkdir_p(File.join(dir, "lib"))
+      File.write(File.join(dir, "lib/row_782.rb"), "class Row782\n  def big?(v) = v > 10\nend\nrequire \"holder_782\"\n")
+      File.write(File.join(dir, "lib/holder_782.rb"), "require \"row_782\"\nclass Holder782 < Row782\nend\n")
+      File.write(File.join(dir, "boot.rb"), "$LOAD_PATH.unshift File.expand_path(\"lib\", __dir__)\n")
+      File.write(File.join(dir, "row_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require "row_782"
+        class Row782Test < Minitest::Test
+          def test_big
+            assert Holder782.new.big?(11)
+            refute Holder782.new.big?(10)
+          end
+        end
+      RUBY
+      counts = run_forked(File.join(dir, "lib/row_782.rb"), [File.join(dir, "row_test.rb")],
+                          boot: File.join(dir, "boot.rb"), strategy: "reload", root: dir, operators: ["comparison"])
+      assert_equal [[], 0], counts.values_at("survivor_lines", "errored"), counts
+      assert_operator counts["killed"], :>, 0, counts
     end
   end
 

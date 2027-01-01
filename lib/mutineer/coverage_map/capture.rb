@@ -135,7 +135,7 @@ module Mutineer
                   drop
                 end
               end
-              coverage = coverage.transform_values { |v| v.is_a?(Hash) ? lines_with_called_defs(v) : v }
+              coverage = coverage.to_h { |f, v| [f, v.is_a?(Hash) ? lines_with_called_defs(v, f) : v] }
               { "passed" => passed, "coverage" => coverage,
                 "failure_report" => passed ? nil : report,
                 "loaded_files" => capture_loaded_files,

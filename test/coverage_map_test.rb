@@ -2091,6 +2091,26 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # A saved map has one body digest for each load-time method. One with a
+  # missing digest is not trusted: every test is captured again.
+  def test_partial_recapture_refuses_a_map_with_a_missing_load_method_body
+    Dir.mktmpdir do |dir|
+      cache = File.join(dir, "cache")
+      write_partial_app(dir)
+      src = File.join(dir, "lib/price.rb")
+      capture_io { partial_map(dir, cache) }
+      json = File.join(cache, "coverage.json")
+      saved = JSON.parse(File.read(json))
+      refute_empty saved["load_methods"]
+      saved["load_method_bodies"].delete(saved["load_methods"].first)
+      File.write(json, JSON.generate(saved))
+      File.write(src, File.read(src).sub("n * 2", "n * 2 + 0"))
+      _, err = capture_io { partial_map(dir, cache) }
+      refute_includes err, "recaptured"
+      assert_includes err, Mutineer::CoverageMap::OLDER_MAP
+    end
+  end
+
   # #594: the partial path counts its clean check with the narrow set too.
   def test_partial_recapture_counts_the_narrow_clean_check_under_since
     Dir.mktmpdir do |dir|
@@ -2871,6 +2891,23 @@ class CoverageMapTest < Minitest::Test
     assert_equal [0, 0], map.send(:lines_with_called_defs, data)
     rows = { "lines" => [0, 0], "methods" => [[2, 2, 0, true], [2, 2, 4, false]] }
     assert_equal [0, 0], map.send(:lines_with_called_defs, rows)
+  end
+
+  # The copy that counts follows the subject: a computed `module_function` name
+  # leaves an instance subject, so a call to the singleton copy does not count.
+  def test_lines_with_called_defs_follows_the_subject_of_a_computed_module_function
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, "rate.rb")
+      map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], preloaded_owners: true)
+      { "name = :a; module_function(name)" => [[0, 4], [0, 0]], "module_function :a" => [[0, 0], [0, 4]] }
+        .each do |call, (instance, singleton)|
+        File.write(file, "module Rate\n  def a = 1\n  #{call}\nend\n")
+        map.instance_variable_set(:@subject_kinds, nil)
+        rows = ->(own, copied) { { "lines" => [0, 0], "methods" => [[2, 2, own, false], [2, 2, copied, true]] } }
+        assert_equal instance, map.send(:lines_with_called_defs, rows.(4, 0), file), call
+        assert_equal singleton, map.send(:lines_with_called_defs, rows.(0, 4), file), call
+      end
+    end
   end
 
   # Reload mutates both copies, so a call to the instance copy is a real call.
