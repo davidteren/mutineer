@@ -190,8 +190,9 @@ All notable changes to this project are documented here. The format is based on
   (`~> 2.0`). A gem below 2.0.0, from the `version` input or from the Gemfile
   (with `use-bundler: true`), stops the step with exit 2 and an error that
   names `davidteren/mutineer@v1`. A 2.0 prerelease runs. On a self-hosted
-  runner, the `mutineer` command runs the newest installed gem, not the
-  `version` input (#693): uninstall the other gem, or set `use-bundler: true`.
+  runner, the Action pins the newest installed 2.x gem that fits `version`
+  (#693). When it cannot pin, the plain command runs the newest installed gem,
+  which can be a newer gem than `version` names.
 - **Breaking: `mutineer matrix merge` reads 2.x reports only (#690).**
   A 1.x report exits 2, because its mutant ids have another format. The message says to run that job again
   with Mutineer 2.x. `mutineer matrix merge --version` now prints the version and exits 0. It exited 1.

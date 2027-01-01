@@ -281,13 +281,14 @@ runs:
         else
           runner=(mutineer)
           pin_failed=1
-          # The plain command runs the newest installed gem, so a 2.x gem left
+          # The plain command runs the newest installed gem, so a 3.x gem left
           # on a self-hosted runner would run (#693). RubyGems reads a first
           # argument of the form _X.Y.Z_ as "run exactly this version". The
           # requirement is the one of the install step: keep the two in step.
-          # A 1.x gem wins over a 2.x gem when a range such as ">= 1.8" fits both.
-          # A 0.x gem does not: then the 2.x gem is selected and the check below stops.
-          pinned="$(ruby -e 'req = Gem::Requirement.new(*ARGV[0].split(/\s*,\s*/)); spec = Gem::Specification.find_all_by_name("mutineer", req).max_by { |s| [s.version.segments[0] == 1 ? 1 : 0, s.version] }; print spec.version if spec' -- "${MUTINEER_VERSION_INPUT:-~> 1.0}" 2>/dev/null || true)"
+          # A 2.x gem wins over a gem of another major version when a range
+          # such as ">= 1.8" fits both. With no 2.x gem, the newest one that fits
+          # is selected, and the check below stops a gem below 2.0.0.
+          pinned="$(ruby -e 'req = Gem::Requirement.new(*ARGV[0].split(/\s*,\s*/)); spec = Gem::Specification.find_all_by_name("mutineer", req).max_by { |s| [s.version.segments[0] == 2 ? 1 : 0, s.version] }; print spec.version if spec' -- "${MUTINEER_VERSION_INPUT:-~> 2.0}" 2>/dev/null || true)"
           # Version 0.0.0 is never installed, so a command that accepts _0.0.0_
           # does not read the pin and would pass it to the CLI as an argument.
           if [ -n "$pinned" ] && [ "$(probe_version mutineer "_${pinned}_")" = "$pinned" ] \
@@ -313,7 +314,12 @@ runs:
           else
             pin_hint="leave the 'version' input blank, or set it to a 2.x version."
           fi
-          echo "::error::mutineer: resolved mutineer $gem_ver, but the v2 Action runs only mutineer 2.x. Use davidteren/mutineer@v1 for mutineer 1.x, or $pin_hint"
+          pin_note=""
+          if [ "$pin_failed" = "1" ]; then
+            # The plain command runs the newest installed gem (#693).
+            pin_note=" The Action could not pin the 'version' input, so the plain command ran mutineer $gem_ver."
+          fi
+          echo "::error::mutineer: resolved mutineer $gem_ver, but the v2 Action runs only mutineer 2.x.$pin_note Use davidteren/mutineer@v1 for mutineer 1.x, or $pin_hint"
           usage_exit
         fi
 
