@@ -8,9 +8,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
-- **`--strategy redefine` skips methods whose block can run in another class (#780).**
-  A method defined in a block such as `Row.class_eval do ... end` could appear to survive because Mutineer changed the wrong class.
-  When the owner is unknown, covered mutants now count as `unplaceable`.
+- **`--strategy redefine` skips methods defined directly in ordinary call blocks and lambdas (#780).**
+  In `Row.class_eval do ... end`, Mutineer could change a method in the wrong class and report a false survivor.
+  Covered mutants in these blocks now count as `unplaceable`, even when the call names the class.
 
 ## [1.15.0] - 2026-12-30
 
