@@ -269,7 +269,7 @@ runs:
 
         # Prints the version that `<command> --version` reports, or 0. Only the
         # last version token counts, so a notice or a name before it cannot
-        # hide a 2.x gem.
+        # hide a 1.x gem.
         probe_version() {
           local out
           out="$("$@" --version 2>/dev/null || echo 0)"
@@ -317,7 +317,9 @@ runs:
           fi
           pin_note=""
           if [ "$pin_failed" = "1" ]; then
-            # The plain command runs the newest installed gem (#693).
+            # The plain command runs the newest installed gem (#693), so a
+            # new 'version' input alone does not help.
+            pin_hint="uninstall the other mutineer gem from this runner, or set 'use-bundler: true' with a Gemfile that pins a 2.x gem."
             pin_note=" The Action could not pin the 'version' input, so the plain command ran mutineer $gem_ver."
           fi
           echo "::error::mutineer: resolved mutineer $gem_ver, but the v2 Action runs only mutineer 2.x.$pin_note Use davidteren/mutineer@v1 for mutineer 1.x, or $pin_hint"

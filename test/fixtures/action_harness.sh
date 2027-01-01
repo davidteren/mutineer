@@ -766,7 +766,7 @@ ran_with "case34d never pins with Bundler" none
 # A wrapper of another gem folder, which holds only the 1.x gem: each 2.x pin fails.
 run_pin case34e STUB_VERSION=1.9.0 STUB_PIN_FAIL=1
 v2_stop case34e
-grep -q "could not pin the 'version' input, so the plain command ran mutineer 1.9.0\..*leave the 'version' input blank" "$SCRATCH/case34e/stdout.txt" && echo "  OK: case34e says the pin failed" || echo "  FAIL: case34e message: $(cat "$SCRATCH/case34e/stdout.txt")"
+grep -q "could not pin the 'version' input, so the plain command ran mutineer 1.9.0\..*uninstall the other mutineer gem from this runner, or set 'use-bundler: true'" "$SCRATCH/case34e/stdout.txt" && ! grep -q "leave the 'version' input blank" "$SCRATCH/case34e/stdout.txt" && echo "  OK: case34e says the pin failed" || echo "  FAIL: case34e message: $(cat "$SCRATCH/case34e/stdout.txt")"
 run_pin case34f STUB_VERSION=3.0.0 STUB_IGNORE_PIN=1
 ran_with "case34f runs the plain command when the pin is not read" none
 grep -q 'unknown command' "$SCRATCH/case34f/stderr.txt" && echo "  FAIL: case34f gave the pin to the CLI" || echo "  OK: case34f gives the CLI no pin"
