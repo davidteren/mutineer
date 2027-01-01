@@ -80,6 +80,7 @@ class DaemonSeedTest < Minitest::Test
     spec = File.join(dir, "subject_spec.rb")
     File.write(spec, "RSpec.describe('s') { it('r') { File.write(#{log.inspect}, #{write}) } }\n")
     pid = fork do
+      Process.setpgid(0, 0) # lead a group, so the deadline kill reaches the mutant fork
       reply = File.open(log, "w")
       Mutineer::ChildStdout.silence
       ENV.delete("SPEC_OPTS")
