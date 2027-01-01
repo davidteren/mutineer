@@ -172,6 +172,21 @@ class PlacementProbeTest < Minitest::Test
     end
   end
 
+  # A signal or an exit that arrives in the write is not a write error: the
+  # record goes away, and the test run still stops.
+  def test_a_signal_or_an_exit_in_the_write_is_raised_again
+    [Interrupt.new("stop"), SignalException.new("TERM"), SystemExit.new(3)].each do |error|
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "record").tap { |file| File.write(file, "") }
+        raised = assert_raises(error.class) do
+          IO.stub(:sysopen, ->(*) { raise error }) { Mutineer::ReloadGuards.mark_placement(path, "l") }
+        end
+        assert_same error, raised
+        refute File.exist?(path)
+      end
+    end
+  end
+
   # R9, test the rule: each record, status and selection kind.
   def test_placement_verdict
     subject = Struct.new(:reload_hook_call).new(nil)

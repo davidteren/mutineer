@@ -357,7 +357,8 @@ module Mutineer
     # write, so the record goes away there too, and the verdict stays.
     #
     # Ignores every error, also an RSpec mock error (an `Exception`): the call
-    # is in the app's file, and an error here would look like a kill.
+    # is in the app's file, and an error here would look like a kill. A signal
+    # or an `exit` is not an error of the write, so it is raised again.
     #
     # @param path [String] the file of the placement record.
     # @param mark [String] "l" or "d".
@@ -368,12 +369,13 @@ module Mutineer
 
       ::IO.open(::IO.sysopen(path, ::IO::WRONLY | ::IO::APPEND)) { |io| io.syswrite(mark) }
       @placement = key
-    rescue ::Exception # rubocop:disable Lint/RescueException
+    rescue ::Exception => e # rubocop:disable Lint/RescueException
       begin
         ::File.unlink(path)
       rescue ::Exception # rubocop:disable Lint/RescueException
         nil
       end
+      raise e if e.is_a?(::SignalException) || e.is_a?(::SystemExit)
     end
 
     # True while a mutant file loads.
