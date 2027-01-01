@@ -4,6 +4,7 @@ require "json"
 require "optparse"
 require "yaml"
 require_relative "version"
+require_relative "mutant_id"
 
 module Mutineer
   # Prints `.mutineer.yml` `ignore:` entries for survivors in a JSON report,
@@ -139,6 +140,15 @@ module Mutineer
       rows = doc.is_a?(Hash) ? doc["survivors"] : nil
       unless rows.is_a?(Array)
         err.puts "mutineer: triage report has no survivors list"
+        return nil
+      end
+
+      # An id of another format matches nothing under `ignore:` (#677).
+      if (found = MutantId.format_problem(doc))
+        err.puts "mutineer: triage report #{path} has #{found}. This version reads only " \
+                 "id_format #{MutantId::FORMAT} (#508). Write a new report with this version: " \
+                 "mutineer run <sources> --format json --output <file>. If .mutineer.yml has a baseline " \
+                 "key for an old report, take the key out for that run."
         return nil
       end
 

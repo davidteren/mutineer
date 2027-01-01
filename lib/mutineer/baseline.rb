@@ -3,6 +3,7 @@
 require "json"
 require "set"
 require_relative "config" # for Mutineer::ConfigError
+require_relative "fs_path"
 require_relative "mutant_id"
 require_relative "project_path"
 
@@ -39,15 +40,20 @@ module Mutineer
     #                     Filled on a diff-scoped side too (#283, #286).
     #   score_drop      - the exact score fell by more than epsilon (see
     #                     #diff). nil on either side skips the check, and a
-    #                     diff-scoped run (`scoped: true`) or a partial run
-    #                     (`partial: true`) never sets it.
+    #                     diff-scoped run (`scoped: true`), a partial run
+    #                     (`partial: true`) or a selection_gap never sets it.
     #                     score_before and score_after are rounded, so a drop
     #                     can show with equal values.
     #   score_comparable - the two scores share a denominator (neither side was
-    #                     diff-scoped, the run was not partial, and both are
-    #                     non-nil), so a consumer may
-    #                     render them side by side. False means the score-drop
-    #                     check was skipped, not that it passed.
+    #                     diff-scoped, the run was not partial, its selection
+    #                     covers the baseline's, and both are non-nil), so a
+    #                     consumer may render them side by side. False means the
+    #                     score-drop check was skipped, not that it passed.
+    #   selection_gap   - why this run's operators or sources do not cover the
+    #                     baseline's, as text, or nil (#651). nil also when the
+    #                     baseline records no selection, and on a diff-scoped
+    #                     side or a partial run. A missing score does not clear
+    #                     it.
     #   regressed       - any new survivors OR a score drop.
     #   incomplete      - the run fails the completeness rule
     #                     (AggregateResult#incomplete?, #78). The CLI fails a
@@ -55,16 +61,23 @@ module Mutineer
     #                     `regressed` (exit 1).
     Delta = Data.define(:new_survivors, :fixed_survivors,
                         :score_before, :score_after, :score_drop, :score_comparable, :regressed,
-                        :unverified_survivors, :incomplete) do
+                        :unverified_survivors, :incomplete, :selection_gap) do
       # @param unverified_survivors [Array<Hash>] stored survivors this run did not decide.
       # @param incomplete [Boolean] the run fails the completeness rule.
+      # @param selection_gap [String, nil] why this run's selection does not cover the baseline's.
       # @return [void]
-      def initialize(unverified_survivors: [], incomplete: false, **) = super
+      def initialize(unverified_survivors: [], incomplete: false, selection_gap: nil, **) = super
     end
 
     # The statuses that decide a mutant. Any other current result for a stored
     # survivor leaves it unverified, not fixed.
     DECIDED = %i[killed survived ignored].freeze
+
+    # How to make a report that {.load} takes, for its two "make it again" errors.
+    NEW_BASELINE_STEPS = "Make a new baseline: run this version one time with no baseline (leave out " \
+                         "--baseline, or take the baseline key out of .mutineer.yml for that run), with " \
+                         "--no-since and --no-fail-fast, with no --only flag and no only: key, and with " \
+                         "--format json --output <new file>."
 
     # Load a prior --format json run. Raises ConfigError (NOT exit: a data class
     # must never kill the host) on a missing/unreadable file, unparseable JSON,
@@ -89,24 +102,27 @@ module Mutineer
       # baseline, every survivor outside the original diff would read as a NEW
       # regression, and its score shares no denominator with any other run.
       # Refuse loudly (exit 2 via the CLI) rather than gate unreliably.
-      if doc.dig("summary", "scoped") == true
+      summary = doc["summary"].is_a?(Hash) ? doc["summary"] : {}
+      if summary["scoped"] == true
         raise ConfigError, "#{path} was written by a --since run and covers only that diff's " \
                            "mutants; regenerate the baseline from a full run " \
                            "(use --no-since if .mutineer.yml sets since:)"
       end
-      format = doc.dig("summary", "id_format")
-      unless format == MutantId::FORMAT
-        found = if format.nil?
-                  "no summary.id_format, so Mutineer 1.x wrote it"
-                elsif format == 2
-                  "summary.id_format 2, so Mutineer 1.x wrote it"
-                else
-                  "summary.id_format #{format.inspect}"
-                end
+      # An --only or fail-fast report can leave out survivors, and each one
+      # would read as new (#652).
+      if summary["partial"] == true
+        raise ConfigError, "#{path} was written by a --fail-fast or --only run and can leave out survivors. " \
+                           "#{NEW_BASELINE_STEPS}"
+      end
+      # No report has a path with a NUL byte. File.exist? would raise on it in
+      # #diff, after all the mutants ran.
+      files = [*summary["sources"], *doc["survivors"].grep(Hash).map { |entry| entry["file"] }]
+      if files.grep(String).any? { |file| file.include?("\0") }
+        raise ConfigError, "not a Mutineer JSON report: #{path} (a file path has a NUL byte)"
+      end
+      if (found = MutantId.format_problem(doc))
         raise ConfigError, "#{path} has #{found}. This version reads only " \
-                           "id_format #{MutantId::FORMAT} (#508). Make a new baseline: run this version one time " \
-                           "with no baseline (leave out --baseline, or take the baseline key out of " \
-                           ".mutineer.yml for that run) and with --format json --output <new file>."
+                           "id_format #{MutantId::FORMAT} (#508). #{NEW_BASELINE_STEPS}"
       end
 
       new(doc)
@@ -142,6 +158,11 @@ module Mutineer
       @scoped = doc.dig("summary", "scoped") == true
       strategy = doc.dig("summary", "strategy")
       @strategy = strategy.is_a?(String) ? strategy : nil
+      # The selection of the baseline run (#651). nil when the report has none.
+      @sources, @operators = %w[sources operators].map do |key|
+        list = doc.dig("summary", key)
+        list if list.is_a?(Array) && list.all?(String)
+      end
     end
 
     # Diff a current AggregateResult against this baseline by survivor id.
@@ -180,12 +201,13 @@ module Mutineer
     # current result through the ids this run dropped as repeats of it
     # (`copies:`), and through the ids its own stored `copies` list holds
     # (#566). A stored copy id is old evidence: the source can change under it
-    # and MutantId can give a different edit the same id (a `" "` emptied
-    # yesterday, a `""` filled today). So any match other than the stored id
-    # equal to the result's own id also needs the stored `diff` to equal this
-    # result's diff (`diff_of:`), `@@` site line included. Without that
-    # evidence the link does not count, and the result reads as a new survivor
-    # (loud, never a silent pass). A line shift above the edit also breaks it.
+    # and MutantId can give a different edit the same id (a `"\ "` emptied
+    # yesterday, a string of only a line continuation filled today, #812). So
+    # any match other than the stored id equal to the result's own id also
+    # needs the stored `diff` to equal this result's diff (`diff_of:`), `@@`
+    # site line included. Without that evidence the link does not count, and
+    # the result reads as a new survivor (loud, never a silent pass). A line
+    # shift above the edit also breaks it.
     # When a stored survivor matches more than one current result, the
     # worst kind wins: a survivor, then an undecided result, then a kill or an
     # ignore. A stored edit that still survives under one id is never fixed.
@@ -193,8 +215,10 @@ module Mutineer
     # @param aggregate [Mutineer::AggregateResult] current results.
     # @param epsilon [Float] score-drop tolerance.
     # @param scoped [Boolean] current run was diff-scoped (`--since`).
-    # @param partial [Boolean] current run can omit mutants (`--only`).
+    # @param partial [Boolean] current run can omit mutants (`--only` or fail-fast).
     # @param sources [Array<String>, nil] selected source paths; nil keeps full-source semantics.
+    # @param unpaired [Array<String>] selected source paths that pairing dropped (no paired test).
+    #   Their stored survivors are `not_run`, and they are no selection gap (#651).
     # @param operators [Array<String>, nil] selected operator names; nil keeps all-operator semantics.
     # @param copies [Hash{String => Array<String>}] this run's kept id => the ids it dropped as
     #   repeats of that edit ({JobPlan.collect_jobs}, #566).
@@ -202,8 +226,8 @@ module Mutineer
     #   evidence a stored `copies` id needs. nil makes every stored `copies` link count as none.
     # @param project_root [String] root that survivor `file` paths resolve against.
     # @return [Mutineer::Baseline::Delta] delta summary.
-    def diff(aggregate, epsilon: 0.0, scoped: false, partial: false, sources: nil, operators: nil,
-             copies: {}, diff_of: nil, project_root: Dir.pwd)
+    def diff(aggregate, epsilon: 0.0, scoped: false, partial: false, sources: nil, unpaired: [],
+             operators: nil, copies: {}, diff_of: nil, project_root: Dir.pwd)
       current = aggregate.surviving_mutants
       source_keys = sources&.map { |path| ProjectPath.relative(path, project_root) }&.to_set
       operator_names = operators&.map(&:to_s)&.to_set
@@ -243,19 +267,86 @@ module Mutineer
       # via `scoped:`, or the stored baseline via its `summary.scoped` marker):
       # the denominators differ, so the scores are not comparable. A partial
       # run (`--only`) scores a part of the mutants, so its denominator differs
-      # too (#570). A run with fewer sources or operators than the baseline run
-      # is not detected (#651).
-      comparable = unscoped && !partial && !@score.nil? && !current_score.nil?
+      # too (#570). So does a run with other operators than the baseline run, or
+      # one that does not select a source of it that still exists (#651).
+      gap = unscoped && !partial ? selection_gap(source_keys, unpaired, operator_names, project_root) : nil
+      comparable = unscoped && !partial && gap.nil? && !@score.nil? && !current_score.nil?
       score_drop = comparable && score_dropped?(aggregate, epsilon)
 
       Delta.new(new_survivors: new_survivors, fixed_survivors: fixed,
                 score_before: @score, score_after: current_score,
                 score_drop: score_drop, score_comparable: comparable,
                 regressed: !new_survivors.empty? || score_drop,
-                unverified_survivors: unverified, incomplete: aggregate.incomplete?)
+                unverified_survivors: unverified, incomplete: aggregate.incomplete?,
+                selection_gap: gap)
     end
 
     private
+
+    # Why this run's selection does not cover the baseline run's, or nil when it
+    # does or when one side did not record it (#651). Another operator list
+    # makes another set of mutants. A baseline source that still exists and
+    # that this run does not select takes its mutants out of the score. So does
+    # one outside the project: this machine cannot tell if it was deleted
+    # ({#absent_status}). A deleted project file, and a source that only this run
+    # has, keep the score check. So does a source that pairing dropped: a lost
+    # test file must not turn the gate off. The scores are then over different
+    # mutants, so only a lower score shows it (#816).
+    #
+    # @param source_keys [Set<String>, nil] normalized source paths of the run.
+    # @param unpaired [Array<String>] selected source paths that pairing dropped.
+    # @param operator_names [Set<String>, nil] selected operator names.
+    # @param project_root [String] root for stored project-relative paths.
+    # @return [String, nil]
+    def selection_gap(source_keys, unpaired, operator_names, project_root)
+      return if source_keys.nil? || operator_names.nil?
+
+      if @operators && @operators.to_set != operator_names
+        before, now = [@operators, operator_names].map { |names| names.to_a.uniq.sort.join(", ") }
+        return "this run uses other operators than the baseline run (baseline: #{before}; this run: #{now})"
+      end
+
+      root = ProjectPath.root_real(project_root)
+      selected = source_keys | unpaired.map { |path| ProjectPath.relative(path, root) }
+      missing = (@sources || []).select do |stored|
+        path = disk_path(stored, root)
+        key = ProjectPath.relative(path, root)
+        !selected.include?(key) && (File.absolute_path?(key) || File.exist?(ProjectPath.absolute(path, root)))
+      end
+      return if missing.empty?
+
+      "this run does not mutate #{missing.size} source file(s) that the baseline run mutated (first: #{missing.min})"
+    end
+
+    # A stored path as it is on disk. A report writes each byte that is not
+    # UTF-8 as `\xNN` (Reporter#utf8_text), so such a file looks deleted under
+    # its stored name. A file that has the stored name itself wins. A report
+    # stores `./~foo/a.rb` as `~foo/a.rb`, which ProjectPath reads as the home
+    # directory of a user, so a project file or an unknown user gets its `./` back.
+    #
+    # @param path [String] a path from the report.
+    # @param root [String] root for stored project-relative paths.
+    # @return [String]
+    def disk_path(path, root)
+      if path.start_with?("~")
+        in_project = "./#{path}"
+        path = in_project if File.exist?(ProjectPath.absolute(in_project, root)) || !home?(path)
+      end
+      return path if File.exist?(ProjectPath.absolute(path, root))
+
+      FsPath.read(path.b.gsub(/\\x([89A-F]\h)/n) { $1.hex.chr })
+    end
+
+    # Whether the leading `~` of a path names a home directory on this machine.
+    #
+    # @param path [String] a path that starts with `~`.
+    # @return [Boolean]
+    def home?(path)
+      File.expand_path(path)
+      true
+    rescue ArgumentError
+      false
+    end
 
     # Whether the score fell by more than `epsilon` percentage points. Uses the
     # exact counts of both reports, like AggregateResult#meets_threshold?, so a
@@ -289,7 +380,7 @@ module Mutineer
     # @param project_root [String] root for stored project-relative paths.
     # @return [String, nil] `"not_run"`, `"foreign_path"`, or nil for fixed.
     def absent_status(stored, sources, operators, project_root)
-      path = stored["file"]
+      path = stored["file"] && disk_path(stored["file"].to_s, project_root)
       key = path && ProjectPath.relative(path, ProjectPath.root_real(project_root))
       foreign = key && File.absolute_path?(key)
       # A source file removed from this checkout is a fix whatever was selected.

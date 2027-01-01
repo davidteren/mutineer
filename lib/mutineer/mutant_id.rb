@@ -26,6 +26,23 @@ module Mutineer
 
     module_function
 
+    # What a JSON report says about its id format when this version cannot use
+    # its ids (#508, #677). A missing key or `2` is a 1.x report. Any other
+    # value is a format this version does not read.
+    #
+    # @param doc [Hash] parsed `--format json` report.
+    # @return [String, nil] the text after "has" in an error message, or nil for {FORMAT}.
+    def format_problem(doc)
+      summary = doc["summary"]
+      format = summary["id_format"] if summary.is_a?(Hash)
+      case format
+      when FORMAT then nil
+      when nil then "no summary.id_format, so Mutineer 1.x wrote it"
+      when 2 then "summary.id_format 2, so Mutineer 1.x wrote it"
+      else "summary.id_format #{format.inspect}"
+      end
+    end
+
     # Computes the stable id for a single mutant.
     #
     # NUL-joined so token delimiters (`||=`, spaces, `::`, `#`) can never collide
@@ -93,7 +110,7 @@ module Mutineer
     #   subjects in its file (see {.for}).
     # @return [String] a 12-character hex id in the 1.x format.
     def legacy_for(subject, mutation, source, occurrence = 0, path:, subject_ordinal: 0)
-      parts = [path, subject.qualified_name, mutation.operator, normalized_token(mutation, source), occurrence]
+      parts = [path, subject.qualified_name, mutation.operator, legacy_token(mutation, source), occurrence]
       parts << subject_ordinal if subject_ordinal.positive?
       digest(parts)
     end
@@ -109,7 +126,7 @@ module Mutineer
     #   subjects in its file (see {.for}).
     # @return [Array<String>] one 1.x id per mutation, positionally aligned.
     def legacy_for_subject(subject, source, mutations, path:, subject_ordinal: 0)
-      with_occurrences(mutations, source) do |m, occ|
+      with_occurrences(mutations, source, legacy: true) do |m, occ|
         legacy_for(subject, m, source, occ, path: path, subject_ordinal: subject_ordinal)
       end
     end
@@ -126,16 +143,17 @@ module Mutineer
     # @param source [String] the full, unmutated source for token normalization.
     # @param candidates [Array<Mutineer::Mutation>] the visit order to number.
     #   Defaults to `mutations`.
+    # @param legacy [Boolean] compare tokens in their 1.x form ({.legacy_token}).
     # @yieldparam mutation [Mutineer::Mutation] the current mutation.
     # @yieldparam occurrence [Integer] its ordinal among same-(operator, token) twins.
     # @return [Array] the block's results, in `candidates` order.
     # @raise [ArgumentError] when a mutation is missing from its candidates.
-    def with_occurrences(mutations, source, candidates: mutations)
+    def with_occurrences(mutations, source, candidates: mutations, legacy: false)
       live = {}.compare_by_identity
       mutations.each { |mutation| live[mutation] = true }
       seen = Hash.new(0)
       results = candidates.each_with_object([]) do |mutation, out|
-        key = [mutation.operator, normalized_token(mutation, source)]
+        key = [mutation.operator, legacy ? legacy_token(mutation, source) : normalized_token(mutation, source)]
         occurrence = seen[key]
         seen[key] += 1
         out << yield(mutation, occurrence) if live.key?(mutation)
@@ -158,13 +176,31 @@ module Mutineer
 
     # Extracts the exact code being mutated, whitespace-collapsed — the same
     # normalization the Reporter's `diff_for` uses for its token label.
+    # A token of only whitespace stays one space: `string_literal` empties a
+    # `" "` and fills a `""`, so the two need different ids (#688). A string of
+    # only a line continuation and a `"\ "` still share a token (#812).
     #
     # @param mutation [Mutineer::Mutation] supplies the byte range to slice.
     # @param source [String] the source to byteslice (byte offsets, never char).
-    # @return [String] the mutated token with runs of whitespace collapsed to one space.
+    # @return [String] the mutated token with runs of whitespace collapsed to one space
+    #   and, unless it is only whitespace, none at its ends.
     def normalized_token(mutation, source)
       token = source.byteslice(mutation.start_offset...mutation.end_offset)
       # On bytes, so an invalid byte in a comment inside the span cannot raise (#538).
+      collapsed = token.b.gsub(/\s+/n, " ")
+      stripped = collapsed.strip
+      (stripped.empty? ? collapsed : stripped).force_encoding(token.encoding)
+    end
+
+    # The token as 1.x hashed it: a token of only whitespace is empty (#688).
+    # Only the format-2 id reads it ({.legacy_for}).
+    #
+    # @param mutation [Mutineer::Mutation] supplies the byte range to slice.
+    # @param source [String] the source to byteslice (byte offsets, never char).
+    # @return [String] the mutated token, whitespace-collapsed and stripped.
+    def legacy_token(mutation, source)
+      token = source.byteslice(mutation.start_offset...mutation.end_offset)
+      # On bytes, as in {.normalized_token} (#538).
       token.b.gsub(/\s+/n, " ").strip.force_encoding(token.encoding)
     end
   end

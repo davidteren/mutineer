@@ -72,6 +72,8 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: fallback baseline kept"
     assert_includes out, "OK: fallback baseline rejected before running"
     assert_includes out, "OK: scoped to base.sha"
+    assert_includes out, "OK: skipped score check without a selection gap"
+    assert_includes out, "OK: skipped score check names the selection gap"
     assert_includes out, "OK: stale file NOT deleted (baseline-safe)"
     assert_includes out, "OK: rejected before running"
     assert_includes out, "OK: preflight exit sets exit-code=2" # #584

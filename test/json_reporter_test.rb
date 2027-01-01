@@ -683,6 +683,17 @@ class JsonReporterTest < Minitest::Test
     assert_equal [false, true], reports
   end
 
+  # #652: the reporter's own fail_fast is enough, so a caller that forgets the
+  # keyword cannot write a fail-fast report as a full one.
+  def test_summary_marks_a_partial_run
+    [[{}, {}, false], [{}, { partial: true }, true], [{ fail_fast: true }, {}, true]].each do |build, call, expected|
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC }, **build)
+                        .report(out: out, err: StringIO.new, format: "json", **call)
+      assert_equal expected, JSON.parse(out.string)["summary"]["partial"], [build, call].inspect
+    end
+  end
+
   # 20-D2 R15: summary.backend and summary.strategy name the path that made
   # the verdicts. Left out, both are null.
   def test_summary_names_the_backend_and_the_strategy
@@ -694,6 +705,35 @@ class JsonReporterTest < Minitest::Test
       assert summary.key?("backend")
       assert summary.key?("strategy")
       assert_equal [backend, strategy], summary.values_at("backend", "strategy")
+    end
+  end
+
+  # #651: a later --baseline run reads these to see if it covers the same code.
+  def test_summary_records_the_selection
+    [[{ sources: %w[lib/a.rb lib/b.rb], operators: %w[arithmetic] }, %w[lib/a.rb lib/b.rb], %w[arithmetic]],
+     [{}, nil, nil]].each do |given, sources, operators|
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })
+                        .report(out: out, err: StringIO.new, format: "json", **given)
+      summary = JSON.parse(out.string)["summary"]
+      assert summary.key?("sources")
+      assert summary.key?("operators")
+      assert_equal [sources, operators], summary.values_at("sources", "operators")
+    end
+  end
+
+  # #651: the cause of a skipped score check, null when the delta has none.
+  def test_baseline_block_gives_the_selection_gap
+    [nil, "this run uses other operators"].each do |gap|
+      delta = Mutineer::Baseline::Delta.new(new_survivors: [], fixed_survivors: [], score_before: 90.0,
+                                            score_after: 50.0, score_drop: false, score_comparable: false,
+                                            regressed: false, **{ selection_gap: gap }.compact)
+      out = StringIO.new
+      Mutineer::Reporter.new(Mutineer::AggregateResult.new([killed_mutant]), { FILE => SRC })
+                        .report(out: out, err: StringIO.new, format: "json", baseline: delta)
+      baseline = JSON.parse(out.string)["baseline"]
+      assert baseline.key?("selection_gap")
+      assert_equal [gap], baseline.values_at("selection_gap")
     end
   end
 

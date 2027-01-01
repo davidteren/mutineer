@@ -167,6 +167,7 @@ git commit -m "Add Mutineer baseline"
 ```
 
 Use matching sources, tests, and operators in CI.
+A report from a `--since`, `--fail-fast` or `--only` run exits 2 as a baseline.
 
 ## 7. Check only new and changed code in CI
 

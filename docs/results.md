@@ -85,7 +85,7 @@ ignore:
 | `mutineer triage REPORT.json --reason TEXT --all` | One mapping per survivor, then one per id in that survivor's `copies` |
 | `mutineer triage REPORT.json --reason TEXT --id ID` | The selected survivor and its `copies`. An id from `copies` selects that survivor's whole group. Repeat `--id` for several |
 
-`triage` edits no files. Paste its mappings under `ignore:` after every gate uses 1.7 or later.
+`triage` edits no files. A report whose `summary.id_format` is not `3` exits 2. Paste its mappings under `ignore:` after every gate uses 2.0 or later: 1.x makes other ids.
 
 An `ignore:` entry ignores only the id it names.
 If the report lists `copies`, keep an entry for each of those ids too.
@@ -111,6 +111,8 @@ A mutant id contains 12 hex characters. Its hash uses:
 | Duplicate method | Second and later same-named methods also include their position among same-named methods in the file; the first method's id stays unchanged. |
 
 Duplicate names can occur with two top-level `def index` definitions in separate DSL blocks.
+
+A string of only whitespace and an empty string have different ids (#688).
 
 | Change | Effect on ids |
 | --- | --- |
@@ -143,7 +145,7 @@ The JSON report lists the ids in `summary.unmatched_ignores`, in file order, eac
 
 | JSON field | Meaning |
 | --- | --- |
-| `summary.id_format` | `3` identifies this format. A baseline with no `summary.id_format`, or with another value, exits 2. Generate a new baseline with `--format json`, and do not pass the old file |
+| `summary.id_format` | `3` identifies this format. A baseline with no `summary.id_format`, or with another value, exits 2. Generate a new baseline with `--format json`, and do not pass the old file. `mutineer triage` refuses such a report too |
 | `summary.unmatched_ignores` | Ids of `ignore:` entries that matched no mutant in this run, old-format ids included. Under `--only`, only old-format ids that hit a mutant of the run, so an empty list does not mean every entry matched |
 
 Mutineer searches parent directories for `.mutineer.yml`. A config above the run directory triggers an ignore-id warning, except in your home directory. The warning names the correct run directory.

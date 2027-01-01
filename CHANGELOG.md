@@ -24,12 +24,15 @@ All notable changes to this project are documented here. The format is based on
    decline rule (the CHANGELOG entries of #460, #506 and #550) can name a
    later swap of the same name in that method (#680): find the mutant of each
    rewritten id with `mutineer run <sources> --dry-run` and compare it with
-   the entry's reason.
+   the entry's reason. For new `ignore:` entries, run `mutineer triage` on a
+   report that 2.0 wrote: it refuses a 1.x report with exit 2.
 3. Only after that migrate: make a new baseline with 2.0, and commit it in
    the pull request that moves to 2.0. Run it with no baseline: leave out
    `--baseline`, take the `baseline:` key out of `.mutineer.yml`, or leave
-   the Action's `baseline` input empty for that run. A run that names the
-   1.x baseline exits 2. A baseline made before `migrate` records the mutants
+   the Action's `baseline` input empty for that run. Write it with
+   `--no-since` and `--no-fail-fast`, with no `--only` flag and no `only:`
+   key in `.mutineer.yml`: 2.0 refuses a report from a `--since`, `--only` or
+   fail-fast run. A run that names the 1.x baseline exits 2. A baseline made before `migrate` records the mutants
    that the ignore list must hide.
 4. Where an empty run is expected, pass `--allow-empty`. Action users pass
    `extra-args: --allow-empty`. A `@v1` workflow stays on mutineer 1.x
@@ -77,7 +80,10 @@ All notable changes to this project are documented here. The format is based on
     with `baseline:` in `.mutineer.yml` cannot run `--fail-fast` at all: move
     the baseline to the `--baseline` flag of the gate job.
 13. A job that uses `--baseline` with `--only` no longer fails on a score
-    drop. Remove `--only` from the job if it must check the score.
+    drop. Remove `--only` from the job if it must check the score. The same
+    holds for a job with other operators than the baseline run, or one that
+    does not select a source file of it that still exists: give it the sources and operators of
+    the baseline run, or make a baseline for the job's own selection.
 14. A job that runs `mutineer matrix merge` must make each report with
     Mutineer 2.x. `matrix merge` refuses a report from 1.x with exit 2.
 
@@ -225,6 +231,20 @@ All notable changes to this project are documented here. The format is based on
   `--only` the run scores one method, so its score is no longer compared
   with the full baseline: `baseline.score_comparable` is false, the reports
   say that the score check was skipped, and a new survivor still exits 1.
+- **Breaking: `--baseline` refuses a report from an `--only` or fail-fast run
+  (#652).** Such a run can leave out survivors, and each one then read as new
+  in the next run. The JSON report now has `summary.partial`, true for these
+  runs, and a run with such a baseline exits 2 before it starts. Make the
+  baseline with `--no-since` and `--no-fail-fast`, and with no `--only` flag and no
+  `only:` key.
+- **Breaking: `--baseline` skips the score check when the run covers less than
+  the baseline (#651).** A run with other operators than the baseline run, or
+  one that does not select a source file of it that still exists, has other
+  mutants in its score. A lower score could then exit 1 with no weaker test. The score check is
+  now skipped, and each report says why (`baseline.selection_gap`). A new
+  survivor still exits 1. The JSON report now has `summary.sources` and
+  `summary.operators`. A baseline without them is compared as before. A
+  source whose paired test file is gone keeps the check, as in 1.x.
 - **Breaking: a `load_path` entry that `--test-command` cannot use exits 2 (#581).**
   Such an entry is not a directory, cannot be resolved (such as
   `~nosuchuser/lib`), or has the path separator (`:` on Linux and macOS) in
@@ -471,6 +491,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **A string of only whitespace and an empty string no longer share a mutant id (#688).**
+  `string_literal` empties `" "` and fills `""`. Both edits had the same id, so a `--baseline` run could
+  pass with a new survivor, and an `ignore:` entry for one edit could hide the other. The ids now differ.
+  The `token` of a string of only whitespace is now one space in the report. It was empty.
+  Compared with an earlier build of the `integration/v2.0` branch, two kinds of `string_literal` id change:
+  the id of a string of only whitespace, and the id of each empty string that comes after one in the same
+  method. No released version wrote ids of format 3. `mutineer migrate` still finds the 1.x ids.
+- **`mutineer triage` refuses a report with ids of another format (#677).**
+  It printed `ignore:` entries from a 1.x report, and those ids match nothing in 2.0.
+  A report whose `summary.id_format` is not `3` now exits 2, and the error names the command for a new report.
 - **With `--boot`, a file that the source requires while it loads no longer loads the original over the mutant (#782).**
   When `row.rb` requires `holder.rb`, and `holder.rb` requires `row` back, Ruby loaded the original `row.rb` over the mutant. The mutant then survived a test that catches it.
   This holds for the reload strategy, with a source that the boot file does not load.

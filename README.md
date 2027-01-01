@@ -14,7 +14,7 @@ Changes that still pass reveal possible test gaps. This is **mutation testing**.
 - **Minitest and RSpec.** Detected from test filenames; override with `--framework`.
 - **Rails support.** `--rails` boots once. A Minitest run uses the daemon by default: each worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database. RSpec does the same with a written `--daemon`. `--no-daemon` runs in-process, one mutant at a time.
 - **Focused tests.** Runs tests that reach each changed line, likely and fast tests first. Stops at the first failure by default.
-- **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs. When tests change, run a full scan (`--no-since`).
+- **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs (no `--only`) with the operators of the baseline run and each of its source files that still exists. When tests change, run a full scan (`--no-since`).
 - **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and one runtime gem dependency (`prism`).
 
 📖 **[davidteren.github.io/mutineer →](https://davidteren.github.io/mutineer/)**: overview, operators, and usage.
@@ -239,6 +239,7 @@ mutineer config cache_dir|baseline [run options]
 ```
 
 `mutineer triage REPORT.json --reason TEXT` prints `ignore:` entries and does not edit files.
+A report whose `summary.id_format` is not `3` exits 2.
 `--id ID` selects one survivor. Repeat `--id` for several. `--all` selects every survivor.
 A copy id selects that survivor and every id in its `copies`.
 Paste every entry. An entry ignores only its own id.
@@ -257,7 +258,7 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 | `--threshold FLOAT` | Exit 1 when the score is below FLOAT. Exit 3 when the run is incomplete: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted (default: 0 = off) |
 | `--since REF` | Mutate only lines changed since git `REF`, such as `origin/main` |
 | `--[no-]since-paired-tests` | With `--since`, run only the tests paired with the sources that have a mutant on a changed line (in-process and `--daemon`). Default: on for a `--since` run with no `--threshold` above 0 and no `--baseline`; `--no-since-paired-tests` runs every test. Not with `--test`, `--test-command`, `--baseline`, or `--coverage-from` on an in-process `--rails` or `--boot` run |
-| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior JSON report from a full run. Exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. |
+| `--baseline FILE` | Exit 1 for new survivors or score drops on full runs, against a prior JSON report from a full run. Exit 3 for an incomplete run. Not with `--fail-fast` (exit 2). Under `--only` the score check is skipped. A run with other operators, or one that does not select a source file of the baseline run that still exists, skips the score check. |
 | `--rails` | Boot `config/environment` once. Minitest: the daemon, `reload`, one worker per CPU. `--strategy full_reload` reloads the app for each mutant (daemon and Minitest only). `--no-daemon`, RSpec without a written `--daemon`, `--matrix` and `--coverage-from`: in-process, `redefine` unless `--strategy` is written, one worker |
 | `--boot FILE` | Require this file once before the sources. An app entry point, or a gem's `lib/<name>.rb`. `require:` files load after this file |
 | `--[no-]daemon` | Use or skip the daemon: isolated worker databases. On by default for Minitest `--rails`; RSpec needs `--daemon` written |
@@ -272,8 +273,8 @@ Full flags, defaults, and `.mutineer.yml` keys: [CLI reference](https://github.c
 | Code | Meaning |
 |------|---------|
 | `0` | No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr. |
-| `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since` or `--only`). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
-| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
+| `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since` or `--only`, one that selects the operators of the baseline run and each of its source files that still exists). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
+| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline, one whose `summary.id_format` is not 3, or one that a `--since`, `--only` or fail-fast run wrote, a `mutineer triage` report whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
 | `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, a `--capture-only` run that cannot build or save its map, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 

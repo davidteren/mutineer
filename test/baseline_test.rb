@@ -33,13 +33,15 @@ class BaselineTest < Minitest::Test
   def agg(*results) = Mutineer::AggregateResult.new(results)
 
   # A baseline doc (a prior --format json run) carrying the given survivor ids.
-  def baseline_doc(ids, score: nil, scoped: nil, id_format: Mutineer::MutantId::FORMAT, file: FILE, diff: nil)
+  def baseline_doc(ids, score: nil, scoped: nil, partial: nil, id_format: Mutineer::MutantId::FORMAT, file: FILE,
+                   diff: nil, sources: nil, operators: nil)
     {
       # An older schema version with the current id format, so Baseline.load
       # accepts the document. A saved 1.x report is not a valid baseline
       # (docs/json-schema.md).
       "schema_version" => "1.1",
-      "summary" => { "score" => score, "scoped" => scoped, "id_format" => id_format }.compact,
+      "summary" => { "score" => score, "scoped" => scoped, "partial" => partial, "id_format" => id_format,
+                     "sources" => sources, "operators" => operators }.compact,
       "survivors" => ids.map do |id|
         { "id" => id, "subject" => "Pricing#total", "file" => file, "line" => 3,
           "operator" => "comparison", "diff" => diff }.compact
@@ -68,6 +70,28 @@ class BaselineTest < Minitest::Test
     refute delta.regressed
     assert_empty delta.new_survivors
     assert_equal 1, delta.fixed_survivors.size # bbb fixed (informational)
+  end
+
+  # #688: yesterday `" "` was emptied and survived. Today the source holds `""`,
+  # and its fill survives. That is another edit, so it is a new survivor.
+  def test_filling_an_empty_string_is_new_against_an_emptied_space
+    stored = string_survivor(" ")
+    current = string_survivor("")
+    delta = Mutineer::Baseline.new(baseline_doc([stored.id])).diff(agg(current))
+
+    assert_equal [current.id], delta.new_survivors.map(&:id)
+    assert_equal [stored.id], delta.fixed_survivors.map { |h| h["id"] }
+    assert delta.regressed
+  end
+
+  # A `string_literal` survivor with its real id, on a method that returns `body`.
+  def string_survivor(body)
+    source = "class Greeter\n  def sep\n    \"#{body}\"\n  end\nend\n"
+    node = Mutineer::Parser.parse_string(source).value.statements.body.first.body.body.first
+    target = Mutineer::Subject.new(file: FILE, namespace: ["Greeter"], name: :sep, singleton: false, def_node: node)
+    mutation = Mutineer::Mutators::StringLiteral.new.mutations_for(target, source).first
+    id = Mutineer::MutantId.for(target, mutation, source, path: FILE)
+    Mutineer::Result.survived.with(subject: target, mutation: mutation, id: id)
   end
 
   def test_empty_run_does_not_report_stored_survivors_as_fixed
@@ -205,6 +229,143 @@ class BaselineTest < Minitest::Test
     assert scoped_base.diff(agg(survivor("zzz"))).regressed, "new survivors still gate"
   end
 
+  # #651: diffs a run that scores 50, with one new survivor, against a baseline
+  # that scored 90. Returns the delta. The new survivor fails each run.
+  def selection_delta(stored, run = {}, results: [Mutineer::Result.killed, survivor("new")])
+    Dir.mktmpdir do |root|
+      %w[a.rb b.rb c.rb é.rb].each { |name| File.write(File.join(root, name), "") }
+      base = Mutineer::Baseline.new(baseline_doc([], score: 90.0, **stored))
+      delta = base.diff(agg(*results), project_root: root,
+                                       **{ sources: %w[a.rb], operators: %w[arithmetic] }, **run)
+      assert_equal delta.score_comparable, delta.score_drop unless delta.score_after.nil?
+      assert_equal results.any?(&:survived?), delta.regressed, "the new-survivor check still applies"
+      delta
+    end
+  end
+
+  # #651: another operator list makes another set of mutants.
+  def test_other_operators_than_the_baseline_skip_the_score_check
+    delta = selection_delta({ sources: %w[a.rb], operators: %w[comparison arithmetic] })
+    refute delta.score_comparable
+    assert_equal "this run uses other operators than the baseline run (baseline: arithmetic, comparison; " \
+                 "this run: arithmetic)", delta.selection_gap
+
+    delta = selection_delta({ sources: %w[a.rb], operators: %w[arithmetic] }, { operators: %w[comparison arithmetic] })
+    refute delta.score_comparable
+    assert_equal "this run uses other operators than the baseline run (baseline: arithmetic; " \
+                 "this run: arithmetic, comparison)", delta.selection_gap
+  end
+
+  # #651: a baseline source that still exists and is not in this run.
+  def test_fewer_sources_than_the_baseline_skip_the_score_check
+    delta = selection_delta({ sources: %w[a.rb b.rb c.rb gone.rb], operators: %w[arithmetic] })
+    refute delta.score_comparable
+    assert_equal "this run does not mutate 2 source file(s) that the baseline run mutated (first: b.rb)",
+                 delta.selection_gap
+  end
+
+  # #651: a file outside the project can be missing because the baseline is
+  # from another machine, so it does not read as deleted.
+  def test_a_missing_baseline_source_outside_the_project_skips_the_score_check
+    delta = selection_delta({ sources: %w[a.rb /no/such/machine/b.rb], operators: %w[arithmetic] })
+    refute delta.score_comparable
+    assert_includes delta.selection_gap, "1 source file(s) that the baseline run mutated (first: /no/such/machine/b.rb)"
+  end
+
+  # #651: a report writes a byte that is not UTF-8 as \xNN, so the file is not
+  # on disk under its stored name. macOS refuses such a name, so é.rb stands
+  # in for it here, with its two bytes escaped.
+  def test_an_escaped_stored_path_names_the_file_on_disk
+    stored = { sources: ["a.rb", "\\xC3\\xA9.rb"], operators: %w[arithmetic] }
+    delta = selection_delta(stored)
+    refute delta.score_comparable
+    assert_includes delta.selection_gap, "1 source file(s) that the baseline run mutated (first: \\xC3\\xA9.rb)"
+    assert_nil selection_delta(stored, { sources: %w[a.rb é.rb] }).selection_gap
+
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "é.rb"), "")
+      base = Mutineer::Baseline.new(baseline_doc(%w[old], file: "\\xC3\\xA9.rb"))
+      delta = base.diff(agg(Mutineer::Result.killed), sources: %w[a.rb], operators: %w[comparison], project_root: root)
+      assert_equal [%w[old not_run]], unverified(delta)
+    end
+  end
+
+  # A report stores ./~foo/a.rb as ~foo/a.rb. That is no home directory (#651).
+  def test_a_stored_path_with_a_leading_tilde_is_a_project_file
+    Dir.mktmpdir do |root|
+      Dir.mkdir(File.join(root, "~no_such_user"))
+      File.write(File.join(root, "~no_such_user", "a.rb"), "")
+      file = "~no_such_user/a.rb"
+      base = Mutineer::Baseline.new(baseline_doc(%w[old], file: file, sources: [file], operators: %w[comparison]))
+      run = { operators: %w[comparison], project_root: root }
+      assert_nil base.diff(agg(Mutineer::Result.killed), sources: ["./#{file}"], **run).selection_gap
+      delta = base.diff(agg(Mutineer::Result.killed), sources: ["b.rb"], **run)
+      assert_includes delta.selection_gap, "(first: #{file})"
+      assert_equal [%w[old not_run]], unverified(delta)
+      File.delete(File.join(root, file))
+      delta = base.diff(agg(Mutineer::Result.killed), sources: ["b.rb"], **run)
+      assert_nil delta.selection_gap
+      assert_empty delta.unverified_survivors
+      assert_equal File.expand_path("~/a.rb"), File.expand_path(base.send(:disk_path, "~/a.rb", root))
+    end
+  end
+
+  def test_a_stored_file_that_is_no_string_does_not_stop_the_diff
+    delta = Mutineer::Baseline.new(baseline_doc(%w[old], file: 5)).diff(agg(Mutineer::Result.killed))
+    assert_empty delta.unverified_survivors
+  end
+
+  # The byte itself: a deleted file with such a name still counts as deleted,
+  # and a name that holds the text \xNN is that file.
+  def test_disk_path_reads_the_escape_only_when_the_stored_name_is_missing
+    base = Mutineer::Baseline.new(baseline_doc([]))
+    Dir.mktmpdir do |root|
+      assert_equal "caf\xE9.rb".b, base.send(:disk_path, "caf\\xE9.rb", root)
+      assert_equal "é\xFF.rb".b, base.send(:disk_path, "é\\xFF.rb", root)
+      assert_equal "a\\x00.rb", base.send(:disk_path, "a\\x00.rb", root)
+      assert_equal "\\x7Ea.rb", base.send(:disk_path, "\\x7Ea.rb", root)
+      File.write(File.join(root, "a\\x2Erb"), "")
+      assert_equal "a\\x2Erb", base.send(:disk_path, "a\\x2Erb", root)
+    end
+    assert_nil selection_delta({ sources: ["a.rb", "caf\\xE9.rb"], operators: %w[arithmetic] }).selection_gap
+  end
+
+  # #651: the selections that keep the score check.
+  def test_a_selection_that_covers_the_baseline_keeps_the_score_check
+    {
+      "operators in another order" => [{ sources: %w[a.rb], operators: %w[comparison arithmetic] },
+                                       { operators: %w[arithmetic comparison] }],
+      "a deleted baseline source" => [{ sources: %w[a.rb gone.rb], operators: %w[arithmetic] }, {}],
+      "a baseline source that pairing dropped" => [{ sources: %w[a.rb b.rb], operators: %w[arithmetic] },
+                                                   { unpaired: %w[b.rb] }],
+      "one more source in this run" => [{ sources: %w[a.rb], operators: %w[arithmetic] }, { sources: %w[a.rb b.rb] }],
+      "a baseline with no lists" => [{}, {}],
+      "lists of another form" => [{ sources: "b.rb", operators: [1] }, {}],
+      "a caller that gives no selection" => [{ sources: %w[b.rb], operators: %w[comparison] },
+                                             { sources: nil, operators: nil }]
+    }.each do |name, (stored, run)|
+      delta = selection_delta(stored, run)
+      assert_nil delta.selection_gap, name
+      assert delta.score_drop, name
+    end
+  end
+
+  # #651: --since and --only have their own causes; a missing score does not
+  # hide the gap.
+  def test_the_selection_gap_is_about_the_selection_only
+    stored = { sources: %w[a.rb b.rb], operators: %w[comparison] }
+    [{ partial: true }, { scoped: true }].each do |run|
+      delta = selection_delta(stored, run)
+      assert_nil delta.selection_gap, run.inspect
+      refute delta.score_comparable, run.inspect
+    end
+
+    delta = selection_delta(stored, results: [Mutineer::Result.no_coverage])
+    assert_nil delta.score_after
+    refute_nil delta.selection_gap
+    refute delta.score_comparable
+  end
+
   # An out-of-scope baseline survivor was never re-tested under a diff-scoped
   # side, so it must not be reported as fixed (empty is honest, not false).
   def test_scoped_side_reports_no_fixed_survivors
@@ -288,6 +449,18 @@ class BaselineTest < Minitest::Test
     end
   end
 
+  # Such a path raises in #diff, after all the mutants ran.
+  def test_load_refuses_a_path_with_a_nul_byte
+    [baseline_doc(%w[aaa], sources: ["lib/a\0.rb"]), baseline_doc(%w[aaa], file: "lib/a\0.rb")].each do |doc|
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "base.json")
+        File.write(path, JSON.generate(doc))
+        error = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+        assert_includes error.message, "a file path has a NUL byte"
+      end
+    end
+  end
+
   def test_load_raises_config_error_on_missing_file
     assert_raises(Errno::ENOENT) { Mutineer::Baseline.load("/no/such/baseline.json") }
   end
@@ -317,6 +490,45 @@ class BaselineTest < Minitest::Test
       err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
       assert_match(/--since run/, err.message)
       assert_match(/full run/, err.message)
+    end
+  end
+
+  # #652: a --fail-fast or --only run can leave out survivors, and each one
+  # would read as new in the next run. The way out must name both the flags and
+  # the config keys, or a project with `baseline:` set goes in a circle.
+  def test_load_refuses_a_partial_report_as_baseline
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "partial.json")
+      File.write(path, JSON.generate(baseline_doc(%w[aaa], score: 90.0, partial: true)))
+      err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+      assert_includes err.message, "#{path} was written by a --fail-fast or --only run"
+      ["take the baseline key out of .mutineer.yml", "--no-since", "--no-fail-fast", "no only: key"].each do |step|
+        assert_includes err.message, step
+      end
+    end
+  end
+
+  # Only the literal true marks a partial report, as for `scoped`. An absent
+  # key is a report from a build before #652.
+  def test_load_accepts_a_report_that_is_not_marked_partial
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "full.json")
+      [nil, false, "true"].each do |partial|
+        File.write(path, JSON.generate(baseline_doc(%w[aaa], score: 90.0, partial: partial)))
+        assert_equal 90.0, Mutineer::Baseline.load(path).score, partial.inspect
+      end
+    end
+  end
+
+  # A summary that is not a mapping once raised a TypeError.
+  def test_load_refuses_a_summary_that_is_not_a_mapping
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "list.json")
+      [[], "text", 3].each do |summary|
+        File.write(path, JSON.generate(baseline_doc([]).merge("summary" => summary)))
+        err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
+        assert_includes err.message, "has no summary.id_format", summary.inspect
+      end
     end
   end
 
@@ -387,9 +599,10 @@ class BaselineTest < Minitest::Test
       File.write(path, JSON.generate(baseline_doc(%w[old1], id_format: nil)))
       err = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
       assert_equal "#{path} has no summary.id_format, so Mutineer 1.x wrote it. This version reads only " \
-                   "id_format 3 (#508). Make a new baseline: run this version one time " \
-                   "with no baseline (leave out --baseline, or take the baseline key out of " \
-                   ".mutineer.yml for that run) and with --format json --output <new file>.", err.message
+                   "id_format 3 (#508). Make a new baseline: run this version one time with no baseline (leave out " \
+                   "--baseline, or take the baseline key out of .mutineer.yml for that run), with --no-since " \
+                   "and --no-fail-fast, with no --only flag and no only: key, and with --format json " \
+                   "--output <new file>.", err.message
     end
   end
 

@@ -76,6 +76,20 @@ class MutantIdOccurrenceTest < Minitest::Test
                                 candidates: [first, declined, second])
   end
 
+  # #688: a `" "` is no twin of a `""` in format 3. In 1.x it was one, and the
+  # 1.x numbering must stay, or `mutineer migrate` maps the wrong id.
+  def test_a_whitespace_only_string_is_a_twin_of_an_empty_string_only_in_1_x
+    source = "def seps\n  [\"\", \" \", \"\"]\nend\n"
+    subject = Mutineer::Subject.new(file: "x.rb", namespace: [], name: :seps, singleton: false,
+                                    def_node: Mutineer::Parser.parse_string(source).value.statements.body.first)
+    mutations = Mutineer::Mutators::StringLiteral.new.mutations_for(subject, source)
+
+    assert_equal [0, 0, 1], ID.with_occurrences(mutations, source) { |_item, occ| occ }
+    assert_equal [0, 1, 2], ID.with_occurrences(mutations, source, legacy: true) { |_item, occ| occ }
+    expected = mutations.each_with_index.map { |m, occ| ID.legacy_for(subject, m, source, occ, path: "lib/x.rb") }
+    assert_equal expected, ID.legacy_for_subject(subject, source, mutations, path: "lib/x.rb")
+  end
+
   def test_with_occurrences_raises_for_a_mutation_outside_its_candidates
     source = "def total(a, b)\n  a + b\nend\n"
     subject = Mutineer::Subject.new(file: "x.rb", namespace: [], name: :total, singleton: false,

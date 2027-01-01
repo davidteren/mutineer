@@ -354,6 +354,21 @@ class ReporterTest < Minitest::Test
     end
   end
 
+  # #651: a selection gap has its own line. Its text holds strings from the
+  # baseline file, so a control character is escaped.
+  def test_a_selection_gap_is_the_cause_of_the_skipped_score_check
+    gap = delta(incomplete: false).with(selection_gap: "this run uses other operators (baseline: a\eb; this run: a)")
+    %w[human html].each do |format|
+      out = StringIO.new
+      reporter([Mutineer::Result.killed]).report(out: out, err: StringIO.new, format: format, baseline: gap)
+      assert_includes out.string, "score-drop check skipped: this run uses other operators (baseline: a\\eb; " \
+                                  "this run: a). To compare scores, ", format
+      assert_includes out.string, "make a baseline for this selection", format
+      refute_includes out.string, "\e", format
+      refute_includes out.string, "scores not comparable", format
+    end
+  end
+
   # The CLI explains an empty run (see CLI.warn_empty_run), once, for every
   # format; the human report adds nothing of its own.
   def test_zero_mutations_report_is_empty

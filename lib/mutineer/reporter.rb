@@ -120,14 +120,25 @@ module Mutineer
     # together, so the run went on and a kill can be false (#722). Only the
     # JSON report records it (`summary.narrowed_clean_failed`). Left out, or
     # nil, JSON has `narrowed_clean_failed: null`.
+    # `partial` (#652) is true for an `--only` or a fail-fast run, which can
+    # leave out survivors. Only the JSON report records it (`summary.partial`),
+    # so that {Baseline.load} can refuse the report. A reporter built with
+    # `fail_fast: true` records true without the keyword.
+    # `sources` and `operators` (#651) are the selection of the run: sorted
+    # project-relative paths and operator names. Only the JSON report records
+    # them, for {Baseline#diff}. Left out, each is `null`.
     def report(out: $stdout, err: $stderr, threshold: 0.0, format: "human", output: nil,
                baseline: nil, scoped: false, unmatched_ignores: [], declined: {},
                subjects: nil, unmutated_subjects: nil, copies: {}, timing: nil,
                callback_growth: nil, verbose: false, tests_narrowed: false,
-               narrowed_clean_failed: nil, backend: nil, strategy: nil)
+               narrowed_clean_failed: nil, backend: nil, strategy: nil, partial: false,
+               sources: nil, operators: nil)
       @copies = copies || {}
       @backend = backend
       @strategy = strategy
+      @partial = partial
+      @sources = sources
+      @operators = operators
       @tests_narrowed = tests_narrowed
       @narrowed_clean_failed = narrowed_clean_failed
       @timing = timing
@@ -369,6 +380,9 @@ module Mutineer
           # covers only the changed-line mutants, so it is not comparable to a
           # full-run score; Baseline#diff reads this to skip the score-drop gate.
           scoped: scoped,
+          # Additive (2.0, #652): true when the run can leave out survivors
+          # (--only or fail-fast). Baseline.load refuses such a report.
+          partial: @partial == true || @fail_fast == true,
           # Additive (1.12, #552): true when since_paired_tests cut the test list.
           tests_narrowed: @tests_narrowed == true,
           # Additive (1.14, #728): the --since clean check's test files that failed
@@ -379,6 +393,10 @@ module Mutineer
           # caller did not say.
           backend: @backend,
           strategy: @strategy,
+          # Additive (2.0, #651): the run's source files and operator names.
+          # Baseline#diff reads them in a baseline. null when the caller did not say.
+          sources: @sources,
+          operators: @operators,
           # The id format this version writes. It is hashed into every id, so no
           # id equals a 1.x id. Baseline.load reads only this value (#508).
           id_format: MutantId::FORMAT,
@@ -857,9 +875,12 @@ module Mutineer
         score_after: delta.score_after,
         score_dropped: delta.score_drop,
         # Additive: false when the score-drop check was skipped (a nil score, a
-        # diff-scoped side, or a partial run (`--only`)), so a consumer knows not
-        # to render the two scores as a comparison.
+        # diff-scoped side, a partial run (`--only`), or a selection gap), so a
+        # consumer knows not to render the two scores as a comparison.
         score_comparable: delta.score_comparable,
+        # Additive (2.0, #651): why the run's sources or operators do not cover
+        # the baseline's, as text; null in each other case.
+        selection_gap: delta.selection_gap,
         new_survivors: delta.new_survivors.map { |r| mutant_json(r) }
                             .sort_by { |h| [h[:file], h[:line], h[:operator], h[:id].to_s] },
         fixed_survivors: delta.fixed_survivors.map do |h|
@@ -1662,9 +1683,14 @@ module Mutineer
         out.puts "score dropped #{delta.score_before}% -> #{delta.score_after}%#{hidden}"
       end
       # An OK verdict must not imply a check that never ran: say when the score
-      # comparison was skipped (a diff-scoped side, a partial run (`--only`) or a
-      # nil score). The delta does not say which, so the line names every cause.
-      unless delta.score_comparable
+      # comparison was skipped. A selection gap has its own text (#651), which
+      # holds strings from the baseline file. For a diff-scoped side, a partial
+      # run (`--only`) or a nil score the delta does not say which, so the line
+      # names each of the three.
+      if delta.selection_gap
+        out.puts "score-drop check skipped: #{printable(delta.selection_gap)}. To compare scores, run with the sources, " \
+                 "test files and operators of the baseline run, or make a baseline for this selection."
+      elsif !delta.score_comparable
         out.puts "score-drop check skipped (scores not comparable: a --since or --only run scores part of the baseline, or a score is missing)"
       end
       out.puts baseline_verdict(delta)

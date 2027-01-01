@@ -1345,14 +1345,15 @@ class CliTest < Minitest::Test
   end
 
   # Devin on #653: a stored copy id is old evidence. The baseline stored the
-  # emptying of `" "`, with string_literal's id as its copy. The source now
-  # returns `""`, and string_literal's insertion gets that same id, because
-  # MutantId hashes the whitespace-normalised original. It is a different edit,
+  # emptying of `"\ "`, with string_literal's id as its copy. The source now
+  # returns a string of only a line continuation, and string_literal's
+  # insertion gets that same id, because MutantId hashes the
+  # whitespace-normalised original (#812). It is a different edit,
   # so it must be a new survivor (exit 1), not a known one.
   def test_baseline_does_not_match_a_different_edit_through_a_stale_stored_copy
     Dir.mktmpdir("mutineer-repeat") do |dir|
       write_repeat_project(dir, b: false)
-      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('"hi"', '" "'))
+      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('"hi"') { '"\\ "' })
       run = ["run", "g.rb", "--test", "g_test.rb", "--format", "json", "--threshold", "0",
              "--operators", "literal_mutation,string_literal"]
       _, err, status = mutineer(*run, "--output", "base.json", chdir: dir)
@@ -1361,7 +1362,7 @@ class CliTest < Minitest::Test
       assert_equal 1, stored.size
       refute_nil stored[0]["copies"], "the stored survivor lists its dropped copy"
 
-      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('" "', '""'))
+      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('"\\ "') { "\"\\\n\"" })
       out, err, status = mutineer(*run, "--baseline", "base.json", chdir: dir)
       doc = JSON.parse(out)
       assert_equal stored[0]["copies"], doc["survivors"].map { |h| h["id"] }, "the premise: the ids collide"
@@ -3931,6 +3932,28 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #652: a report from a run that can leave out survivors is marked, and a
+  # later run refuses it as a baseline before any mutant runs.
+  def test_a_report_from_a_partial_run_is_refused_as_a_baseline
+    with_project do |proj|
+      run = ["run", "calculator.rb", "--test", "calculator_weak_test.rb", "--operators", "arithmetic",
+             "--format", "json"]
+      { "only.json" => ["--only", "Calculator#add"], "fast.json" => ["--fail-fast"] }.each do |file, flags|
+        _, err, status = mutineer(*run, *flags, "--output", file, chdir: proj)
+        assert_equal 0, status.exitstatus, err
+        assert_equal true, JSON.parse(File.read(File.join(proj, file)))["summary"]["partial"], file
+
+        out, err, status = mutineer(*run, "--baseline", file, chdir: proj)
+        assert_equal 2, status.exitstatus, err
+        assert_includes err, "#{file} was written by a --fail-fast or --only run"
+        assert_empty out, "no mutant ran"
+      end
+      _, err, status = mutineer(*run, "--output", "full.json", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_equal false, JSON.parse(File.read(File.join(proj, "full.json")))["summary"]["partial"]
+    end
+  end
+
   # The fixture of #570: the strong tests, with divide and modulo checked on
   # inputs that let their arithmetic mutants survive. The baseline has those
   # two survivors (score 66.7). With new_power: true the power test changes
@@ -4088,15 +4111,26 @@ class CliTest < Minitest::Test
   end
 
   # A source that pairing drops (no paired test, #381) is not run, so its stored
-  # survivor is undecided: not_run, never fixed (#283).
+  # survivor is undecided: not_run, never fixed (#283). The user did select that
+  # source, so the score check stays on (#651).
   def test_baseline_survivor_in_an_unpaired_source_is_not_run_not_fixed
     with_autopair_project do |proj|
-      File.write(File.join(proj, "lib/other.rb"), "class Other\n  def add(a, b)\n    a + b\n  end\nend\n")
+      File.write(File.join(proj, "lib/other.rb"), <<~RUBY)
+        class Other
+          def add(a, b) = a + b
+          def sub(a, b) = a - b
+          def mul(a, b) = a * b
+          def both(a, b) = a * b - a
+        end
+      RUBY
       File.write(File.join(proj, "test/other_test.rb"), <<~RUBY)
         require "minitest/autorun"
         require_relative "../lib/other"
         class OtherTest < Minitest::Test
           def test_add = assert_equal(0, Other.new.add(0, 0))
+          def test_sub = assert_equal(1, Other.new.sub(3, 2))
+          def test_mul = assert_equal(6, Other.new.mul(3, 2))
+          def test_both = assert_equal(3, Other.new.both(3, 2))
         end
       RUBY
       _, err, first = mutineer("run", "lib", "--operators", "arithmetic", "--format", "json",
@@ -4108,10 +4142,13 @@ class CliTest < Minitest::Test
       File.delete(File.join(proj, "test/other_test.rb"))
       out, err, status = mutineer("run", "lib", "--operators", "arithmetic", "--baseline", "base.json",
                                   "--format", "json", chdir: proj)
-      assert_equal 0, status.exitstatus, err
+      assert_equal 1, status.exitstatus, err
       doc = JSON.parse(out)
       assert_equal 1, doc["summary"]["unpaired_sources"]
       delta = doc.fetch("baseline")
+      assert_empty delta["new_survivors"]
+      assert_equal [true, true, nil], delta.values_at("score_comparable", "score_dropped", "selection_gap"),
+                   "a lost test file must not turn the score check off"
       assert_empty delta["fixed_survivors"]
       unverified = delta["unverified_survivors"]
       refute_empty unverified
@@ -4132,6 +4169,48 @@ class CliTest < Minitest::Test
       html = File.read(File.join(proj, "report.html"))
       assert_includes html, "<h2>Baseline comparison</h2>"
       assert_includes html, "REGRESSION vs baseline"
+    end
+  end
+
+  # #651: the baseline ran two operators, or two source files. A run with less
+  # has a lower score, and that is not a drop.
+  def test_a_run_with_a_smaller_selection_skips_the_score_check
+    Dir.mktmpdir("mutineer-selection") do |dir|
+      File.write(File.join(dir, "a.rb"), "class A\n  def sum(x)\n    x + 1\n  end\n\n  def big(x)\n    x > 1\n  end\nend\n")
+      File.write(File.join(dir, "b.rb"), "class B\n  def diff(x)\n    x - 1\n  end\nend\n")
+      File.write(File.join(dir, "all_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require_relative "a"
+        require_relative "b"
+
+        class AllTest < Minitest::Test
+          def test_sum = assert(A.new.sum(1))
+          def test_big = assert_equal([false, false, true], [0, 1, 2].map { |x| A.new.big(x) })
+          def test_diff = assert_equal(1, B.new.diff(2))
+        end
+      RUBY
+      run = lambda do |sources, operators, *rest|
+        mutineer("run", *sources, "--test", "all_test.rb", "--operators", operators, *rest, chdir: dir)
+      end
+      _, err, status = run.(%w[b.rb a.rb], "comparison,arithmetic", "--format", "json", "--output", "base.json")
+      assert_equal 0, status.exitstatus, err
+      summary = JSON.parse(File.read(File.join(dir, "base.json")))["summary"]
+      assert_equal [%w[a.rb b.rb], %w[arithmetic comparison]], summary.values_at("sources", "operators")
+
+      [[%w[a.rb b.rb], "arithmetic", "this run uses other operators than the baseline run " \
+                                     "(baseline: arithmetic, comparison; this run: arithmetic)"],
+       [%w[a.rb], "arithmetic,comparison", "this run does not mutate 1 source file(s) that the baseline run " \
+                                           "mutated (first: b.rb)"]].each do |sources, operators, gap|
+        out, err, status = run.(sources, operators, "--baseline", "base.json")
+        assert_equal 0, status.exitstatus, out + err
+        assert_includes out, "score-drop check skipped: #{gap}."
+
+        out, err, status = run.(sources, operators, "--baseline", "base.json", "--format", "json")
+        assert_equal 0, status.exitstatus, err
+        delta = JSON.parse(out)["baseline"]
+        assert_operator delta["score_after"], :<, delta["score_before"], "the premise: the score is lower"
+        assert_equal [false, false, gap], delta.values_at("score_comparable", "score_dropped", "selection_gap")
+      end
     end
   end
 
