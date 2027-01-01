@@ -793,7 +793,9 @@ module Mutineer
 
     # A written `--jobs N` above 1 on a `--rails` run that stays in-process
     # runs one worker. Say so once, with the setting that keeps the run
-    # in-process, as the user wrote it. A dry run runs no tests: no warning.
+    # in-process, as the user wrote it. For RSpec, name `--daemon`, but not with
+    # `--matrix` or `--coverage-from`: both work in-process only. A dry run
+    # runs no tests: no warning.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
@@ -812,7 +814,10 @@ module Mutineer
              when :strategy then "--strategy redefine"
              else return
              end
-      warn "[mutineer] #{config.origin(:jobs)} has no effect: this --rails run is in-process (#{word}) and runs one worker."
+      if word == "RSpec tests" && !config.matrix && !config.coverage_from
+        hint = " Pass --daemon to run RSpec in parallel workers."
+      end
+      warn "[mutineer] #{config.origin(:jobs)} has no effect: this --rails run is in-process (#{word}) and runs one worker.#{hint}"
     end
 
     # Where each setting a backend may ignore applies, for the warning.

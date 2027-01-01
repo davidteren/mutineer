@@ -4266,6 +4266,14 @@ class CliTest < Minitest::Test
       assert_equal 1, lines.size, "#{args.inspect}: #{lines.inspect}"
       assert_includes lines.first, text, args.inspect
       assert_includes lines.first, "runs one worker", args.inspect
+      hint = "Pass --daemon to run RSpec in parallel workers."
+      args.include?("rspec") ? assert_includes(lines.first, hint) : refute_includes(lines.first, "--daemon to", args.inspect)
+    end
+    # Neither of these runs RSpec on parallel daemon workers, so no --daemon step.
+    [%w[--matrix], %w[--coverage-from coverage.json]].each do |args|
+      lines = rails_jobs_warnings("--jobs", "4", "--framework", "rspec", *args)
+      assert_equal 1, lines.size, args.inspect
+      refute_includes lines.first, "--daemon", args.inspect
     end
     lines = rails_jobs_warnings(file: "daemon: false\njobs: 4\n")
     assert_equal ["[mutineer] jobs in .mutineer.yml has no effect: this --rails run is in-process " \

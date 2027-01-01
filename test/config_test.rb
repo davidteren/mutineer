@@ -1134,7 +1134,7 @@ class ConfigTest < Minitest::Test
   def test_check_full_reload_rejects_rspec_on_a_daemon_config
     config = Mutineer::Config.new(strategy: "full_reload", daemon: true, framework: "rspec")
     error = assert_raises(Mutineer::ConfigError) { config.check_full_reload! }
-    assert_equal "--strategy full_reload supports only --framework minitest", error.message
+    assert_equal "--strategy full_reload supports only --framework minitest; use --strategy reload for RSpec", error.message
   end
 
   # An RSpec run with no written daemon has no daemon: name the framework,
@@ -1142,7 +1142,7 @@ class ConfigTest < Minitest::Test
   def test_check_full_reload_rejects_rspec_before_naming_a_missing_daemon
     config = Mutineer::Config.new(strategy: "full_reload", daemon: false, framework: "rspec")
     error = assert_raises(Mutineer::ConfigError) { config.check_full_reload! }
-    assert_equal "--strategy full_reload supports only --framework minitest", error.message
+    assert_equal "--strategy full_reload supports only --framework minitest; use --strategy reload for RSpec", error.message
   end
 
   def test_config_new_sets_documented_defaults

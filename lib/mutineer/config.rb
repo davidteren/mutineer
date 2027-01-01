@@ -208,7 +208,7 @@ module Mutineer
       # Framework before daemon: an RSpec run has no daemon by default, and
       # naming --daemon would not make it valid.
       unless framework.nil? || framework == "minitest"
-        raise ConfigError, "--strategy full_reload supports only --framework minitest"
+        raise ConfigError, "--strategy full_reload supports only --framework minitest; use --strategy reload for RSpec"
       end
       return if daemon
 
