@@ -1,0 +1,39 @@
+.expectation-fit/decisions/cli-contract-and-exit-codes.md
+  s_bc809fe0bb4043::t_0fd955da515d43 13-14
+CHANGELOG.md
+  s_bc809fe0bb4043::t_29e5162e6c921a 47-48,315-331
+README.md
+  s_bc809fe0bb4043::t_fa28aa585cab6c 277-278
+STABILITY.md
+  s_bc809fe0bb4043::t_57af3aec392730 55-56,266-269
+action.yml
+  s_bc809fe0bb4043::t_d68ccfb62a2c94 153
+docs/agentic-coding.html
+  s_bc809fe0bb4043::t_0639e146213ea3 170-171
+docs/agentic-coding.md
+  s_bc809fe0bb4043::t_02ba695e079266 221-222
+docs/fragments/contract.yml
+  s_bc809fe0bb4043::t_05d4d2467db78c 19-21,34-36,49-51
+docs/index.md
+  s_bc809fe0bb4043::t_75693358b3c1f0 105-106
+docs/json-schema.md
+  s_bc809fe0bb4043::t_5ab0e787064eef 698-699
+skills/mutineer/SKILL.md
+  s_bc809fe0bb4043::t_a3dd908b9c5f37 88-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d06c38a7861216204b0a8b0b2b9765ce496e07a1",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
