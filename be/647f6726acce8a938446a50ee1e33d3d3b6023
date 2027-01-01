@@ -1,0 +1,69 @@
+.expectation-fit/decisions/json-schema-and-baseline.md
+  s_bc809fe0bb4043::t_6d0706bc00fcef 14
+CHANGELOG.md
+  s_bc809fe0bb4043::t_eeb391c8e48b73 82-85,238-244
+README.md
+  s_bc809fe0bb4043::t_1c495448c54bee 17,260,275
+STABILITY.md
+  s_bc809fe0bb4043::t_51aa1a0dad4a43 54,219,231-234
+action.yml
+  s_bc809fe0bb4043::t_80f5340e667ed6 58-60,716
+docs/agentic-coding.html
+  s_bc809fe0bb4043::t_1fd2cfabcc2eba 105,169
+docs/agentic-coding.md
+  s_bc809fe0bb4043::t_b3baa94e84817d 107,220
+docs/ci.md
+  s_bc809fe0bb4043::t_69a17c65ff3929 8,63,72
+docs/cli.md
+  s_bc809fe0bb4043::t_2234ba14e8f56f 16
+docs/comparison.md
+  s_bc809fe0bb4043::t_a1cee2d13129b8 53
+docs/fragments/contract.yml
+  s_bc809fe0bb4043::t_be127a9f920fc5 28-30
+docs/index.html
+  s_bc809fe0bb4043::t_9c7cd23f3dfdd5 187
+docs/index.md
+  s_bc809fe0bb4043::t_7e51fddb4066ef 74,104
+docs/json-schema.md
+  s_bc809fe0bb4043::t_f134cf72741789 43,110-111,678,683-684,697
+docs/rails.html
+  s_bc809fe0bb4043::t_8e78059036ed38 86
+docs/rails.md
+  s_bc809fe0bb4043::t_7c7ba8b533d4e3 42
+lib/mutineer/baseline.rb
+  s_bc809fe0bb4043::t_fb70c81ed42034 42-43,47-55,63,66,68,161-165,268-271,278-279,284-310
+lib/mutineer/cli.rb
+  s_bc809fe0bb4043::t_39e950512a721b 93-94,1475-1478,1485-1486,1506-1507
+lib/mutineer/reporter.rb
+  s_bc809fe0bb4043::t_bbdedcd0c53420 127-129,134-135,140-141,396-399,878-879,881-883,1686-1693
+skills/mutineer/SKILL.md
+  s_bc809fe0bb4043::t_b41d5060be6ac6 74,87
+test/action_harness_test.rb
+  s_bc809fe0bb4043::t_22cbe5eca5d714 75-76
+test/baseline_test.rb
+  s_bc809fe0bb4043::t_3ae99c8ae5ff5a 37,43-44,234-302
+test/cli_test.rb
+  s_bc809fe0bb4043::t_9a4b9c8ecf352b 4161-4202
+test/fixtures/action_harness.sh
+  s_bc809fe0bb4043::t_b4bc6c0ef17db2 18,158-163
+test/json_reporter_test.rb
+  s_bc809fe0bb4043::t_e1c9ccf563fbe6 711-739
+test/reporter_test.rb
+  s_bc809fe0bb4043::t_c7fdf47fa02e86 357-371
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be647f6726acce8a938446a50ee1e33d3d3b6023",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
