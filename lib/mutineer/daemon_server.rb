@@ -259,12 +259,13 @@ module Mutineer
         end
         @full_reload = cfg["strategy"] == "full_reload"
         FullReload.enable_reloading! if @full_reload
-        prepare_rspec! if @framework == "rspec"
+        prepare_rspec!(required: false) if @framework == "rspec"
         require File.expand_path(cfg["boot"]) if cfg["boot"]
         @zeitwerk_trace&.disable
         # The --require files, after the boot as in-process (Runner.execute), so
         # the coverage peek sees what they ran at load.
         Array(cfg["require_paths"]).each { |f| require File.expand_path(f) }
+        prepare_rspec! if @framework == "rspec"
         if @full_reload
           FullReload.after_boot!
           @unmanaged_sources = FullReload.unmanaged(Array(cfg["sources"]).select { |file| File.file?(file) })
@@ -788,13 +789,19 @@ module Mutineer
 
       # Install the RSpec seed hooks before the boot file and the --require
       # files load, as the in-process run does, so a seed they set is kept (#282).
+      # Those files can be what puts RSpec on $LOAD_PATH, so {#boot!} calls this
+      # again after them, and only that call fails without RSpec.
       #
+      # @param required [Boolean] false to return when RSpec cannot be loaded yet.
       # @return [void]
-      def prepare_rspec!
+      # @raise [Mutineer::FrameworkUnavailable] when required and RSpec cannot be loaded.
+      def prepare_rspec!(required: true)
         require_relative "test_runners/rspec"
         TestRunners::RSpec.require_rspec!
         ::RSpec::Core::Runner.disable_autorun!
         TestRunners::RSpecSeed.install!
+      rescue Mutineer::FrameworkUnavailable
+        raise if required
       end
 
       # Load the covering test files and run them; 0 = all passed (survived),
