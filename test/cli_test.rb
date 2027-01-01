@@ -1345,14 +1345,15 @@ class CliTest < Minitest::Test
   end
 
   # Devin on #653: a stored copy id is old evidence. The baseline stored the
-  # emptying of `" "`, with string_literal's id as its copy. The source now
-  # returns `""`, and string_literal's insertion gets that same id, because
-  # MutantId hashes the whitespace-normalised original. It is a different edit,
+  # emptying of `"\ "`, with string_literal's id as its copy. The source now
+  # returns a string of only a line continuation, and string_literal's
+  # insertion gets that same id, because MutantId hashes the
+  # whitespace-normalised original (#812). It is a different edit,
   # so it must be a new survivor (exit 1), not a known one.
   def test_baseline_does_not_match_a_different_edit_through_a_stale_stored_copy
     Dir.mktmpdir("mutineer-repeat") do |dir|
       write_repeat_project(dir, b: false)
-      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('"hi"', '" "'))
+      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('"hi"') { '"\\ "' })
       run = ["run", "g.rb", "--test", "g_test.rb", "--format", "json", "--threshold", "0",
              "--operators", "literal_mutation,string_literal"]
       _, err, status = mutineer(*run, "--output", "base.json", chdir: dir)
@@ -1361,7 +1362,7 @@ class CliTest < Minitest::Test
       assert_equal 1, stored.size
       refute_nil stored[0]["copies"], "the stored survivor lists its dropped copy"
 
-      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('" "', '""'))
+      File.write(File.join(dir, "g.rb"), File.read(File.join(dir, "g.rb")).sub('"\\ "') { "\"\\\n\"" })
       out, err, status = mutineer(*run, "--baseline", "base.json", chdir: dir)
       doc = JSON.parse(out)
       assert_equal stored[0]["copies"], doc["survivors"].map { |h| h["id"] }, "the premise: the ids collide"

@@ -70,6 +70,28 @@ class BaselineTest < Minitest::Test
     assert_equal 1, delta.fixed_survivors.size # bbb fixed (informational)
   end
 
+  # #688: yesterday `" "` was emptied and survived. Today the source holds `""`,
+  # and its fill survives. That is another edit, so it is a new survivor.
+  def test_filling_an_empty_string_is_new_against_an_emptied_space
+    stored = string_survivor(" ")
+    current = string_survivor("")
+    delta = Mutineer::Baseline.new(baseline_doc([stored.id])).diff(agg(current))
+
+    assert_equal [current.id], delta.new_survivors.map(&:id)
+    assert_equal [stored.id], delta.fixed_survivors.map { |h| h["id"] }
+    assert delta.regressed
+  end
+
+  # A `string_literal` survivor with its real id, on a method that returns `body`.
+  def string_survivor(body)
+    source = "class Greeter\n  def sep\n    \"#{body}\"\n  end\nend\n"
+    node = Mutineer::Parser.parse_string(source).value.statements.body.first.body.body.first
+    target = Mutineer::Subject.new(file: FILE, namespace: ["Greeter"], name: :sep, singleton: false, def_node: node)
+    mutation = Mutineer::Mutators::StringLiteral.new.mutations_for(target, source).first
+    id = Mutineer::MutantId.for(target, mutation, source, path: FILE)
+    Mutineer::Result.survived.with(subject: target, mutation: mutation, id: id)
+  end
+
   def test_empty_run_does_not_report_stored_survivors_as_fixed
     base = Mutineer::Baseline.new(baseline_doc(%w[aaa bbb]))
 

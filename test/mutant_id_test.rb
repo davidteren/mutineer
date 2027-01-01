@@ -193,6 +193,51 @@ class MutantIdTest < Minitest::Test
     end
   end
 
+  # The `string_literal` mutation of the one string in `source`.
+  def string_mutation(source)
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+    target = Mutineer::Subject.new(file: "x.rb", namespace: [], name: :sep, singleton: false, def_node: def_node)
+    Mutineer::Mutators::StringLiteral.new.mutations_for(target, source).first
+  end
+
+  def sep_source(body) = "def sep\n  \"#{body}\"\nend\n"
+
+  # #688: emptying `" "` and filling `""` are different edits.
+  def test_a_whitespace_only_string_and_an_empty_string_get_different_ids
+    empty = sep_source("")
+    empty_id = ID.for(subject, string_mutation(empty), empty, path: PATH)
+    [" ", "  ", "\t", "\n", " \t\n "].each do |body|
+      src = sep_source(body)
+      m = string_mutation(src)
+      assert_equal " ", ID.normalized_token(m, src), body.inspect
+      refute_equal empty_id, ID.for(subject, m, src, path: PATH), body.inspect
+    end
+    assert_equal "", ID.normalized_token(string_mutation(empty), empty)
+    words = sep_source("  two \t words ")
+    assert_equal "two words", ID.normalized_token(string_mutation(words), words)
+  end
+
+  # The 1.x id keeps its own token, or `mutineer migrate` finds no old id.
+  def test_the_1_x_id_of_a_whitespace_only_string_hashes_an_empty_token
+    formula = [PATH, "Pricing#total", "string_literal", "", 0].join("\x00")
+    expected = Digest::SHA256.hexdigest(formula)[0, 12]
+    ["", " ", "\t"].each do |body|
+      src = sep_source(body)
+      assert_equal expected, ID.legacy_for(subject, string_mutation(src), src, path: PATH), body.inspect
+    end
+  end
+
+  # #538: an invalid byte in the token raises in no id method.
+  def test_an_invalid_byte_in_the_token_does_not_raise
+    src = "a + b # \xFF \n".b.force_encoding(Encoding::UTF_8)
+    m = Mutineer::Mutation.new(start_offset: 0, end_offset: src.bytesize, replacement: "", operator: :arithmetic)
+    refute_predicate src, :valid_encoding?
+    ids = [ID.for(subject, m, src, path: PATH), *ID.for_subject(subject, src, [m], path: PATH)]
+    legacy = [ID.legacy_for(subject, m, src, path: PATH), *ID.legacy_for_subject(subject, src, [m], path: PATH)]
+    assert_equal 1, ids.uniq.size
+    assert_equal 1, legacy.uniq.size
+  end
+
   def test_edit_outside_the_subject_keeps_ids
     Dir.mktmpdir do |root|
       write(root, "lib/x.rb", "def total(a, b)\n  a + b\nend\n")

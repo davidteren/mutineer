@@ -471,6 +471,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **A string of only whitespace and an empty string no longer share a mutant id (#688).**
+  `string_literal` empties `" "` and fills `""`. Both edits had the same id, so a `--baseline` run could
+  pass with a new survivor, and an `ignore:` entry for one edit could hide the other. The ids now differ.
+  Compared with an earlier build of the `integration/v2.0` branch, two kinds of `string_literal` id change:
+  the id of a string of only whitespace, and the id of each empty string that comes after one in the same
+  method. No released version wrote ids of format 3. `mutineer migrate` still finds the 1.x ids.
 - **With `--boot`, a file that the source requires while it loads no longer loads the original over the mutant (#782).**
   When `row.rb` requires `holder.rb`, and `holder.rb` requires `row` back, Ruby loaded the original `row.rb` over the mutant. The mutant then survived a test that catches it.
   This holds for the reload strategy, with a source that the boot file does not load.

@@ -180,12 +180,13 @@ module Mutineer
     # current result through the ids this run dropped as repeats of it
     # (`copies:`), and through the ids its own stored `copies` list holds
     # (#566). A stored copy id is old evidence: the source can change under it
-    # and MutantId can give a different edit the same id (a `" "` emptied
-    # yesterday, a `""` filled today). So any match other than the stored id
-    # equal to the result's own id also needs the stored `diff` to equal this
-    # result's diff (`diff_of:`), `@@` site line included. Without that
-    # evidence the link does not count, and the result reads as a new survivor
-    # (loud, never a silent pass). A line shift above the edit also breaks it.
+    # and MutantId can give a different edit the same id (a `"\ "` emptied
+    # yesterday, a string of only a line continuation filled today, #812). So
+    # any match other than the stored id equal to the result's own id also
+    # needs the stored `diff` to equal this result's diff (`diff_of:`), `@@`
+    # site line included. Without that evidence the link does not count, and
+    # the result reads as a new survivor (loud, never a silent pass). A line
+    # shift above the edit also breaks it.
     # When a stored survivor matches more than one current result, the
     # worst kind wins: a survivor, then an undecided result, then a kill or an
     # ignore. A stored edit that still survives under one id is never fixed.

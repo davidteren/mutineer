@@ -57,6 +57,22 @@ class MigrateTest < Minitest::Test
     end
   end
 
+  # #688: the 1.x id of a `" "` mutant hashed an empty token. Migrate still finds
+  # it, also after an empty string in the same method.
+  def test_the_1_x_id_of_a_whitespace_only_string_maps_to_its_new_id
+    Dir.mktmpdir("mutineer-migrate") do |root|
+      path = File.join(root, "sep.rb")
+      File.write(path, "class Sep\n  def a\n    [\"\", \" \"]\n  end\nend\n")
+      config = Mutineer::Config.new(sources: [path], project_root: root, operators: %w[string_literal])
+      old_id = Digest::SHA256.hexdigest(["sep.rb", "Sep#a", "string_literal", "", 1].join("\x00"))[0, 12]
+      new_id = Digest::SHA256.hexdigest([3, "sep.rb", "Sep#a", "string_literal", " ", 0].join("\x00"))[0, 12]
+      current, old_to_new = Mutineer::Migrate.id_maps(config)
+      rewritten = Mutineer::Migrate.rewrite("ignore:\n  - #{old_id}\n", current, old_to_new)
+      assert_equal "ignore:\n  - #{new_id}\n", rewritten.text
+      assert_empty rewritten.unmapped
+    end
+  end
+
   # #159, #275: literal_mutation turns `0` into `1` twice, and one copy is
   # dropped. An ignore list that names both copies' ids maps with no leftovers.
   def test_both_copies_of_a_repeated_edit_stay_current

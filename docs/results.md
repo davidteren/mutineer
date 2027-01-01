@@ -112,6 +112,8 @@ A mutant id contains 12 hex characters. Its hash uses:
 
 Duplicate names can occur with two top-level `def index` definitions in separate DSL blocks.
 
+A string of only whitespace and an empty string have different ids (#688).
+
 | Change | Effect on ids |
 | --- | --- |
 | Edit outside the method | None, unless it changes a listed input |
