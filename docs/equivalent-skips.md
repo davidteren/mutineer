@@ -14,7 +14,7 @@ and the JSON report gives it in `summary.declined_by_operator`.
 For an equivalent mutant that does appear, use `# mutineer:disable-line` or an
 `ignore:` entry and record a reason. An ignore mapping contains an `id` and an
 optional `reason`; it requires Mutineer 1.7 or later everywhere the configuration
-is read. Older versions do not apply mappings and do not warn, so the named mutant
+is read, and 2.0 or later for an id from a 2.0 report. Older versions do not apply mappings and do not warn, so the named mutant
 is not ignored. `mutineer triage` prints these entries using survivor ids from a
 JSON report. Select survivors with `--id ID` (repeat it for more than one), or
 use `--all` for every survivor. Supply the reason with the required `--reason TEXT`

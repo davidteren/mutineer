@@ -55,7 +55,7 @@ Failed attempts do not prove that a mutant is equivalent. To
 suppress it, `mutineer triage .mutineer/run.json --reason TEXT --id ID` prints an
 `ignore:` entry for `.mutineer.yml`, and one entry for each id in that
 survivor's `copies`. Paste every entry. An entry ignores only its own id
-(Mutineer 1.7 or later reads it; `copies` is on reports from the version that
+(Mutineer 2.0 or later matches an id from a 2.0 report; `copies` is on reports from the version that
 lists them). See
 [Suppressing equivalent mutants](https://github.com/davidteren/mutineer/blob/main/docs/results.md#suppressing-equivalent-mutants).
 
