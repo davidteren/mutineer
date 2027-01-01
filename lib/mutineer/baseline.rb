@@ -3,6 +3,7 @@
 require "json"
 require "set"
 require_relative "config" # for Mutineer::ConfigError
+require_relative "fs_path"
 require_relative "mutant_id"
 require_relative "project_path"
 
@@ -301,13 +302,27 @@ module Mutineer
 
       root = ProjectPath.root_real(project_root)
       selected = source_keys | unpaired.map { |path| ProjectPath.relative(path, root) }
-      missing = (@sources || []).select do |path|
+      missing = (@sources || []).select do |stored|
+        path = disk_path(stored, root)
         key = ProjectPath.relative(path, root)
         !selected.include?(key) && (File.absolute_path?(key) || File.exist?(ProjectPath.absolute(path, root)))
       end
       return if missing.empty?
 
       "this run does not mutate #{missing.size} source file(s) that the baseline run mutated (first: #{missing.min})"
+    end
+
+    # A stored path as it is on disk. A report writes each byte that is not
+    # UTF-8 as `\xNN` (Reporter#utf8_text), so such a file looks deleted under
+    # its stored name. A file that has the stored name itself wins.
+    #
+    # @param path [String] a path from the report.
+    # @param root [String] root for stored project-relative paths.
+    # @return [String]
+    def disk_path(path, root)
+      return path if File.exist?(ProjectPath.absolute(path, root))
+
+      FsPath.read(path.b.gsub(/\\x(\h\h)/n) { $1.hex.chr })
     end
 
     # Whether the score fell by more than `epsilon` percentage points. Uses the
@@ -342,7 +357,7 @@ module Mutineer
     # @param project_root [String] root for stored project-relative paths.
     # @return [String, nil] `"not_run"`, `"foreign_path"`, or nil for fixed.
     def absent_status(stored, sources, operators, project_root)
-      path = stored["file"]
+      path = stored["file"] && disk_path(stored["file"], project_root)
       key = path && ProjectPath.relative(path, ProjectPath.root_real(project_root))
       foreign = key && File.absolute_path?(key)
       # A source file removed from this checkout is a fix whatever was selected.

@@ -14,7 +14,7 @@ Changes that still pass reveal possible test gaps. This is **mutation testing**.
 - **Minitest and RSpec.** Detected from test filenames; override with `--framework`.
 - **Rails support.** `--rails` boots once. A Minitest run uses the daemon by default: each worker gets its own SQLite file, PostgreSQL, or MySQL 8 test database. RSpec does the same with a written `--daemon`. `--no-daemon` runs in-process, one mutant at a time.
 - **Focused tests.** Runs tests that reach each changed line, likely and fast tests first. Stops at the first failure by default.
-- **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs with the same operators and sources. When tests change, run a full scan (`--no-since`).
+- **PR checks.** `--since origin/main` checks changed lines; `--baseline` gates new survivors, and score drops on full runs (no `--only`) with the operators of the baseline run and each of its source files that still exists. When tests change, run a full scan (`--no-since`).
 - **CI and agents.** GitHub Action, versioned JSON, stable mutant ids, clear exit codes, and one runtime gem dependency (`prism`).
 
 📖 **[davidteren.github.io/mutineer →](https://davidteren.github.io/mutineer/)**: overview, operators, and usage.

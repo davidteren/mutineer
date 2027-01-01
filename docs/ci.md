@@ -5,7 +5,7 @@ Use changed lines for faster CI checks and a saved baseline to catch regressions
 | Check | Behaviour |
 |-------|-----------|
 | Changed code | `--since REF` mutates lines changed since a Git ref. The GitHub Action defaults to the PR base. |
-| Baseline | `--baseline FILE` compares a saved JSON report and fails on new survivors or an incomplete run. A full run (`--no-since` or `since: none`, and no `--only`) with the operators and sources of the baseline run also fails on a score drop. |
+| Baseline | `--baseline FILE` compares a saved JSON report and fails on new survivors or an incomplete run. A full run (`--no-since` or `since: none`, and no `--only`) with the operators of the baseline run, and each of its source files that still exists, also fails on a score drop. Not with `--fail-fast` (exit 2). |
 
 ## Changed code only
 
@@ -62,7 +62,7 @@ Leave `only:` and `baseline:` unset in `.mutineer.yml` when you create or refres
 Use the gate’s sources, test files and operators.
 A gate run with other operators, or one that does not select a source file of the baseline run that still exists, skips the score check and says so. New survivors still fail it. It does not detect other test files (#816).
 A source whose paired test file is gone keeps the score check, so a pull request that deletes that test file fails when the score falls. The two scores are then over different mutants: the run passes when the score does not fall (#816). Stderr names such a source, and `summary.unpaired_sources` counts it.
-A report from a `--fail-fast` or `--only` run can leave out survivors, so it exits 2 as a baseline.
+A report from a `--since`, `--fail-fast` or `--only` run can leave out survivors, so it exits 2 as a baseline.
 
 ```sh
 mutineer run app/ --no-since --no-fail-fast --baseline .mutineer/baseline.json   # exit 1 on NEW survivors or a score drop, exit 3 on an incomplete run

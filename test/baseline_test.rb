@@ -272,6 +272,37 @@ class BaselineTest < Minitest::Test
     assert_includes delta.selection_gap, "1 source file(s) that the baseline run mutated (first: /no/such/machine/b.rb)"
   end
 
+  # #651: a report writes a byte that is not UTF-8 as \xNN, so the file is not
+  # on disk under its stored name. macOS refuses such a name, so b.rb stands in
+  # for it here, with an escaped dot.
+  def test_an_escaped_stored_path_names_the_file_on_disk
+    stored = { sources: ["a.rb", "b\\x2Erb"], operators: %w[arithmetic] }
+    delta = selection_delta(stored)
+    refute delta.score_comparable
+    assert_includes delta.selection_gap, "1 source file(s) that the baseline run mutated (first: b\\x2Erb)"
+    assert_nil selection_delta(stored, { sources: %w[a.rb b.rb] }).selection_gap
+
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "b.rb"), "")
+      base = Mutineer::Baseline.new(baseline_doc(%w[old], file: "b\\x2Erb"))
+      delta = base.diff(agg(Mutineer::Result.killed), sources: %w[a.rb], operators: %w[comparison], project_root: root)
+      assert_equal [%w[old not_run]], unverified(delta)
+    end
+  end
+
+  # The byte itself: a deleted file with such a name still counts as deleted,
+  # and a name that holds the text \xNN is that file.
+  def test_disk_path_reads_the_escape_only_when_the_stored_name_is_missing
+    base = Mutineer::Baseline.new(baseline_doc([]))
+    Dir.mktmpdir do |root|
+      assert_equal "caf\xE9.rb".b, base.send(:disk_path, "caf\\xE9.rb", root)
+      assert_equal "é\xFF.rb".b, base.send(:disk_path, "é\\xFF.rb", root)
+      File.write(File.join(root, "a\\x2Erb"), "")
+      assert_equal "a\\x2Erb", base.send(:disk_path, "a\\x2Erb", root)
+    end
+    assert_nil selection_delta({ sources: ["a.rb", "caf\\xE9.rb"], operators: %w[arithmetic] }).selection_gap
+  end
+
   # #651: the selections that keep the score check.
   def test_a_selection_that_covers_the_baseline_keeps_the_score_check
     {

@@ -50,7 +50,7 @@ This comparison covers Mutant 0.17.1, checked on 26 October 2026. See [Mutant's 
 |---|---|
 | Cost | MIT, free for every use; mutant charges private or commercial apps |
 | Dependencies | One runtime gem: `prism` |
-| GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors or an incomplete run. A full scan (`since: none`) with the operators and sources of the baseline run also fails on score drops |
+| GitHub Action | Tests changed pull-request lines; with `baseline:` set, fails on new survivors or an incomplete run. A full scan (`since: none`, and no `only:`) with the operators of the baseline run, and each of its source files that still exists, also fails on score drops |
 | Rails isolation | Minitest `--rails` uses the daemon by default, and RSpec uses it with a written `--daemon`. Each parallel worker gets its own test database: SQLite files, PostgreSQL, or MySQL 8 |
 | Ruby | Requires 3.4+; older apps use serial `--test-command` |
 | RSpec | `--rails` runs are in-process and serial by default. A written `--daemon` runs them in parallel. An app with more than one database runs one worker, unless its test databases are all SQLite files (Rails 7.1 or later), or `shared_databases` lists each database the tests never use (Rails 7.1 or later). |
