@@ -1263,12 +1263,16 @@ class CliTest < Minitest::Test
 
       _, err, status = mutineer(*run, "bad.json", chdir: proj)
       assert_equal 2, status.exitstatus, err
-      assert_includes err, "No such file or directory"
+      assert_includes err, "mutineer: cannot write to bad.json: no such directory"
       refute_path_exists File.join(proj, ".mutineer"), "no run started"
 
-      _, err, status = mutineer(*run, "good.json", chdir: proj)
-      assert_equal 0, status.exitstatus, err
-      assert_path_exists File.join(proj, "report.json")
+      # The run makes the cache folder, so a link into it is valid before it exists.
+      File.symlink(".mutineer/run.json", File.join(proj, "cache.json"))
+      { "cache.json" => ".mutineer/run.json", "good.json" => "report.json" }.each do |link, target|
+        _, err, status = mutineer(*run, link, chdir: proj)
+        assert_equal 0, status.exitstatus, err
+        assert_path_exists File.join(proj, target)
+      end
     end
   end
 

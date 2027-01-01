@@ -1372,7 +1372,10 @@ module Mutineer
     # @param config [Mutineer::Config] run configuration (for the cache directory).
     # @return [void]
     def self.preflight_output!(path, config)
-      dir = File.dirname(File.expand_path(path))
+      file = File.expand_path(path)
+      # The write follows a link whose target does not exist yet, so check the target.
+      file = File.expand_path(File.readlink(file), File.dirname(file)) if File.symlink?(file) && !File.exist?(file)
+      dir = File.dirname(file)
       if !File.exist?(dir) && dir == File.expand_path(config.cache_dir, config.project_root)
         return if config.dry_run && config.format != "json"
 
@@ -1383,9 +1386,6 @@ module Mutineer
           exit 2
         end
       end
-      file = File.expand_path(path)
-      # The write follows a dangling link. A link into a folder that does not exist raises here: exit 2.
-      dir = File.dirname(File.realdirpath(file)) if File.symlink?(file) && !File.exist?(file)
       reason =
         if !File.directory?(dir) then "no such directory"
         elsif !File.writable?(dir) then "directory is not writable"
