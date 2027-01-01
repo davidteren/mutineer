@@ -290,6 +290,26 @@ class BaselineTest < Minitest::Test
     end
   end
 
+  # A report stores ./~foo/a.rb as ~foo/a.rb. That is no home directory (#651).
+  def test_a_stored_path_with_a_leading_tilde_is_a_project_file
+    Dir.mktmpdir do |root|
+      Dir.mkdir(File.join(root, "~no_such_user"))
+      File.write(File.join(root, "~no_such_user", "a.rb"), "")
+      file = "~no_such_user/a.rb"
+      base = Mutineer::Baseline.new(baseline_doc(%w[old], file: file, sources: [file], operators: %w[comparison]))
+      run = { operators: %w[comparison], project_root: root }
+      assert_nil base.diff(agg(Mutineer::Result.killed), sources: ["./#{file}"], **run).selection_gap
+      delta = base.diff(agg(Mutineer::Result.killed), sources: ["b.rb"], **run)
+      assert_includes delta.selection_gap, "(first: #{file})"
+      assert_equal [%w[old not_run]], unverified(delta)
+      File.delete(File.join(root, file))
+      delta = base.diff(agg(Mutineer::Result.killed), sources: ["b.rb"], **run)
+      assert_nil delta.selection_gap
+      assert_empty delta.unverified_survivors
+      assert_equal File.expand_path("~/a.rb"), File.expand_path(base.send(:disk_path, "~/a.rb", root))
+    end
+  end
+
   # The byte itself: a deleted file with such a name still counts as deleted,
   # and a name that holds the text \xNN is that file.
   def test_disk_path_reads_the_escape_only_when_the_stored_name_is_missing
@@ -425,15 +445,13 @@ class BaselineTest < Minitest::Test
   end
 
   # Such a path raises in #diff, after all the mutants ran.
-  def test_load_refuses_a_path_that_cannot_be_expanded
-    ["lib/a\0.rb", "~no_such_user_here/a.rb"].flat_map do |file|
-      [baseline_doc(%w[aaa], sources: [file]), baseline_doc(%w[aaa], file: file)]
-    end.each do |doc|
+  def test_load_refuses_a_path_with_a_nul_byte
+    [baseline_doc(%w[aaa], sources: ["lib/a\0.rb"]), baseline_doc(%w[aaa], file: "lib/a\0.rb")].each do |doc|
       Dir.mktmpdir do |dir|
         path = File.join(dir, "base.json")
         File.write(path, JSON.generate(doc))
         error = assert_raises(Mutineer::ConfigError) { Mutineer::Baseline.load(path) }
-        assert_includes error.message, "holds a file path that cannot be read"
+        assert_includes error.message, "a file path has a NUL byte"
       end
     end
   end

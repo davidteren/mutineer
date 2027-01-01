@@ -494,6 +494,7 @@ All notable changes to this project are documented here. The format is based on
 - **A string of only whitespace and an empty string no longer share a mutant id (#688).**
   `string_literal` empties `" "` and fills `""`. Both edits had the same id, so a `--baseline` run could
   pass with a new survivor, and an `ignore:` entry for one edit could hide the other. The ids now differ.
+  The `token` of a string of only whitespace is now one space in the report. It was empty.
   Compared with an earlier build of the `integration/v2.0` branch, two kinds of `string_literal` id change:
   the id of a string of only whitespace, and the id of each empty string that comes after one in the same
   method. No released version wrote ids of format 3. `mutineer migrate` still finds the 1.x ids.

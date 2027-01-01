@@ -114,13 +114,11 @@ module Mutineer
         raise ConfigError, "#{path} was written by a --fail-fast or --only run and can leave out survivors. " \
                            "#{NEW_BASELINE_STEPS}"
       end
-      # A path that Ruby cannot expand (a NUL byte, `~` with an unknown user)
-      # would raise in #diff, after all the mutants ran.
-      begin
-        files = [*summary["sources"], *doc["survivors"].grep(Hash).map { |entry| entry["file"] }]
-        files.grep(String).each { |file| ProjectPath.absolute(file, Dir.pwd) }
-      rescue ArgumentError => e
-        raise ConfigError, "#{path} holds a file path that cannot be read (#{e.message}). #{NEW_BASELINE_STEPS}"
+      # No report has a path with a NUL byte. File.exist? would raise on it in
+      # #diff, after all the mutants ran.
+      files = [*summary["sources"], *doc["survivors"].grep(Hash).map { |entry| entry["file"] }]
+      if files.grep(String).any? { |file| file.include?("\0") }
+        raise ConfigError, "not a Mutineer JSON report: #{path} (a file path has a NUL byte)"
       end
       if (found = MutantId.format_problem(doc))
         raise ConfigError, "#{path} has #{found}. This version reads only " \
@@ -322,15 +320,32 @@ module Mutineer
 
     # A stored path as it is on disk. A report writes each byte that is not
     # UTF-8 as `\xNN` (Reporter#utf8_text), so such a file looks deleted under
-    # its stored name. A file that has the stored name itself wins.
+    # its stored name. A file that has the stored name itself wins. A report
+    # stores `./~foo/a.rb` as `~foo/a.rb`, which ProjectPath reads as the home
+    # directory of a user, so a project file or an unknown user gets its `./` back.
     #
     # @param path [String] a path from the report.
     # @param root [String] root for stored project-relative paths.
     # @return [String]
     def disk_path(path, root)
+      if path.start_with?("~")
+        in_project = "./#{path}"
+        path = in_project if File.exist?(ProjectPath.absolute(in_project, root)) || !home?(path)
+      end
       return path if File.exist?(ProjectPath.absolute(path, root))
 
       FsPath.read(path.b.gsub(/\\x([89A-F]\h)/n) { $1.hex.chr })
+    end
+
+    # Whether the leading `~` of a path names a home directory on this machine.
+    #
+    # @param path [String] a path that starts with `~`.
+    # @return [Boolean]
+    def home?(path)
+      File.expand_path(path)
+      true
+    rescue ArgumentError
+      false
     end
 
     # Whether the score fell by more than `epsilon` percentage points. Uses the

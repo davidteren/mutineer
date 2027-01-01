@@ -1484,7 +1484,7 @@ module Mutineer
                 baseline.diff(aggregate, epsilon: config.baseline_epsilon,
                               scoped: !config.since.nil?,
                               partial: partial_run,
-                              sources: sources,
+                              sources: config.sources,
                               unpaired: config.unpaired_sources,
                               operators: operators,
                               copies: extras.fetch(:copies, {}),
