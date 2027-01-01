@@ -1,0 +1,21 @@
+test/reporter_test.rb
+  s_bc809fe0bb4043::t_c6eb223cbff852 703-706
+test/runner_daemon_test.rb
+  s_bc809fe0bb4043::t_86dea3a945f662 131-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "34137e952b2615013905eb8c91441a313d81c935",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
