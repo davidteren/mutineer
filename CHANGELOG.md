@@ -10,9 +10,9 @@ All notable changes to this project are documented here. The format is based on
 
 1. On the last 1.x release, make each run free of the warnings that say
    "becomes an error in Mutineer 2.0": unknown config keys, unknown
-   operators, bad `ignore:` entries, empty runs, and a `.mutineer.yml` that
-   is not a YAML mapping (1.14.0 and earlier print that last one without the
-   phrase).
+   operators, bad `ignore:` entries, empty runs, `--baseline` with fail-fast
+   (step 12), and a `.mutineer.yml` that is not a YAML mapping (1.14.0 and
+   earlier print that last one without the phrase).
 2. Do this before the new baseline. On 2.0, run `mutineer migrate --dry-run`
    and then `mutineer migrate`, with the sources and `--operators` of a full
    run. It rewrites each 1.x id in `ignore:` to its 2.0 id. Until then each
@@ -37,9 +37,9 @@ All notable changes to this project are documented here. The format is based on
    earlier) or to such a commit SHA, with a blank `version` and no
    `use-bundler`, still installs the newest gem: set `version`, or move to
    `@v2`. 2.0 needs `@v2`. With `use-bundler: true`, your Gemfile picks the
-   version. 1.15.0 is the first version that warns about this case: a run whose
-   mutants are all in sources with no paired test exits 3; under `--since`,
-   only the mutants on changed lines count.
+   version. A run whose mutants are all in sources with no paired test also
+   exits 3; under `--since`, only the mutants on changed lines count. 1.15.0
+   is the first version whose warning says that this case fails in 2.0.
 5. In CI scripts, handle exit 3. It means the run is not trustworthy. Exit 1
    now means only that the tests are too weak.
 6. A worker database that cannot be set up stops the run with exit 3. It no

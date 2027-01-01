@@ -244,7 +244,7 @@ Issue #284 is the gate for the 2.0 release.
   Some verdicts differ between `redefine` and `reload`, so a score can change (#284).
 - **Provisioning failure moves from exit 1 to exit 3.** Documented only.
   1.8.0 does not warn about that move.
-  Today a daemon that fails to boot exits 1.
+  In 1.x a daemon that fails to boot exits 1.
   A worker database that cannot be provisioned scores those mutants as `error`.
   With `--threshold`, that run can also exit 1.
   In 2.0 a provisioning failure exits 3. Built on `integration/v2.0`.
