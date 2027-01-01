@@ -5,6 +5,12 @@ $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "minitest/autorun"
 require "mutineer"
 
+# Whether the running Ruby loads a constant operator write (`T += 1`) in a
+# method (#392). Ruby 3.4 and 4.0 do. Ruby 4.1 raises a SyntaxError (seen on
+# 4.1.0-preview2, #777). It names versions instead of compiling the line, so
+# the tests notice when a Ruby changes this.
+RUBY_LOADS_CONSTANT_OP_WRITE = RUBY_VERSION < "4.1"
+
 # A commit can start git's auto-maintenance as a detached background process.
 # In a test's temp repo it can still write into .git while Dir.mktmpdir deletes
 # the directory, which fails the test with ENOTEMPTY (#174). Turn it off for

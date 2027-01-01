@@ -4,7 +4,7 @@ require_relative "test_helper"
 require "open3"
 require "json"
 
-# Real ActiveSupport callbacks, from the Rails fixture bundle. The zero-dep
+# Real ActiveSupport callbacks, from the Rails fixture bundle. The Rails-free
 # suite stands in for these objects. This checks that stand-in against Rails'
 # own chain: a Proc skip picks up the reloaded Proc, and an independent
 # callback that names the parent's symbol does not. A class body that calls

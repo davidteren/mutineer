@@ -6,7 +6,7 @@ autoloading, ActiveRecord on SQLite, and transactional fixtures. The gem's own
 test suite is intentionally Rails-free; this app fills that gap.
 
 It has its **own isolated bundle** (`Gemfile` here) so Rails never leaks into
-Mutineer's zero-dependency gem bundle. Only the dedicated `rails-integration` CI
+Mutineer's own gem bundle. Only the dedicated `rails-integration` CI
 job — and developers who opt in — install it.
 
 ## Run it locally

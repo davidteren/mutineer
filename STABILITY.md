@@ -14,7 +14,7 @@ The latest published version is on [RubyGems](https://rubygems.org/gems/mutineer
 | Commands | `run`, `init`, `triage`, `migrate`, `matrix merge` | the command and its meaning |
 | CLI flags | the flags in `mutineer --help` | the flag and its meaning |
 | Exit codes | `0`, `1`, `2`, and `3` | which result uses which code |
-| JSON schema | `schema_version` `2.0` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`; 1.11.0 reports `1.12`; 1.12.0 reports `1.13`) | existing keys and their meaning |
+| JSON schema | `schema_version` `2.0` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`; 1.11.0 reports `1.12`; 1.12.0 reports `1.13`; 1.13.0 reports `1.14`) | existing keys and their meaning |
 | Mutant ids | `summary.id_format` `3` (published 1.8.0 reports `2`) | the same id for the same mutant |
 | Config keys | the `.mutineer.yml` keys below | the key and what a value means |
 | Action inputs | the `action.yml` inputs below | the input and its meaning |
@@ -53,7 +53,7 @@ release has them. Published gem `1.7.0` reports schema `1.8`.
 | `0` | No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr. |
 | `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since` or `--only`). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
 | `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
-| `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
+| `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, a `--capture-only` run that cannot build or save its map, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 
 Exit code 3 is new in 2.0. 1.x has no exit 3.
@@ -76,6 +76,7 @@ From 1.11.0, a `--test-command` run gets the directories in `RUBYLIB`. 1.10.0 ig
 An older version warns that the key is unknown and ignores it.
 An abbreviated flag is not part of this contract: a new flag can make a prefix ambiguous.
 `--load-path` made `--l` and `-l` ambiguous in 1.10.0; before, they meant `--list-operators`.
+`--capture-only` made `--cap` to `--capture-` ambiguous in 1.13.0; before, they meant `--capture-timeout`.
 
 `shared_databases` is new in 1.8.0.
 It is a file key with no flag.
@@ -90,9 +91,19 @@ From 2.0, a parallel `--rails --daemon` worker also scores a mutant `error` when
 An `ignore:` entry can be a mapping with an `id` and an optional `reason` from 1.7.0.
 An older version does not ignore the mutant a mapping names, and it does not warn.
 
-`format`, `strategy`, `output`, `baseline_epsilon`, `dry_run`, and
-`coverage_from` are flags only.
+`format`, `strategy`, `output`, `baseline_epsilon`, `dry_run`,
+`coverage_from`, and `capture_only` are flags only.
 They are not config keys.
+
+`--capture-only` is new in 1.13.0.
+It has no `.mutineer.yml` key.
+It saves the coverage map, runs no mutant, and writes no report.
+It ignores `--since` and captures every source.
+On success it prints `[mutineer] coverage map saved to <cache_dir>/coverage.json. No mutant ran.` on stderr and exits 0.
+It exits 3 when the capture of a test file fails (a load error, a timeout or a crash), because the map would lack the lines that file covers. It then deletes the map it saved.
+A failed clean check or a map that cannot be built or saved exits 3, and a usage error exits 2.
+1.13.0 exits 1 for these failures, and 2 for a usage error.
+An older version exits 2 with `invalid option`.
 
 `--coverage-from FILE` is new in 1.7.0.
 It has no `.mutineer.yml` key.
@@ -191,7 +202,7 @@ Issue #284 is the gate for the 2.0 release.
 - **JSON `schema_version` 2.0.** Documented only.
   No run warns about this bump.
   The schema page already says a breaking change bumps the major version.
-  1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`; 1.12.0 adds the merged kill matrix of `mutineer matrix merge` as `1.13`.
+  1.8.2 reports `schema_version` `1.9`; 1.9.0 adds `killed[]` and dry-run JSON as `1.10`; 1.10.0 adds report keys as `1.11`; 1.11.0 adds `summary.tests_narrowed` as `1.12`; 1.12.0 adds the merged kill matrix of `mutineer matrix merge` as `1.13`; 1.13.0 adds `summary.narrowed_clean_failed` as `1.14`.
   In 2.0 `matrix merge` reads 2.x reports only: a 1.x report exits 2.
 - **`--baseline` fails an incomplete run.** Documented only.
   In 1.x a `--baseline` run with no `--threshold` exits 0 when most mutants errored.
@@ -238,6 +249,8 @@ Issue #284 is the gate for the 2.0 release.
   In 2.0 a provisioning failure exits 3. Built on `integration/v2.0`.
   A written `--daemon` exits 3. The default daemon takes the one-worker fallback for a refusal of `RailsWorkerDb`, and exits 3 for a held lock, for an unexpected error, and for a failure in a mutant fork.
   A worker database that cannot be set up in a mutant fork ends the run (exit 3). It no longer scores `error` mutants.
+- **A failed `--capture-only` run and a failed clean check before the daemon fallback move from exit 1 to exit 3.** Documented only.
+  1.13.0 does not warn about that move.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581). Built on `integration/v2.0`.

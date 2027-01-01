@@ -34,7 +34,8 @@ class RedefinePathAnchorTest < Minitest::Test
     ['require_relative("sibling") { }; ProbeSibling::MARK', :mark],
     ['require_relative(*["sibling"]); ProbeSibling::MARK', :mark],
     ['require_relative "~/tilde_sib"; TildeSib::MARK', :mark],
-    ["T += 1; __dir__", :dir],
+    # Prism 2 reports this line. Ruby 4.1 cannot load a file that has it.
+    *([["T += 1; __dir__", :dir]] if RUBY_LOADS_CONSTANT_OP_WRITE),
     ["require_relative(\"sibling\"); ProbeSibling::MARK", :mark],
     ['Kernel.require_relative "sibling"; ProbeSibling::MARK', :mark],
     ["::Kernel.require_relative(\"sibling\"); ProbeSibling::MARK", :mark],
@@ -183,7 +184,7 @@ class RedefinePathAnchorTest < Minitest::Test
       wr.write(JSON.generate(probe_mode(mode)))
       wr.close
       exit!(0)
-    rescue StandardError => e
+    rescue StandardError, ScriptError => e
       wr.write(JSON.generate("ok" => false, "error" => "#{e.class}: #{e.message}\n#{e.backtrace.first(5).join("\n")}"))
       wr.close
       exit!(1)
@@ -272,7 +273,7 @@ class RedefinePathAnchorTest < Minitest::Test
       "  def probe_#{index}\n    x9k = :keep\n    #{expr}\n  end"
     end
     # An instance `require` must not catch the rewritten `require_relative`.
-    # `T += 1` is a Prism 2 parse error that Ruby still loads (#392).
+    # `T += 1` is a Prism 2 parse error that Ruby 3.4 and 4.0 load (#392).
     <<~RUBY
       class Probe339
         T = 0

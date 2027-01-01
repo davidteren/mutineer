@@ -103,7 +103,7 @@ command and keep `--order rand` out of `SPEC_OPTS`. Otherwise an order-dependent
 | `0` | No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr. |
 | `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since` or `--only`). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
 | `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline or one whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
-| `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
+| `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, a `--capture-only` run that cannot build or save its map, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 
 ## Operators
@@ -132,13 +132,13 @@ Mutineer's own code is licensed under MIT.
 | Aspect | Mutineer | Mutant 0.17 |
 |---|---|---|
 | License | MIT, for every use | Free for open source; commercial use needs a paid subscription |
-| Runtime dependencies | None (Prism + stdlib) | `parser`, `unparser`, `sorbet-runtime` and others |
+| Runtime dependencies | `prism` only (installed with Mutineer) | `parser`, `unparser`, `sorbet-runtime` and others |
 | Ruby | 3.4 and later (older app Rubies via `--test-command`) | 3.3 and later |
 | Test frameworks | Minitest and RSpec | RSpec, Minitest and Test::Unit |
 | What you mutate | Files, or one method with `--only` | Subjects named by expression |
 
 Mutant is the established tool, with a deeper operator set. Mutineer trades
-that depth for an MIT license, an empty dependency list, and a JSON contract
+that depth for an MIT license, one runtime dependency, and a JSON contract
 built for CI gates and AI agents. Checked against Mutant 0.17 on 2026-10-06.
 Full comparison:
 [comparison guide](https://github.com/davidteren/mutineer/blob/main/docs/comparison.md#mutineer-and-mutant).

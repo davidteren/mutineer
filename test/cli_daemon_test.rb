@@ -12,7 +12,7 @@ require "mutineer/cli"
 # #26/#27 Phase 2 (U8): the --daemon opt-in flag + its usage guards. Drives the real
 # binary so flag parsing + validation exit codes are exercised end to end; the two
 # usage errors fire during validation, before any daemon boots, so this stays in the
-# zero-dep suite (no fixture app bundle needed).
+# Rails-free suite (no fixture app bundle needed).
 class CliDaemonTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
   BIN  = File.join(ROOT, "bin", "mutineer")
@@ -146,6 +146,26 @@ class CliDaemonTest < Minitest::Test
       end
       assert_equal named, err.include?(hint), "#{error.class} #{config.daemon_by_default?}: #{err}"
       assert_includes err, error.message
+    end
+  end
+
+  # --matrix keeps a --rails run in-process, so its --capture-only run must
+  # stay there too: a daemon map has another cache key, and the full run
+  # would capture again. --matrix then has an effect, so no line says it is ignored.
+  def test_capture_only_keeps_the_path_that_matrix_gives_the_full_run
+    Dir.mktmpdir do |dir|
+      FileUtils.mkdir_p(File.join(dir, "config"))
+      %w[a.rb a_test.rb config/environment.rb].each { |f| File.write(File.join(dir, f), "") }
+      paths, errs = [false, true].map do |capture_only|
+        config = Mutineer::Config.resolve({ sources: ["a.rb"], tests: ["a_test.rb"], project_root: dir, rails: true,
+                                            matrix: true, capture_only: capture_only }, {})
+        _out, err = capture_io do
+          Dir.chdir(dir) { Mutineer::CLI.stub(:execute, ->(_config) {}) { Mutineer::CLI.run(config) } }
+        end
+        [[config.daemon, config.strategy, config.jobs], err]
+      end.transpose
+      assert_equal [[false, "redefine", 1]] * 2, paths
+      refute_includes errs.last, "has no effect with --capture-only"
     end
   end
 

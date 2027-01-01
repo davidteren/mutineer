@@ -14,7 +14,7 @@ unless Encoding.default_external == Encoding::UTF_8
 end
 
 # Rails-dependent daemon integration tests: they spawn a daemon under the fixture
-# app's OWN bundle, so they belong with the dogfood job, never the zero-dep suite.
+# app's OWN bundle, so they belong with the dogfood job, never the Rails-free suite.
 DAEMON_TESTS = %w[
   test/daemon_client_test.rb
   test/runner_daemon_test.rb

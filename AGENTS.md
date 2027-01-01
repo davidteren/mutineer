@@ -5,8 +5,11 @@ Conventions for any agent or contributor changing this repo. (Usage docs for
 
 ## Non-negotiables
 
-- **Zero runtime dependencies — Prism + stdlib only.** Never add a runtime gem.
-  Dev-only deps (minitest, rake, yard) are fine. Ruby **≥ 3.4** (Prism ships with it).
+- **One runtime dependency, `prism`; the rest is stdlib.** Never add another
+  runtime gem. Dev-only deps (minitest, rake, yard) are fine. Ruby **≥ 3.4**. Ruby 3.4 and
+  4.0 ship Prism as a default gem. From 4.1 a bundle has it only when it asks for it, so
+  the gemspec declares it (#777). The `--daemon` process runs in the app's bundle,
+  which can lack it, so code it loads must work without Prism.
 - **No `eval`.** Removed in 0.6.1 (supply-chain scanner flag). The redefine strategy
   `load`s a tempfile snippet instead — don't reintroduce `eval`.
 - **Least astonishment.** Names match behaviour, no hidden side effects, explicit
@@ -42,7 +45,7 @@ bundle exec ruby -Ilib -Itest test/cli_test.rb
 The full gate, for the push level:
 
 ```sh
-bundle exec rake test                          # zero-dep suite
+bundle exec rake test                          # Rails-free suite
 ruby -Ilib -e 'require "mutineer"'             # load smoke
 bundle exec rake yard:strict                    # 100% documented — see below
 ```
@@ -55,7 +58,7 @@ BUNDLE_GEMFILE=gemfiles/minitest6.gemfile bundle install
 BUNDLE_GEMFILE=gemfiles/minitest6.gemfile bundle exec rake test
 ```
 
-Ruby 3.4 and 4.0 ship Prism 1. For changes to parsing or parse errors, also
+The default `Gemfile` pins Prism 1 on Ruby 3.4 and 4.0. For changes to parsing or parse errors, also
 run the suite on Prism 2. The variable makes a skipped Prism 2 test fail:
 
 ```sh
@@ -69,7 +72,7 @@ MUTINEER_REQUIRE_PRISM_ERRORS=1 BUNDLE_GEMFILE=gemfiles/prism2.gemfile bundle ex
   or CI fails. The task reads the source and writes no files. `bundle exec rake yard`
   writes the HTML to `doc/` when you want to read it.
 - **Rails-dependent tests run via `bundle exec rake test:daemon`**, never the
-  zero-dep default. The gem's own suite stays Rails-free; `test/fixtures/rails_app`
+  Rails-free default. The gem's own suite stays Rails-free; `test/fixtures/rails_app`
   has its OWN bundle. `rake test:daemon` runs in the rails-integration CI job.
 - Subprocesses use plain `bundle exec` — never hardcode `rbenv exec` (breaks CI and
   non-rbenv users).
@@ -97,7 +100,7 @@ independent of Node and Playwright. CI runs these checks in `website browser tes
 
 ## CI gates that block merge
 
-`yard:strict` · `test` (×2 OS) · `test (minitest 6)` · `test (ruby 3.4, prism 2)` · `rails dogfood` + daemon integration · `website browser tests` · socket/gitguardian.
+`yard:strict` · `test` (Ruby 3.4 on 2 OS, 4.0 and 4.1 on Linux) · `test (minitest 6)` · `test (ruby 3.4, prism 2)` · `rails dogfood` + daemon integration · `website browser tests` · socket/gitguardian.
 
 Today branch protection on `main` requires only `test (ruby 3.4 on
 ubuntu-latest)`, `test (ruby 3.4 on macos-latest)`, `yard strict (ruby 3.4)`
@@ -212,17 +215,38 @@ to that command too: add the missing labels when you file the issue.
 
 ### Fix it in the pull request, or file an issue?
 
-An issue filed for later is not a substitute for a fix. Before you file an
-issue for something a pull request found, ask what caused it:
+An issue filed for later is not a substitute for a fix. Fix a finding in the
+pull request first. This holds for a review finding, a limit, and an older
+defect that you find. It holds when the fix is in a file the pull request
+changes, or in a sibling path of the same change (reload and redefine, daemon
+and in-process), and the fix is small: about 100 lines of code or fewer, with
+its test.
 
 - **New code in this pull request gives a silent wrong result** (a false
   survivor, a false kill, a wrong score or exit code, with no error or
-  warning): fix it in this pull request, or take that code out. Do not file
-  it for later, unless a maintainer accepts it in writing on the pull request.
-- **The defect is older than this pull request**, or the user sees an error
-  or a warning, or a maintainer accepted the limit in writing on the pull
-  request: file an issue, with its labels, and name its number in the change
-  (see "Shift-left rules" below).
+  warning): fix it in this pull request, or take that code out. This holds at
+  any size. Do not file it for later, unless a maintainer accepts it in
+  writing on the pull request.
+- **File an issue only for one of these reasons.** Name the reason in the
+  issue and in the pull request body:
+  - It needs a decision from a maintainer (a product choice, or a public
+    contract change that no item asks for).
+  - It is a breaking change or 2.0 work.
+  - It needs a measurement on real projects first.
+  - It is in an area that this pull request does not touch, or the fix is
+    larger than the size above.
+- A limit that you leave in place for one of these reasons gets an issue.
+  Name its number in the change (see "Shift-left rules" below). A limit that
+  the user sees as an error or a warning is still tracked in an issue, but
+  that is not a reason to leave a small fix undone.
+
+**Sweep the backlog you touch.** Before the review of your diff, list the
+open issues labelled `backlog` that name a file your pull request changes
+(`gh issue list --label backlog --limit 1000 --search "<file name>"`). Fix up to 3 that
+meet the rules above, one commit each. Add `Closes #N` for each, and the
+version label of the pull request. Name the ones you leave, with the reason
+for each, in the pull request body. An issue you file gets all four labels
+(see "Labels").
 
 ### After the pull request is open
 

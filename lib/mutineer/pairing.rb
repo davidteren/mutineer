@@ -156,7 +156,8 @@ module Mutineer
 
     # Adds the folders one glob names (#599). The folders of its literal head
     # (`tests/` in `tests/**/*_test.rb`) count as a path does. A later folder
-    # counts when the glob spells its name (`tests` or `{test,tests}`, not `*`)
+    # counts when the glob spells its name (`tests`, `{test,tests}` or `[t]ests`; not a segment with `*` or `?`,
+    # and not a brace that holds a slash, #750)
     # and a file of the glob sits in it, so `**/test/**` names no empty product
     # folder and `**/*_test.rb` names none.
     #

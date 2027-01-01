@@ -56,7 +56,11 @@ module Mutineer
     # run a second time (#378, #383, #384). The load assigns each of the file's
     # constants a second time, so Ruby would warn twice per constant, per
     # mutant (#364). Warnings are off for the load only, and back on before
-    # the tests run.
+    # the tests run. Just before the load it also records the source's real
+    # path in `$LOADED_FEATURES` ({.mark_loaded}), so neither a test's own
+    # `require` of the source (#742) nor a file that the source requires while
+    # it loads (#782) loads the original over the mutant. A load that raises
+    # takes the record away again.
     #
     # With a `hook_def`, the file's {.store_hook_def} call places the mutated
     # def during the load (#348). A load that never reached that call raises.
@@ -78,10 +82,12 @@ module Mutineer
       loaded = ReloadGuards.during_load(source_file, path) do
         replace(source_file) do
           verbose, $VERBOSE = $VERBOSE, nil
+          marked = mark_loaded(source_file)
           begin
-            load path
+            finished = load path
           ensure
             $VERBOSE = verbose
+            $LOADED_FEATURES.delete(real_path(source_file)) if marked && !finished
           end
         end
       end
@@ -328,6 +334,23 @@ module Mutineer
       File.realpath(file)
     rescue SystemCallError
       File.expand_path(file)
+    end
+
+    # Records a source file as loaded, so a later `require` of it does nothing.
+    # A mutant loads from a hidden file beside its source, so Ruby does not record
+    # the source's own path. A test that requires the source itself would then
+    # load the original over the mutant (#742, #782). A mutant's child process
+    # calls this, and so does the booted parent of a redefine run, for a source that
+    # is already defined ({Isolation.ensure_source_loaded}).
+    #
+    # @param source_file [String] the source's path
+    # @return [Boolean] false when Ruby already had the path.
+    def self.mark_loaded(source_file)
+      path = real_path(source_file)
+      return false if $LOADED_FEATURES.include?(path)
+
+      $LOADED_FEATURES << path
+      true
     end
   end
 end

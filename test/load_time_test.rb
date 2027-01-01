@@ -62,13 +62,17 @@ class LoadTimeTest < Minitest::Test
   # #589: `ALL = [price(3)]` runs `price` while the class loads. A mutant
   # that removes the whole `base *= 2 if double` changes a statement that ran
   # at load, so it is ran_at_load (it was survived), under both strategies.
-  # Reload with a strong test still kills it; the weak test shows the mark.
+  # Reload with a strong test still kills it (the `base - 0` mutant of the
+  # `base + 0` line keeps the mark, as it gives the same value); the weak
+  # test shows the mark for both.
   def test_a_mutant_of_a_whole_conditional_statement_that_ran_at_load
     results, score = run_load_time("lib/load_conditional.rb", "test/load_conditional_test.rb", strategy: "redefine")
     assert_equal [%w[Cond.price ran_at_load]] * 2, results
     assert_nil score
     results, = run_load_time("lib/load_conditional.rb", "test/load_conditional_weak_test.rb", strategy: "reload")
     assert_equal [%w[Cond.price ran_at_load]] * 2, results
+    results, = run_load_time("lib/load_conditional.rb", "test/load_conditional_test.rb", strategy: "reload")
+    assert_equal [%w[Cond.price ran_at_load], %w[Cond.price killed]], results
   end
 
   def test_standalone_redefine_reports_ran_at_load_not_survived
@@ -158,7 +162,7 @@ class LoadTimeTest < Minitest::Test
                                         "run", "lib/shelf.rb", "--test", "test/shelf_test.rb", "--strategy", "redefine",
                                         "--format", "json", "--threshold", "50", "--cache-dir", cache, chdir: ROOT)
       assert_equal 0, status.exitstatus, err
-      assert_includes err, "[mutineer] 2 of the 6 mutants mutineer tried to score were not run or were classed as " \
+      assert_includes err, "[mutineer] 2 of the 6 mutants mutineer tried to score were not run or not placed, or were classed as " \
                            "ran at load (2 ran at load of which 2 survived their tests; 33.3%, limit 10%)."
       summary = JSON.parse(out)["summary"]
       assert_equal [2, 2, 50.0], summary.values_at("ran_at_load", "ran_at_load_tested", "score")

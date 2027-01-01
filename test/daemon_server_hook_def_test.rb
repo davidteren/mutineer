@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require "json"
+require "tmpdir"
 require "mutineer/daemon_server"
 require "mutineer/isolation"
 require "mutineer/job_plan"
@@ -153,5 +154,22 @@ class DaemonServerHookDefTest < Minitest::Test
       ConcernProduct.new.doubled(2) == 4 ? 0 : 1
     end
     assert_predicate result, :error?, "a retained method handle must not let the original body score survived"
+  end
+
+  # #742: the daemon child loads the mutant through ConcernBlocks.load_mutant,
+  # so a test's own `require` of the source leaves the mutant in place.
+  def test_apply_payload_records_the_source_as_loaded
+    Dir.mktmpdir("mutineer-742") do |dir|
+      path = File.join(dir, "daemon_loaded_source.rb")
+      File.write(path, "module DaemonLoaded742; def self.value = :original; end\n")
+      sent = JSON.parse(JSON.generate("code" => "module DaemonLoaded742; def self.value = :mutant; end\n",
+                                      "source_file" => path))
+      result = Mutineer::Isolation.run do
+        Mutineer::DaemonServer.send(:apply_payload, sent)
+        require(path) == false && DaemonLoaded742.value == :mutant &&
+          $LOADED_FEATURES.count(File.realpath(path)) == 1 ? 0 : 1
+      end
+      assert_predicate result, :survived?, "require of the source must not load the original"
+    end
   end
 end
