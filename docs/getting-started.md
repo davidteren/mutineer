@@ -135,7 +135,7 @@ An app with more than one database runs one worker, unless its test databases ar
 A mutant scores `error` if a shared database runs SQL during its tests or a connection pool for it stays connected afterward, even if the app opened the connection at boot.
 On Rails 7.0, every parallel mutant scores `error` with this setting.
 
-MySQL older than 8.0, SQLite in memory, and a database the daemon cannot copy print one warning and run one daemon worker on the test database itself; MariaDB, MySQL 9 or later, and an unreadable version warn and continue. Pass `--daemon` to stop the run instead of that fallback, or `--no-daemon` to choose the in-process path:
+MySQL older than 8.0, SQLite in memory, and a database the daemon cannot copy print one warning and run one daemon worker on the test database itself, when the daemon is the default (Minitest); MariaDB, MySQL 9 or later, and an unreadable version warn and continue. A written `--daemon`, which RSpec needs, stops the run with exit 3 instead of that fallback. Pass `--daemon` if you want that stop, or `--no-daemon` to choose the in-process path:
 
 ```sh
 RAILS_ENV=test bundle exec mutineer run app/models --rails --no-daemon

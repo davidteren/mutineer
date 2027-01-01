@@ -126,7 +126,9 @@ A 1.x gem, from the `version` input or from the Gemfile with `use-bundler`,
 stops the step with exit 2, and the error names the `@v1` Action to use.
 On a self-hosted runner, the Action pins the newest installed 2.x gem that
 fits `version` (issue #693). When it cannot pin, the plain command runs the
-newest installed gem, which can be a newer gem than `version` names.
+newest installed gem, which can be a newer gem than `version` names. If that
+gem is a 1.x gem, the step stops: uninstall it from the runner, or set
+`use-bundler: true` with a Gemfile that pins a 2.x gem.
 When the Action cannot read the gem version, it warns and the step runs. One
 case stops with exit 2 instead: a baseline with a `format` other than JSON
 (issue #568).
@@ -172,9 +174,8 @@ Issue #284 is the gate for the 2.0 release.
   A `--since` run whose sources hold no mutant fails.
   A run whose mutants are all in sources with no paired test exits 3, also under `--since`, where only the changed lines count.
   1.15.0 warns when each mutant is in a source with no paired test and `--allow-empty` is not set.
-- **Exit code 3.** Documented only, except for that one case.
+- **Exit code 3.** Documented only, except for the 1.15.0 warning in the item above.
   1.x has no exit 3.
-  1.15.0 warns when each mutant is in a source with no paired test and `--allow-empty` is not set.
   In 2.0 an untrustworthy run exits 3. Built on `integration/v2.0`.
   Exit 1 stays the code for tests that are too weak.
   The exit-code table above is the 2.0 rule.
