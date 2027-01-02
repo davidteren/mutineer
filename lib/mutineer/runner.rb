@@ -108,6 +108,7 @@ module Mutineer
       # The ensure below reads these. Set them before anything that can raise.
       filter_owned = false
       urls_owned = false
+      own_coverage = false
       previous_parallel_workers = ENV["PARALLEL_WORKERS"]
       # Before boot, coverage or a daemon. The ensure below puts PARALLEL_WORKERS back (#397).
       config.check_macro_operators!
@@ -373,6 +374,8 @@ module Mutineer
       extras[:timing] = timing
       [AggregateResult.new(results + ignored_results), source_map, extras]
     ensure
+      # A boot, a require: file or a map build that raised leaves it running.
+      Coverage.suspend if own_coverage && Coverage.running?
       ReloadGuards.callback_growth_log = nil
       File.delete(growth_log) if growth_log && File.exist?(growth_log)
       # A caller that set PARALLEL_WORKERS keeps that value after the run.

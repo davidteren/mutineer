@@ -13,8 +13,8 @@ threshold_action: >-
 exit_code_action: >-
   The exit code returned by mutineer: 0 for a pass; 1 for a below-threshold
   score or a baseline regression; 2 for a usage or config error, including a
-  missing --boot or require: file, an unknown operator or config key, or a bad
-  ignore: entry; 3 for a run that is not trustworthy: a red unmutated suite, a
+  missing --boot or require: file that the run needs, an unknown operator or
+  config key, or a bad ignore: entry; 3 for a run that is not trustworthy: a red unmutated suite, a
   file load failure, a daemon or worker database failure, a --capture-only run
   that cannot build or save its map, another run that owns the files, a system
   or argument error in the middle of a run, an unexpected error, an empty run without
@@ -33,7 +33,7 @@ exit_codes:
     meaning: >-
       Usage or config error, including a mistyped flag, a bad path that
       Mutineer finds before the run starts, a missing `--boot` or
-      `require:` file, an unreadable baseline, one
+      `require:` file that the run needs, an unreadable baseline, one
       whose `summary.id_format` is not 3, or one that a `--since`, `--only` or
       fail-fast run wrote, a `mutineer triage` report whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in
       `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that
