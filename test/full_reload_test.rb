@@ -321,6 +321,21 @@ class FullReloadTest < Minitest::Test
     assert_equal({ old: true, custom: true, named: false, temporary: true, singleton: false, fresh: false }, after)
   end
 
+  # A source file with an encoding comment gives its constants that encoding.
+  def test_a_reload_accepts_a_constant_name_in_another_encoding
+    encodings = [Encoding::ISO_8859_1, Encoding::IBM437, Encoding::UTF_8]
+    kept = in_fork do
+      encodings.map do |encoding|
+        name = "FullReloadFactur\u00E9".encode(encoding)
+        mod = Object.const_set(name, Class.new)
+        with_rails { Mutineer::FullReload.reload! }
+        [Mutineer::FullReload.permanent_name(mod) == name, Mutineer::FullReload.nameless_before_reload?(mod)]
+      end
+    end
+
+    assert_equal [[true, false]] * encodings.size, kept
+  end
+
   # An app can read `Class#subclasses` after the reload.
   def test_the_snapshot_keeps_no_old_class_alive
     left = in_fork do
@@ -358,9 +373,21 @@ class FullReloadTest < Minitest::Test
         with_rails(cpath: false) { Mutineer::FullReload.unmanaged([path]) }
       end
     end
+    older = in_fork do
+      Dir.mktmpdir do |dir|
+        paths = %w[app lib].map do |root|
+          Dir.mkdir(File.join(dir, root))
+          File.join(dir, root, "old.rb").tap { |path| File.write(path, "module X; end\n") }
+        end
+        with_rails(cpath: false, dirs: [File.join(dir, "app")]) do
+          paths.map { |path| Mutineer::FullReload.leaves_alone?(path) }
+        end
+      end
+    end
 
     assert_equal %w[broken.rb skipped.rb], listed.sort
     assert_empty silent
+    assert_equal [false, true], older, "an older Zeitwerk still knows its root directories"
   end
 
   def test_after_boot_refuses_when_reloading_is_off
@@ -446,8 +473,9 @@ class FullReloadTest < Minitest::Test
     [outcome, hits, detail]
   end
 
-  def with_rails(cache_classes: false, reload: nil, load_file: nil, cpath: nil)
+  def with_rails(cache_classes: false, reload: nil, load_file: nil, cpath: nil, dirs: nil)
     loader = Object.new
+    loader.define_singleton_method(:dirs) { dirs } if dirs
     loader.define_singleton_method(:load_file) { |path| load_file.call(path) } if load_file
     if cpath == false
       # An older Zeitwerk: no cpath_expected_at.

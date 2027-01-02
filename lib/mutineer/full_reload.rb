@@ -102,11 +102,19 @@ module Mutineer
       end
 
       # True when the app's reload does not load `path` again ({.unmanaged}).
+      # An older Zeitwerk, which cannot say, is asked for its root directories:
+      # a file outside them is not loaded again.
       #
       # @param path [String] an absolute source path.
       # @return [Boolean]
       def leaves_alone?(path)
-        rails_app? && unmanaged([path]).any?
+        return false unless rails_app?
+
+        loader = Rails.autoloaders.main
+        return unmanaged([path]).any? if loader.respond_to?(:cpath_expected_at)
+
+        real = File.realpath(path)
+        loader.dirs.none? { |dir| real.start_with?("#{File.realpath(dir)}/") }
       end
 
       # Reload and eager load the app. With a mutant, Ruby gets its compiled
@@ -124,7 +132,7 @@ module Mutineer
       # @raise [RuntimeError] when the reload never loaded the mutant.
       # @raise [StandardError] when a clean reload cannot load an autoload-only source.
       def reload!(source_file = nil, mutant_path = nil, autoload_sources: nil)
-        # Only a coverage capture asks for it, and the walk costs time in each fork.
+        # Only a coverage capture reads it. A mutant fork skips the walk.
         @nameless_before = (nameless_modules unless source_file)
         self.hits = 0
         self.target = if source_file
@@ -163,12 +171,14 @@ module Mutineer
       # constant of a class with no name is `#<Class:0x...>::Result`, and
       # `Module#set_temporary_name` gives any text that is not a constant path.
       # The method is unbound, because an app class can define its own `name`.
+      # The pattern has no `\p{...}`: that fixes it to UTF-8, and it then raises
+      # for a name from a source file in another encoding.
       #
       # @param mod [Module]
       # @return [String, nil]
       def permanent_name(mod)
         name = Module.instance_method(:name).bind_call(mod)
-        name if name&.match?(/\A\p{Upper}[[:word:]]*(::\p{Upper}[[:word:]]*)*\z/)
+        name if name&.match?(/\A[[:upper:]][[:word:][:^ascii:]]*(::[[:upper:]][[:word:][:^ascii:]]*)*\z/)
       end
 
       # True when `path` is the source `real` names. Equal strings match
