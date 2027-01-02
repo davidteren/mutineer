@@ -104,8 +104,9 @@ All notable changes to this project are documented here. The format is based on
   mutants can be `no_coverage`: set that reference in `config.to_prepare`, or
   run without `--strategy full_reload` to compare (#668). A test that calls a
   source's method on a module with no name that the reload does not build again
-  (a gem or boot code made it) loses real credit for the whole file: compare the
-  same way.
+  (a gem or boot code made it) loses real credit for the whole file, and it does
+  not run for the file's macro mutants, so one can be a false `survived`: compare
+  the same way.
   On Fizzy the reload adds about 0.5 seconds to each fork, and each
   coverage capture reloads once. A line the reload runs again still has no
   verdict. A method or a class-body macro behind a guard the reload does not
