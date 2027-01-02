@@ -2538,6 +2538,37 @@ class DaemonBackendContractTest < Minitest::Test
     end
   end
 
+  # A test that ran old code through a stored block prints no stale-reach line,
+  # so the warning must not send the reader to one (#668).
+  def test_the_empty_full_reload_map_warning_names_a_line_above_only_when_one_is_printed
+    with_jobs do |_jobs, config, _source_map|
+      config.strategy = "full_reload"
+      config.daemon = true
+      source = config.sources.first
+      warning = lambda do |reach|
+        reply = { "map" => {}, "failed_test_files" => [], "stale_reach" => reach }
+        client = Object.new
+        client.define_singleton_method(:coverage) { reply }
+        client.define_singleton_method(:unmanaged_sources) { [] }
+        _out, err = capture_io { Mutineer::DaemonBackend.send(:coverage_map_from_client, client, config) }
+        err
+      end
+
+      [{}, nil].each do |none|
+        err = warning.call(none)
+        refute_includes err, "line above"
+        refute_includes err, "through a class from before the reload"
+        assert_includes err, "such as a stored block (#668). Set that reference in config.to_prepare, or run " \
+                             "without --strategy full_reload to compare."
+      end
+      err = warning.call({ "test/a_test.rb" => [source] })
+      assert_operator err.index("through a class from before the reload"), :<, err.index("Read the line above")
+      assert_includes err, "Read the line above about classes from before the reload, or run without " \
+                           "--strategy full_reload to compare."
+      refute_includes err, "stored block"
+    end
+  end
+
   # Under full_reload an empty map with a failed capture stops the run before
   # the fallback, so the worker check of #758 never runs.
   def test_a_full_reload_run_with_an_empty_map_and_a_failed_capture_stops_before_the_fallback

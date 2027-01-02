@@ -101,6 +101,22 @@ module Mutineer
         end
       end
 
+      # True when the app's reload does not load `path` again ({.unmanaged}).
+      # An older Zeitwerk, which cannot say, is asked for its root directories:
+      # a file outside them is not loaded again.
+      #
+      # @param path [String] an absolute source path.
+      # @return [Boolean]
+      def leaves_alone?(path)
+        return false unless rails_app?
+
+        loader = Rails.autoloaders.main
+        return unmanaged([path]).any? if loader.respond_to?(:cpath_expected_at)
+
+        real = File.realpath(path)
+        loader.dirs.none? { |dir| real.start_with?("#{File.realpath(dir)}/") }
+      end
+
       # Reload and eager load the app. With a mutant, Ruby gets its compiled
       # text for the source file, and a reload that never loaded it raises.
       # The mutant is compiled before the reload, so a syntax error shows
@@ -116,6 +132,8 @@ module Mutineer
       # @raise [RuntimeError] when the reload never loaded the mutant.
       # @raise [StandardError] when a clean reload cannot load an autoload-only source.
       def reload!(source_file = nil, mutant_path = nil, autoload_sources: nil)
+        # Only a coverage capture reads it. A mutant fork skips the walk.
+        @nameless_before = (nameless_modules unless source_file)
         self.hits = 0
         self.target = if source_file
                         [File.realpath(source_file),
@@ -139,6 +157,30 @@ module Mutineer
         load_skipped_target(source_file)
       end
 
+      # True when `mod` existed with no name when the last {#reload!} began.
+      # False for every module that had a name then, and false when no reload
+      # ran or when it loaded a mutant. Also false for a singleton class: ask about its attached object.
+      #
+      # @param mod [Module]
+      # @return [Boolean]
+      def nameless_before_reload?(mod)
+        @nameless_before ? @nameless_before.key?(mod) : false
+      end
+
+      # The name of `mod`, or nil when it has no permanent one: a class in a
+      # constant of a class with no name is `#<Class:0x...>::Result`, and
+      # `Module#set_temporary_name` gives any text that is not a constant path.
+      # The method is unbound, because an app class can define its own `name`.
+      # The pattern has no `\p{...}`: that fixes it to UTF-8, and it then raises
+      # for a name from a source file in another encoding.
+      #
+      # @param mod [Module]
+      # @return [String, nil]
+      def permanent_name(mod)
+        name = Module.instance_method(:name).bind_call(mod)
+        name if name&.match?(/\A[[:upper:]][\w[:^ascii:]]*(::[[:upper:]][\w[:^ascii:]]*)*\z/)
+      end
+
       # True when `path` is the source `real` names. Equal strings match
       # without a stat. The same base name is checked by real path, so a
       # symlink to the source matches and every other file does not.
@@ -153,6 +195,18 @@ module Mutineer
       end
 
       private
+
+      # Every module with no {.permanent_name} that exists now. A singleton class
+      # is left out. The map is weak: a snapshot that kept an old class alive
+      # would change what `Class#subclasses` gives the app.
+      #
+      # @return [ObjectSpace::WeakMap{Module => true}]
+      def nameless_modules
+        singleton = Module.instance_method(:singleton_class?)
+        ObjectSpace.each_object(Module).with_object(ObjectSpace::WeakMap.new) do |mod, found|
+          found[mod] = true unless singleton.bind_call(mod) || permanent_name(mod)
+        end
+      end
 
       # True when this process has a Rails application.
       #

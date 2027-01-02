@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../full_reload"
+
 module Mutineer
   class CoverageMap
     # Records the lines that each test file covers, the lines that ran at load,
@@ -332,8 +334,7 @@ module Mutineer
       #   without a fourth value reads as false.
       def method_call_entries(methods)
         if methods.is_a?(Hash)
-          rows = @full_reload ? methods.select { |key, _| live_owner?(key[0]) } : methods
-          rows.map { |key, count| [key[2], key[3], count.to_i, key[0].singleton_class?] }
+          methods.map { |key, count| [key[2], key[3], count.to_i, key[0].singleton_class?] }
         else
           Array(methods).filter_map do |row|
             next unless row.is_a?(Array) && row.size >= 3 && row[0].is_a?(Integer) && row[2].is_a?(Numeric)
@@ -345,17 +346,24 @@ module Mutineer
 
       # True when `owner` is the module its name finds now. A name that finds
       # nothing, a pending autoload, or a different module is not live. A
-      # module with no name is live: it cannot be checked. A singleton class
-      # is checked through {Class#attached_object}. The walk loads no file.
+      # module that had no name before the reload is not live, also when it got
+      # one later ({FullReload.nameless_before_reload?}, #668). Another module
+      # with no name is live. A singleton class is checked through
+      # {Class#attached_object}; the one of a plain object is live (#668).
+      # The walk loads no file.
       #
       # @api private
       # @param owner [Object]
       # @return [Boolean]
       def live_owner?(owner)
         owner = owner.attached_object if owner.singleton_class? && owner.respond_to?(:attached_object)
-        return true unless owner.is_a?(Module) && owner.name
+        return true unless owner.is_a?(Module)
+        return false if FullReload.nameless_before_reload?(owner)
 
-        found = owner.name.split("::").inject(Object) do |mod, name|
+        path = FullReload.permanent_name(owner)
+        return true unless path
+
+        found = path.split("::").inject(Object) do |mod, name|
           break nil if !mod.is_a?(Module) || mod.autoload?(name, false) || !mod.const_defined?(name, false)
 
           mod.const_get(name, false)

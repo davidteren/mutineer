@@ -209,6 +209,25 @@ class RailsFullReloadDaemonTest < Minitest::Test
     end
   end
 
+  # The class has no name, so its name cannot tell old from new (#668).
+  def test_a_test_that_ran_an_old_class_with_no_name_gets_no_credit
+    source = ["app/models/held_shape.rb"]
+    test = ["test/models/held_shape_test.rb"]
+    held = fresh = nil
+    _out, held_err = with_env("MUTINEER_STALE_REGISTRY" => "1") do
+      capture_subprocess_io { held, = run_app(source, test, verbose: true) }
+    end
+    _out, fresh_err = capture_subprocess_io { fresh, = run_app(source, test, verbose: true) }
+
+    refute_empty held.results
+    assert held.results.all?(&:no_coverage?), held.results.map(&:status).tally.inspect
+    assert_includes held_err, "through a class from before the reload"
+    assert_match(/held_shape\.rb \(.*held_shape_test\.rb\)/, held_err)
+    refute_empty fresh.results
+    assert fresh.results.all?(&:killed?), fresh.results.map(&:status).tally.inspect
+    refute_includes fresh_err, "through a class from before the reload"
+  end
+
   def test_a_source_the_autoloader_does_not_manage_is_unplaceable
     aggregate = nil
     _out, err = capture_subprocess_io do
@@ -217,6 +236,7 @@ class RailsFullReloadDaemonTest < Minitest::Test
 
     assert aggregate.results.all?(&:unplaceable?), aggregate.results.map(&:status).tally.inspect
     assert_includes err, "fixture_rounding.rb"
+    refute_includes err, "through a class from before the reload"
   end
 
   def test_a_source_that_rails_does_not_eager_load_is_scored

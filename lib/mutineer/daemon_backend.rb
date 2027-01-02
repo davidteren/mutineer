@@ -479,9 +479,16 @@ module Mutineer
                     "mutant that did not run at load scores no_coverage. Macro mutants still run the test files " \
                     "of the run, except a failed capture and a test that reached the source before the reload."
                 else
+                  # {.warn_stale_reach} printed no line when `stale_reach` is empty.
+                  hint = if empty.stale_reach.empty?
+                           "If a test does cover these sources, it may reach them only through a reference the " \
+                             "app keeps from boot, such as a stored block (#668). Set that reference in " \
+                             "config.to_prepare, or run"
+                         else
+                           "Read the line above about classes from before the reload, or run"
+                         end
                   "[mutineer] full_reload: no test ran a line of the sources after the reload, so every mutant " \
-                    "that did not run at load scores no_coverage. Read the line above about classes from before the " \
-                    "reload, or run without --strategy full_reload to compare."
+                    "that did not run at load scores no_coverage. #{hint} without --strategy full_reload to compare."
                 end)
         end
         return remember_capture_timings(empty, data)

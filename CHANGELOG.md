@@ -98,8 +98,14 @@ All notable changes to this project are documented here. The format is based on
   validator reads while the class loads, stays `ran_at_load`. A source the
   reloading autoloader does not manage is `unplaceable`. A test that calls
   a named class kept from boot gets no credit for that file. A class with no
-  name counts as live, so a test that reaches a source only through one can
-  still get credit. The run says so.
+  name from before the reload is treated the same. The run says so. A test
+  that runs old code only through a stored block gets no such line, and its
+  mutants can be `no_coverage`: set that reference in `config.to_prepare`, or
+  run without `--strategy full_reload` to compare (#668). A test that calls a
+  source's method on a module with no name that the reload does not build again
+  (a gem or boot code made it) loses real credit for the whole file, and it does
+  not run for the file's macro mutants, so one can be a false `survived`: compare
+  the same way.
   On Fizzy the reload adds about 0.5 seconds to each fork, and each
   coverage capture reloads once. A line the reload runs again still has no
   verdict. A method or a class-body macro behind a guard the reload does not
@@ -527,6 +533,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Under `--strategy full_reload`, a test that ran a class with no name from before the reload gets no credit (#668).**
+  An app can keep such a class from boot, for example in an array. The test then ran the old code, so a mutant on
+  a `def` line, as in a one-line method, was `survived`. That mutant is now `no_coverage`, unless another test
+  covers its line, and the run names the source file. A class that boot code gave a constant is still not seen.
+  The first run after the upgrade captures every test again.
 - **The GitHub Action loads again.**
   A comment in the Action's run script named the workspace with a template expression. GitHub read the whole script as an expression and rejected `action.yml` with "Exceeded max expression length 21000", so every workflow that used the Action failed before Mutineer ran. The comment now names `GITHUB_WORKSPACE` without the expression.
 

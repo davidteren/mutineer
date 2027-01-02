@@ -218,6 +218,31 @@ class FullReloadTest < Minitest::Test
     assert_equal true, verbose
   end
 
+  def test_permanent_name_is_nil_for_a_temporary_name
+    unnamed = Class.new
+    nested = unnamed.const_set(:Result, Class.new)
+    given = Class.new.set_temporary_name("Fake<x>")
+    nested_given = given.const_set(:Result, Class.new)
+    names = [unnamed, nested, given, nested_given, String, Mutineer::FullReload].map { |mod| Mutineer::FullReload.permanent_name(mod) }
+
+    assert_equal [nil, nil, nil, nil, "String", "Mutineer::FullReload"], names
+  end
+
+  # A mutant fork records no coverage, so it does not pay for the snapshot.
+  def test_a_mutant_reload_takes_no_snapshot
+    held = in_fork do
+      Dir.mktmpdir do |dir|
+        source = File.join(dir, "widget.rb")
+        File.write(source, "def widget_value; :original; end\n")
+        old = Class.new
+        with_rails(reload: -> { load source }) { Mutineer::FullReload.reload!(source, source) }
+        Mutineer::FullReload.nameless_before_reload?(old)
+      end
+    end
+
+    assert_equal false, held
+  end
+
   def test_a_clean_reload_loads_an_autoload_only_source
     seen = in_fork do
       Dir.mktmpdir do |dir|
@@ -277,6 +302,53 @@ class FullReloadTest < Minitest::Test
     assert_equal ["kept.rb"], seen
   end
 
+  def test_reload_remembers_the_nameless_modules_from_before_it
+    before, after = in_fork do
+      old = Class.new
+      # An app class can define `name`. The snapshot must not call it.
+      custom = Class.new { def self.name = raise("the snapshot called an app method") }
+      named = Object.const_set(:FullReloadNamedProbe, Class.new)
+      temporary = old.const_set(:Result, Class.new)
+      fresh = nil
+      ask = ->(mod) { Mutineer::FullReload.nameless_before_reload?(mod) }
+      first = ask.call(old)
+      with_rails(reload: -> { fresh = Class.new }) { Mutineer::FullReload.reload! }
+      [first, { old: ask.call(old), custom: ask.call(custom), named: ask.call(named), temporary: ask.call(temporary),
+                singleton: ask.call(old.singleton_class), fresh: ask.call(fresh) }]
+    end
+
+    assert_equal false, before, "no reload ran yet"
+    assert_equal({ old: true, custom: true, named: false, temporary: true, singleton: false, fresh: false }, after)
+  end
+
+  # A source file with an encoding comment gives its constants that encoding.
+  def test_a_reload_accepts_a_constant_name_in_another_encoding
+    encodings = [Encoding::ISO_8859_1, Encoding::IBM437, Encoding::UTF_8]
+    kept = in_fork do
+      encodings.map do |encoding|
+        name = "FullReloadFactur\u00E9".encode(encoding)
+        mod = Object.const_set(name, Class.new)
+        with_rails { Mutineer::FullReload.reload! }
+        [Mutineer::FullReload.permanent_name(mod) == name, Mutineer::FullReload.nameless_before_reload?(mod)]
+      end
+    end
+
+    assert_equal [[true, false]] * encodings.size, kept
+  end
+
+  # An app can read `Class#subclasses` after the reload.
+  def test_the_snapshot_keeps_no_old_class_alive
+    left = in_fork do
+      base = Class.new
+      Array.new(200) { Class.new(base) }.clear
+      with_rails { Mutineer::FullReload.reload! }
+      GC.start
+      base.subclasses.size
+    end
+
+    assert_operator left, :<, 100
+  end
+
   def test_unmanaged_lists_a_file_the_main_loader_does_not_manage
     listed = in_fork do
       Dir.mktmpdir do |dir|
@@ -288,6 +360,8 @@ class FullReloadTest < Minitest::Test
           raise "no" if File.basename(path) == "broken.rb"
           File.basename(path) == "managed.rb" ? "Managed" : nil
         }) do
+          assert_equal [true, false],
+                       [skipped, managed].map { |path| Mutineer::FullReload.leaves_alone?(path) }
           Mutineer::FullReload.unmanaged([skipped, managed, broken]).map { |path| File.basename(path) }
         end
       end
@@ -299,9 +373,21 @@ class FullReloadTest < Minitest::Test
         with_rails(cpath: false) { Mutineer::FullReload.unmanaged([path]) }
       end
     end
+    older = in_fork do
+      Dir.mktmpdir do |dir|
+        paths = %w[app lib].map do |root|
+          Dir.mkdir(File.join(dir, root))
+          File.join(dir, root, "old.rb").tap { |path| File.write(path, "module X; end\n") }
+        end
+        with_rails(cpath: false, dirs: [File.join(dir, "app")]) do
+          paths.map { |path| Mutineer::FullReload.leaves_alone?(path) }
+        end
+      end
+    end
 
     assert_equal %w[broken.rb skipped.rb], listed.sort
     assert_empty silent
+    assert_equal [false, true], older, "an older Zeitwerk still knows its root directories"
   end
 
   def test_after_boot_refuses_when_reloading_is_off
@@ -387,8 +473,9 @@ class FullReloadTest < Minitest::Test
     [outcome, hits, detail]
   end
 
-  def with_rails(cache_classes: false, reload: nil, load_file: nil, cpath: nil)
+  def with_rails(cache_classes: false, reload: nil, load_file: nil, cpath: nil, dirs: nil)
     loader = Object.new
+    loader.define_singleton_method(:dirs) { dirs } if dirs
     loader.define_singleton_method(:load_file) { |path| load_file.call(path) } if load_file
     if cpath == false
       # An older Zeitwerk: no cpath_expected_at.

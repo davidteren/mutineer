@@ -6,3 +6,7 @@ module FixtureRounding
     value.round + 0
   end
 end
+
+# The parent has no name, and no reload builds it again (#668).
+class FixtureStep < Struct.new(:level) { def steep? = level > 2 }
+end
