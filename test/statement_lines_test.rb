@@ -68,6 +68,20 @@ class StatementLinesTest < Minitest::Test
     assert_empty Mutineer::StatementLines.in_pattern_lines(nil, 0)
   end
 
+  # An endless def's body is not marked as a statement, so no node above the
+  # clause is one. The `case` then gives the lines.
+  def test_an_in_clause_in_an_endless_def_has_the_lines_of_the_case
+    source = <<~'RUBY'
+      def f(v) = case v
+        in [ n ] if n > 0
+          n
+        end
+    RUBY
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+
+    assert_equal [2, 3, 4], Mutineer::StatementLines.in_pattern_lines(def_node, source.index("n > 0"))
+  end
+
   # #289: Ruby counts only the block opener of a call split across lines in a
   # one-line block. Strict mode drops that line, because the block opener
   # comes before the call on it; loose mode keeps it.
