@@ -1,0 +1,43 @@
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_bc809fe0bb4043::t_b6dd0a74864bce 25
+CHANGELOG.md
+  s_bc809fe0bb4043::t_106614fcf225c8 102-105,533-536
+docs/json-schema.md
+  s_bc809fe0bb4043::t_ed0c80b8e223c5 87
+docs/rails-setup.md
+  s_bc809fe0bb4043::t_cdbd9c14ce43ba 135
+lib/mutineer/coverage_map.rb
+  s_bc809fe0bb4043::t_432d7a53de36bc 136-139
+lib/mutineer/coverage_map/recording.rb
+  s_bc809fe0bb4043::t_a657de96ec6eae 3-4,350-351,359-360
+lib/mutineer/full_reload.rb
+  s_bc809fe0bb4043::t_14ca938ec2a4cb 119,143-152,168-180
+test/coverage_map_test.rb
+  s_bc809fe0bb4043::t_51af919f55489c 4354-4368
+test/fixtures/rails_app/app/models/held_shape.rb
+  s_bc809fe0bb4043::t_bd7ad1b068f8fa 1-9
+test/fixtures/rails_app/config/initializers/stale_note.rb
+  s_bc809fe0bb4043::t_28143af56e2a98 5-9
+test/fixtures/rails_app/test/models/held_shape_test.rb
+  s_bc809fe0bb4043::t_0b473e06c65b8d 1-12
+test/full_reload_test.rb
+  s_bc809fe0bb4043::t_f9cd764152d720 280-297
+test/rails_full_reload_daemon_test.rb
+  s_bc809fe0bb4043::t_4901d63b30a995 212-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be882c46f8a2020297ec376fc89751a361f091b7",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
