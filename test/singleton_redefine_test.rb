@@ -138,6 +138,15 @@ class SingletonRedefineTest < Minitest::Test
     end
   end
 
+  # #780: redefining big? at top level leaves the method on BlockOwnerRow unchanged.
+  def test_class_eval_defs_are_unplaceable_under_redefine_and_killed_under_reload
+    files = %w[block_owner.rb block_owner_test.rb]
+    redefine = run_redefine(*files)
+    assert_operator redefine.unplaceable_count, :>, 0
+    assert_equal redefine.total, redefine.unplaceable_count
+    assert_killed(run_redefine(*files, strategy: "reload"), "class_eval")
+  end
+
   # #229: `module self::X` in a block is under the block's `self`, which the
   # redefine wrapper cannot reopen; before the fix it loaded the mutant onto a new
   # SelfPathApp::Calc, so the mutants falsely survived.

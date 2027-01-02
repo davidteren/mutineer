@@ -10,6 +10,9 @@ All notable changes to this project are documented here. The format is based on
 
 - **The GitHub Action loads again.**
   A comment in the Action's run script named the workspace with a template expression. GitHub read the whole script as an expression and rejected `action.yml` with "Exceeded max expression length 21000", so every workflow that used the Action failed before Mutineer ran. The comment now names `GITHUB_WORKSPACE` without the expression.
+- **`--strategy redefine` skips methods defined directly in ordinary call blocks and lambdas (#780).**
+  In `Row.class_eval do ... end`, Mutineer could change a method in the wrong class and report a false survivor.
+  Covered mutants in these blocks now count as `unplaceable`, even when the call names the class.
 
 ## [1.15.0] - 2026-12-30
 

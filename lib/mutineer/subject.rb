@@ -13,7 +13,10 @@ module Mutineer
   # `owner_unknown` is true when the class that owns the method cannot be named
   # (an unassigned builder block, or a concern block whose class or module no
   # constant names, such as an `included` block that runs in each includer),
-  # so the redefine strategy cannot load a mutant onto it. `hook_block` is true
+  # so the redefine strategy cannot load a mutant onto it. `in_call_block`
+  # marks a def in a block or lambda that may run in another class (#780).
+  # It stops redefine without changing which sources the booted parent
+  # preloads from their lexical owners (#742). `hook_block` is true
   # for a def anywhere inside a concern's `included` or `prepended` block, which
   # ActiveSupport runs only when a class first includes the concern, so a
   # reload of the file does not reach a class that already has it (#256).
@@ -55,7 +58,7 @@ module Mutineer
   # never reach Rails (#543).
   Subject = Struct.new(:file, :namespace, :name, :singleton, :def_node, :lexical, :block_owner, :owner_unknown,
                        :hook_block, :reload_hook_call, :enclosing_subject, :in_superclass_block,
-                       :not_reloaded, :calls_define_callbacks, :makes_load_time_skip, keyword_init: true) do
+                       :not_reloaded, :calls_define_callbacks, :makes_load_time_skip, :in_call_block, keyword_init: true) do
     # Returns the fully-qualified subject name.
     #
     # @return [String] namespaced method name like `Billing::Invoice#total`.
@@ -88,7 +91,7 @@ module Mutineer
     # @param strategy [String] `"reload"` or `"redefine"`.
     # @return [Boolean]
     def unplaceable?(strategy)
-      return owner_unknown == true if strategy == "redefine"
+      return owner_unknown == true || in_call_block == true if strategy == "redefine"
 
       (hook_block == true && reload_hook_call.nil?) || in_superclass_block == true || not_reloaded == true ||
         calls_define_callbacks == true || makes_load_time_skip == true

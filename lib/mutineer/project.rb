@@ -1734,6 +1734,7 @@ module Mutineer
         @namespace_unknown = false # the namespace is under a singleton class (#208) or a block's `self` (#229)
         @anonymous_block = false   # inside a builder block not assigned to a constant
         @self_unknown = false      # inside a def or a block that is not a builder, so `self` is not the namespace
+        @in_call_block = false     # a block can run its defs in another class (#780)
         @self_scope = nil          # the def or block whose `self` the code runs with
         @singleton_uncertain = false # the open `class << self` was inside a def or a non-builder block
         @concern_modules = Set.new   # the {#module_key} of each module that ran `extend ActiveSupport::Concern`
@@ -1783,6 +1784,7 @@ module Mutineer
               @in_superclass_block = saved
             end
           end
+          @in_call_block = false # the class path and superclass still ran in the outer block
           visit(node.body) if node.body
         end
       end
@@ -1792,7 +1794,11 @@ module Mutineer
       # @param node [Prism::ModuleNode] module node.
       # @return [void]
       def visit_module_node(node)
-        with_namespace(node.constant_path) { super }
+        with_namespace(node.constant_path) do
+          visit(node.constant_path)
+          @in_call_block = false
+          visit(node.body) if node.body
+        end
       end
 
       # Track `module_function` so its methods are recorded as singletons (#20) —
@@ -1855,20 +1861,23 @@ module Mutineer
         end
       end
 
-      # A block that does not build a class may run with any `self` (`class_eval`,
-      # `instance_eval`, a callback), so a `class << self` in it names a singleton
-      # class Mutineer cannot be sure of (#216). A lambda is treated the same.
+      # A call may run its block with another `self` (`class_eval`, for example).
+      # Outside a known builder, redefine cannot assume that a def in the block
+      # belongs to the surrounding namespace (#780), or place a class inside
+      # `class << self` there (#216). A lambda is treated the same.
       #
       # @param node [Prism::BlockNode, Prism::LambdaNode] block or lambda node.
       # @return [void]
       def visit_block_node(node)
-        return super if node.equal?(@self_scope) # a builder block
-
-        saved_self = [@self_unknown, @self_scope]
-        @self_unknown = true
-        @self_scope = node
+        saved_self = [@self_unknown, @self_scope, @in_call_block]
+        # A builder establishes an owner for its block, not its arguments.
+        @in_call_block = !node.equal?(@self_scope)
+        if @in_call_block
+          @self_unknown = true
+          @self_scope = node
+        end
         super
-        @self_unknown, @self_scope = saved_self
+        @self_unknown, @self_scope, @in_call_block = saved_self
       end
       alias visit_lambda_node visit_block_node
 
@@ -1995,6 +2004,7 @@ module Mutineer
           lexical: @lexical_stack.dup,
           block_owner: @block_owner,
           owner_unknown: @owner_unknown,
+          in_call_block: @in_call_block,
           hook_block: @hook_block,
           reload_hook_call: reload_hook_call_for(node),
           in_superclass_block: @in_superclass_block,
@@ -2114,7 +2124,7 @@ module Mutineer
       # Visitor state a class/module body or builder block sets for what it contains.
       SCOPE_STATE = %i[@namespace_stack @lexical_stack @module_function_active @block_owner @block_namespace
                        @owner_unknown @singleton_depth @singleton_cref @namespace_unknown @anonymous_block @body
-                       @self_unknown @self_scope @singleton_uncertain @hook_block @hook_call @hook_uses].freeze
+                       @self_unknown @self_scope @in_call_block @singleton_uncertain @hook_block @hook_call @hook_uses].freeze
 
       # Runs the block and then restores every {SCOPE_STATE} variable, so a
       # nested body's state never leaks out of it.
