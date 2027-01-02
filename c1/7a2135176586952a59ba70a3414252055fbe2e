@@ -1,0 +1,33 @@
+.expectation-fit/decisions/github-action-and-ci.md
+  s_bc809fe0bb4043::t_8d431df9244993 4-6
+.expectation-fit/ways-of-working.yaml
+  s_bc809fe0bb4043::t_57d0b3b55b11b6 67-68
+CHANGELOG.md
+  s_bc809fe0bb4043::t_ed97318dbb4f5d 97-99,216,220-221,224,226-228
+STABILITY.md
+  s_bc809fe0bb4043::t_f39859b7fc0a6a 121-122,127,130-131,133-135,243
+action.yml
+  s_bc809fe0bb4043::t_78e0e179a8db70 28,41-43,111,135-137,140-141,284,295-300,303-311,313-316,329-333,337,339-343,346-351,381-382,385,403-405,408,416
+docs/ci.md
+  s_bc809fe0bb4043::t_48615d1879d29c 216,219,240,245-246,248-252
+test/action_harness_test.rb
+  s_bc809fe0bb4043::t_c5152d1c7bfc69 15-16,18,35,44,46,49,53-55,76,96-99,101-103,155-157,162,205
+test/fixtures/action_harness.sh
+  s_bc809fe0bb4043::t_3f9076915ca28a 40-41,45-46,52,174,176,179-187,362-364,374-376,562-563,565,587-589,591,654-655,676-689,691-693,695-697,704,709,711-714,719-724,761-762,769,771,773
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c17a2135176586952a59ba70a3414252055fbe2e",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
