@@ -668,7 +668,7 @@ runs:
           # pathological path cannot corrupt the file= field.
           WD="$WORKING_DIRECTORY"
           # Annotations need repo-relative paths: strip an absolute
-          # ${{ github.workspace }} prefix, then ./ and any trailing slash.
+          # GITHUB_WORKSPACE prefix, then ./ and any trailing slash.
           if [ -n "${GITHUB_WORKSPACE:-}" ]; then
             [ "$WD" = "$GITHUB_WORKSPACE" ] && WD="."
             WD="${WD#"$GITHUB_WORKSPACE"/}"
