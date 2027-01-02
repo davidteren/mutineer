@@ -158,6 +158,31 @@ class BaselineTest < Minitest::Test
     assert base.diff(current, epsilon: 0.0).score_drop
   end
 
+  # A drop equal to epsilon is inside the tolerance. In floats 66.7 - 0.1 is
+  # 66.60000000000001, so a current score of 66.6 failed the gate.
+  def test_a_drop_equal_to_epsilon_is_tolerated
+    base = Mutineer::Baseline.new(baseline_doc([], score: 66.7))
+    current = agg(*Array.new(333, Mutineer::Result.killed), *Array.new(167, Mutineer::Result.survived)) # 66.6%
+    refute base.diff(current, epsilon: 0.1).score_drop
+    assert base.diff(current, epsilon: 0.09).score_drop
+  end
+
+  # The rule, not one pair: every pair of one-decimal scores whose difference is
+  # the tolerance passes, and the next tenth down fails.
+  def test_the_epsilon_boundary_holds_across_one_decimal_scores
+    [1, 2, 3, 7].each do |tolerance|
+      (tolerance + 1..999).step(37) do |tenths|
+        base = Mutineer::Baseline.new(baseline_doc([], score: tenths / 10.0))
+        at, below = [tenths - tolerance, tenths - tolerance - 1].map do |killed|
+          agg(*Array.new(killed, Mutineer::Result.killed), *Array.new(1000 - killed, Mutineer::Result.survived))
+        end
+        label = "baseline #{tenths / 10.0}, epsilon #{tolerance / 10.0}"
+        refute base.diff(at, epsilon: tolerance / 10.0).score_drop, label
+        assert base.diff(below, epsilon: tolerance / 10.0).score_drop, label
+      end
+    end
+  end
+
   # --- load() shape + error discipline (R8: ConfigError, never exit) ---
 
   def test_load_roundtrips_a_real_report_file
@@ -203,6 +228,19 @@ class BaselineTest < Minitest::Test
     end
   end
 
+  # A report needs both its schema version and its survivor list. Half of
+  # that would gate against an empty list, so every survivor reads as new.
+  def test_load_refuses_a_document_with_only_half_the_report_shape
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "half.json")
+      [{ "schema_version" => "1.14" }, { "survivors" => [] }].each do |doc|
+        File.write(path, JSON.generate(doc))
+        err = assert_raises(Mutineer::ConfigError, doc.inspect) { Mutineer::Baseline.load(path) }
+        assert_match(/not a Mutineer JSON report/, err.message)
+      end
+    end
+  end
+
   # A scoped report is refused as a baseline: outside its diff every survivor
   # would read as NEW, so gating against it manufactures false regressions.
   def test_load_refuses_a_scoped_report_as_baseline
@@ -233,6 +271,18 @@ class BaselineTest < Minitest::Test
     Mutineer::Reporter.new(agg(*results), { FILE => SRC })
                       .report(out: out, err: StringIO.new, format: format, baseline: delta)
     out.string
+  end
+
+  # The block a CI log shows: the heading, the new survivor and, when the
+  # scores cannot be compared, a line that says the check did not run.
+  def test_human_baseline_block_says_when_the_score_check_was_skipped
+    base = Mutineer::Baseline.new(baseline_doc([]))
+    results = [Mutineer::Result.killed, survivor("ccc")]
+    text = render(results, base.diff(agg(*results)), format: "human")
+
+    assert_includes text, "\nBaseline comparison\n-------------------\n" \
+                          "killed 1, 1 new survivors vs baseline\n  + Pricing#total (#{FILE}:3) comparison\n" \
+                          "score-drop check skipped (scores not comparable)\nREGRESSION vs baseline\n"
   end
 
   def test_human_report_names_new_survivor

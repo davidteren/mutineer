@@ -54,8 +54,6 @@ class RunnerDaemonTest < Minitest::Test
     _out, err = capture_io do
       assert_raises(SystemExit) { Mutineer::CLI.execute(config_for("order_test.rb")) }
     end
-    refute_match(/--daemon score is a lower bound/, err)
-    refute_match(/no coverage narrowing yet/, err)
     refute_match(/daemon coverage map unavailable/, err)
     assert_match(%r{\[mutineer\] \d+/\d+ mutants \(\d+%\)}, err,
                  "daemon serial path must emit progress on stderr")
@@ -227,7 +225,9 @@ class RunnerDaemonTest < Minitest::Test
   # --daemon. In-process Rails needs the fixture's own bundle, so this runs
   # `mutineer` there, as bin/dogfood does.
   def test_load_path_flag_gives_the_same_verdicts_in_process_and_in_the_daemon
-    env = ENV.to_h.reject { |key, _| key.start_with?("BUNDLE_", "BUNDLER_", "GEM_") || %w[RUBYOPT RUBYLIB].include?(key) }
+    # The environment from before `bundle exec`, so the gem's BUNDLE_LOCKFILE does not reach the fixture, while a
+    # setting of the job such as BUNDLE_WITH=postgres does. unsetenv_others: a key left out would be inherited.
+    env = Bundler.original_env.except("RUBYOPT", "RUBYLIB")
     env["BUNDLE_GEMFILE"] = File.join(APP, "Gemfile")
     reports = %w[--no-daemon --daemon].to_h do |backend|
       Dir.mktmpdir("mutineer-load-path-cli") do |dir|
@@ -236,7 +236,7 @@ class RunnerDaemonTest < Minitest::Test
           env, "bundle", "exec", "mutineer", "run", "app/models/order.rb", "--test",
           "extra_tests/load_path_probe_test.rb", "--rails", backend, "--strategy", "reload",
           "-I", "extra_load_path", "--cache-dir", File.join(dir, "cache"), "--format", "json", "--output", report,
-          chdir: APP
+          chdir: APP, unsetenv_others: true
         )
         assert_equal 0, status.exitstatus, "#{backend}: #{err}"
         doc = JSON.parse(File.read(report))

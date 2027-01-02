@@ -40,6 +40,7 @@ class ConditionNegationTest < Minitest::Test
 
   def test_wrapped_condition_round_trips
     mutations, source = run_mutator("def f\n  if x > 0\n    y\n  end\nend\n")
+    assert_equal 1, mutations.size
     mutations.each { |m| assert m.valid?(source), "wrapped condition must re-parse" }
   end
 

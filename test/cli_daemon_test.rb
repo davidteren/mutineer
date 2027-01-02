@@ -67,7 +67,7 @@ class CliDaemonTest < Minitest::Test
     _, err, status = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails",
                               "--strategy", "redefine")
     assert_includes err, "forcing reload"
-    refute_includes err, "supports only --framework"
+    refute_includes err, "supports only"
     # Still fails later (no real app in tmpdir), not as a strategy usage hard-exit.
     refute_equal 0, status.exitstatus
   end

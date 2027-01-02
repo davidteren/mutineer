@@ -49,6 +49,68 @@ class ContinuationSurvivorTest < Minitest::Test
     end
   end
 
+  # A `case`/`in` guard is not a statement: Ruby counts no line for it, or
+  # counts its line only when the body runs. The tests of the `case` run it.
+  # A test where no pattern matches never runs the guard, so the mutant stays
+  # no_coverage.
+  def test_a_case_in_guard_is_killed_survives_or_stays_no_coverage
+    source = File.expand_path("fixtures/guard_reach.rb", __dir__)
+    { "guard_reach_strong_test.rb" => :killed, "guard_reach_test.rb" => :survived,
+      "guard_reach_miss_test.rb" => :no_coverage }.each do |test, status|
+      %w[reload redefine].each do |strategy|
+        agg = run_suite(File.expand_path("fixtures/#{test}", __dir__), strategy, [source],
+                        %w[comparison boolean_connector])
+
+        assert_equal({ status => 8 }, agg.results.map(&:status).tally, "#{test} #{strategy}")
+      end
+    end
+  end
+
+  # The line of `in [ n ] if n > 0 then :positive` counts only when the body
+  # runs. A test file that only takes the false side still runs the guard, so
+  # it must run with the mutant too.
+  def test_a_one_line_guard_also_runs_the_tests_that_did_not_match_it
+    { %w[match] => :survived, %w[match strong] => :killed }.each do |names, status|
+      config = Mutineer::Config.new(
+        sources: [File.expand_path("fixtures/guard_reach.rb", __dir__)],
+        tests: names.map { |name| File.expand_path("fixtures/guard_reach_#{name}_test.rb", __dir__) },
+        only: "GuardReach.sign", operators: ["comparison"], cache_dir: Dir.mktmpdir("mutineer-cache"),
+        project_root: ROOT
+      )
+      agg, = Mutineer::Runner.execute(config)
+
+      assert_equal [status], agg.results.map(&:status), names.inspect
+    end
+  end
+
+  # A test ran the line of this pattern, so its survivors count. The probe
+  # cannot see a pattern run, so it must not be asked about them.
+  def test_a_survivor_in_a_pattern_on_a_covered_line_counts
+    config = Mutineer::Config.new(
+      sources: [File.expand_path("fixtures/guard_shapes.rb", __dir__)],
+      tests: [File.expand_path("fixtures/guard_shapes_match_test.rb", __dir__)],
+      only: "GuardShapes.pattern", operators: ["literal_mutation"], cache_dir: Dir.mktmpdir("mutineer-cache"),
+      project_root: ROOT
+    )
+    agg, = Mutineer::Runner.execute(config)
+
+    assert_equal({ survived: 3, killed: 2 }, agg.results.map(&:status).tally)
+  end
+
+  # The boundary test is on no line of the clause in each of these shapes, so
+  # it must come from the lines of the `case`.
+  def test_a_guard_of_any_shape_runs_the_tests_that_did_not_match_it
+    source = File.expand_path("fixtures/guard_shapes.rb", __dir__)
+    match, boundary = %w[match boundary].map { |name| File.expand_path("fixtures/guard_shapes_#{name}_test.rb", __dir__) }
+    %w[reload redefine].each do |strategy|
+      { [match] => "survived", [match, boundary] => "killed" }.each do |tests, status|
+        rows = run_suite(tests, strategy, [source], %w[comparison]).results.to_h { |r| [r.subject.name, r.status.to_s] }
+        assert_equal({ parenthesised: status, parenthesised_above_its_body: status, block_on_the_next_line: status,
+                       endless: status }, rows, "#{strategy} #{tests.size}")
+      end
+    end
+  end
+
   # The class body calls the continuation. That load is cleared before the
   # tests. A test that never enters the expression stays no_coverage. A test
   # that enters it during the test is survived.
@@ -337,7 +399,7 @@ class ContinuationSurvivorTest < Minitest::Test
   end
 
   def run_suite(test, strategy, sources = [SOURCE], operators = %w[comparison arithmetic])
-    config = Mutineer::Config.new(sources: sources, tests: [test], operators: operators,
+    config = Mutineer::Config.new(sources: sources, tests: Array(test), operators: operators,
                                   cache_dir: Dir.mktmpdir("mutineer-cache"), project_root: ROOT,
                                   strategy: strategy)
     aggregate, = Mutineer::Runner.execute(config)

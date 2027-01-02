@@ -42,6 +42,29 @@ module Mutineer
       strict_lines(source, location, lines)
     end
 
+    # The lines of the `case` when `offset` is in the pattern or guard of an
+    # `in` clause. Ruby counts no line for a guard whose body is on the next
+    # line. It counts `in [n] if n > 0 then x` only when `x` runs, so a test
+    # that the guard turned away is on the `case` lines only. Prism marks a
+    # guard, and each statement in parentheses in it, as a statement, so {for}
+    # stops there. For a `case` in a guard, the outer `case` gives the lines.
+    #
+    # @param def_node [Prism::DefNode] the method that holds the position.
+    # @param offset [Integer] byte offset of the position.
+    # @return [Array<Integer>] the lines of the statement that holds the
+    #   `case`, never the `def` line. Empty when `offset` is not in an `in` pattern.
+    def self.in_pattern_lines(def_node, offset)
+      return [] unless def_node&.body
+
+      path = path_to(def_node.body, offset) || []
+      clause = path.each_cons(2).find_index { |node, child| node.is_a?(Prism::InNode) && child.equal?(node.pattern) }
+      return [] unless clause
+
+      # An endless def's body is not marked as a statement: take the `case`.
+      statement = path[0...clause].reverse_each.find(&:newline?) || path[clause - 1]
+      (statement.location.start_line..last_line(statement)).to_a - [def_node.location.start_line]
+    end
+
     # Lines of the statement that {for} drops because they share the line with
     # other code, when that drop leaves no line. Empty when {for} keeps a line,
     # when no statement holds the offset, or when the code runs only sometimes

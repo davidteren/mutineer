@@ -1188,4 +1188,47 @@ class JsonReporterTest < Minitest::Test
       assert_equal [nil, nil, nil], [doc["summary"]["subjects"], doc["summary"]["unmutated_subjects"], doc["unmutated_subjects"]], half.inspect
     end
   end
+
+  # --dry-run --format json lists mutants in a fixed order, counts them per
+  # operator and keeps the dropped repeats on the mutant that stands for them.
+  def test_dry_run_orders_mutants_counts_operators_and_lists_copies
+    jobs = [[subject, mutation_at("100", "0", :literal_mutation), "lit000000001"],
+            [subject, mutation_at(">=", ">", :comparison), "cmp000000001"]]
+    copies = { "cmp000000001" => %w[copy00000001 copy00000002] }
+    doc = JSON.parse(Mutineer::Reporter.dry_run_json(jobs, { FILE => SRC }, copies: copies))
+
+    assert_equal %w[cmp000000001 lit000000001], doc["mutants"].map { |m| m["id"] }
+    assert_equal({ "comparison" => 1, "literal_mutation" => 1 }, doc["summary"]["by_operator"])
+    assert_equal 2, doc["summary"]["dropped"]
+    assert_equal %w[copy00000001 copy00000002], doc["mutants"].first["copies"]
+    refute doc["mutants"].last.key?("copies")
+  end
+
+  def test_copies_are_narrowed_to_the_listed_mutants
+    copies = { "a" => %w[a2 a3], "b" => %w[b2] }
+    assert_equal({ "a" => %w[a2 a3] }, Mutineer::Reporter.copies_for(copies, %w[a z]))
+    assert_equal 2, Mutineer::Reporter.dropped_count_for(copies, %w[a])
+    assert_equal 3, Mutineer::Reporter.dropped_count_for(copies)
+  end
+
+  # A report shows a token of up to 50 characters whole, and cuts a longer one.
+  def test_a_long_token_is_cut_after_fifty_characters
+    { 50 => "\"#{'a' * 48}\"", 51 => "\"#{'a' * 46}..." }.each do |length, shown|
+      literal = "\"#{'a' * (length - 2)}\""
+      src = "class Foo\n  def bar = #{literal}\nend\n"
+      mutation = Mutineer::Mutation.new(start_offset: src.index(literal), end_offset: src.index(literal) + length,
+                                        replacement: "nil", operator: :literal_mutation)
+      subj = Mutineer::Subject.new(file: "foo.rb", namespace: ["Foo"], name: :bar, singleton: false,
+                                   def_node: Mutineer::Parser.parse_string(src).value.statements.body[0].body.body[0])
+      doc = JSON.parse(Mutineer::Reporter.dry_run_json([[subj, mutation, "long"]], { "foo.rb" => src }))
+      assert_equal shown, doc["mutants"].first["token"], "#{length} characters"
+    end
+  end
+
+  # A timed-out mutant has no cause text, so its `details` is null.
+  def test_a_timeout_has_null_details_under_no_verdict
+    row = render([Mutineer::Result.timeout.with(subject: subject, id: "slow00000001")])["no_verdict"].first
+    assert_equal "timeout", row["status"]
+    assert_nil row["details"]
+  end
 end

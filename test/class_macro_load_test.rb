@@ -371,6 +371,52 @@ class ClassMacroLoadTest < Minitest::Test
     end
   end
 
+  # A block in a `case`/`in` guard that ran only while the class loaded. The
+  # guard is not a statement, but its line still says that the call ran at load.
+  def test_a_block_in_a_guard_that_only_the_load_ran_is_ran_at_load
+    with_project(
+      "lib/guarded.rb" => <<~RUBY,
+        class Guarded
+          def self.any(value)
+            case value
+            in [ *xs ] if xs.any? { |x| x > 0 }
+              :yes
+            else
+              :no
+            end
+          end
+          TABLE = [any([0]), any([1])].freeze
+
+          def self.lines(value)
+            case value
+            in Integer => n if 1 < n && [n].any? { |m|
+              m.positive? }
+              :yes
+            else
+              :no
+            end
+          end
+          ROW = [lines(1), lines(2)].freeze
+        end
+      RUBY
+      "test/guarded_test.rb" => <<~RUBY
+        require "minitest/autorun"
+        require_relative "../lib/guarded"
+
+        class GuardedTest < Minitest::Test
+          def test_table
+            assert_equal %i[no yes], Guarded::TABLE
+            assert_equal %i[no yes], Guarded::ROW
+          end
+        end
+      RUBY
+    ) do |root|
+      rows, = run_rows(sources: ["lib/guarded.rb"], tests: ["test/guarded_test.rb"], boot: nil,
+                       strategy: "redefine", operators: %w[comparison], root: root)
+      assert_equal({ "comparison >" => "ran_at_load", "comparison <" => "ran_at_load" }, rows)
+    end
+  end
+
   # R4 for a def in a concern's hook block (#297). Boot includes the concern
   # and calls tags([]), so the each line is a load line. The test includes the
   # concern in a new class and runs the block with no check on its value. A

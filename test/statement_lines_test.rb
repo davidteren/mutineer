@@ -46,6 +46,42 @@ class StatementLinesTest < Minitest::Test
     refute_empty Mutineer::StatementLines.for(def_node, source, offset, loose: true)
   end
 
+  # Prism marks a `case`/`in` guard as a statement, and Ruby does not count it.
+  # The lines of the `case` are those a test may have run.
+  def test_the_pattern_and_guard_of_an_in_clause_have_the_lines_of_the_case
+    source = <<~'RUBY'
+      def f(cursor)
+        x = case cursor
+        in [ a, b ] if (a > 0) && list.any? { |v| v > b }
+          c
+        end
+        d
+      end
+    RUBY
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+    { "a, b" => "pattern", "a > 0" => "parenthesised guard", "v > b" => "block in a guard" }.each do |snippet, part|
+      assert_equal [2, 3, 4, 5], Mutineer::StatementLines.in_pattern_lines(def_node, source.index(snippet)), part
+    end
+    ["cursor\n", "c\n  end", "d\nend"].each do |snippet|
+      assert_empty Mutineer::StatementLines.in_pattern_lines(def_node, source.index(snippet)), snippet
+    end
+    assert_empty Mutineer::StatementLines.in_pattern_lines(nil, 0)
+  end
+
+  # An endless def's body is not marked as a statement, so no node above the
+  # clause is one. The `case` then gives the lines.
+  def test_an_in_clause_in_an_endless_def_has_the_lines_of_the_case
+    source = <<~'RUBY'
+      def f(v) = case v
+        in [ n ] if n > 0
+          n
+        end
+    RUBY
+    def_node = Mutineer::Parser.parse_string(source).value.statements.body.first
+
+    assert_equal [2, 3, 4], Mutineer::StatementLines.in_pattern_lines(def_node, source.index("n > 0"))
+  end
+
   # #289: Ruby counts only the block opener of a call split across lines in a
   # one-line block. Strict mode drops that line, because the block opener
   # comes before the call on it; loose mode keeps it.

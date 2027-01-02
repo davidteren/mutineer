@@ -166,7 +166,7 @@ module Mutineer
       # via `scoped:`, or the stored baseline via its `summary.scoped` marker):
       # the denominators differ, so the scores are not comparable.
       comparable = !scoped && !@scoped && !@score.nil? && !current_score.nil?
-      score_drop = comparable && current_score < @score - epsilon
+      score_drop = comparable && dropped_beyond?(current_score, epsilon)
 
       Delta.new(new_survivors: new_survivors, fixed_survivors: fixed,
                 score_before: @score, score_after: current_score,
@@ -175,6 +175,17 @@ module Mutineer
     end
 
     private
+
+    # True when the score fell by more than `epsilon`. The comparison is exact,
+    # on the decimals the numbers print as: in floats `66.7 - 0.1` is
+    # 66.60000000000001, so a drop equal to the tolerance would fail the gate.
+    #
+    # @param current_score [Numeric] the current run's score.
+    # @param epsilon [Numeric] score-drop tolerance.
+    # @return [Boolean]
+    def dropped_beyond?(current_score, epsilon)
+      Rational(current_score.to_s) < Rational(@score.to_s) - Rational(epsilon.to_s)
+    end
 
     # True when a stored survivor's `file` is absolute and still absolute after
     # normalizing against the project root, so it lies outside this checkout.

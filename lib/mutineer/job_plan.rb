@@ -894,6 +894,8 @@ module Mutineer
     # code of the statement that runs only sometimes (the right side of a
     # multi-line `a && b`, #254), and a first or last line that holds other
     # code (the opener of a one-line block, #289), but never the `def` line.
+    # A mutant in the pattern or guard of an `in` clause also gets the tests of
+    # its `case` ({StatementLines.in_pattern_lines}).
     # Those tests may not have run the mutant, so the answer is
     # `[:maybe, abs_test_paths]`. {selection_verdict} keeps a survivor that
     # the probe saw run, and leaves one it did not see as no_coverage (#345).
@@ -919,15 +921,16 @@ module Mutineer
       line   = Parser.line_at(source, mutation.start_offset)
       chosen = coverage_map.tests_for(source_file, line)
       kind   = :run
-      if chosen.empty? && subject
+      if subject
+        tests_on = ->(lines) { lines.flat_map { |l| coverage_map.tests_for(source_file, l) }.uniq }
         # A multi-line statement has a count on one of its lines only.
-        lines = StatementLines.for(subject.def_node, source, mutation.start_offset)
-        chosen = lines.flat_map { |l| coverage_map.tests_for(source_file, l) }.uniq
+        chosen = tests_on.call(StatementLines.for(subject.def_node, source, mutation.start_offset)) if chosen.empty?
         if chosen.empty?
-          lines = StatementLines.for(subject.def_node, source, mutation.start_offset, loose: true)
-          chosen = lines.flat_map { |l| coverage_map.tests_for(source_file, l) }.uniq
+          chosen = tests_on.call(StatementLines.for(subject.def_node, source, mutation.start_offset, loose: true))
           kind = :maybe
         end
+        # An `in` clause does not count for each test that ran its guard.
+        chosen |= tests_on.call(StatementLines.in_pattern_lines(subject.def_node, mutation.start_offset))
       end
       if chosen.empty?
         # Method BODY range, not the whole def: the def/end lines are "covered" at
@@ -1099,7 +1102,11 @@ module Mutineer
     # sits on the same physical line as the code it silences). `ops` is `:all`
     # or a set of operator symbols. `reason` is the text after `--`, or nil.
     # A bare marker disables every operator on that line; `disable-line a, b`
-    # only the listed operators. Block-form disable/enable ranges are
+    # or `disable-line: a, b` only the listed operators. Text that is not
+    # a list of names leaves the whole line disabled, with a warning when the
+    # comment follows code. After a colon, that includes a list that other text
+    # follows (`comparison/arithmetic`), and a list with no known operator, which
+    # is prose more often than a typo. Block-form disable/enable ranges are
     # intentionally not supported. Only a real `#` comment counts: Prism lists
     # the comments, so the marker text inside a string, heredoc or regex
     # silences nothing (#158).
@@ -1122,12 +1129,24 @@ module Mutineer
           warn "mutineer: invalid byte in the disable-line marker at #{file}:#{line}; the marker is ignored"
           next
         end
-        m = head.match(/#\s*mutineer:disable-line(?:\s+([\w,\s]+))?/)
+        m = head.match(/#\s*mutineer:disable-line(?:(\s*:\s*|\s+)([\w,\s]+))?/)
 
-        ops = m[1]&.split(",")&.map(&:strip)&.reject(&:empty?)
+        ops = m[2]&.split(",")&.map(&:strip)&.reject(&:empty?)
         # Only spaces or commas after the marker (e.g. `disable-line  -- why`)
         # is a bare marker, not an empty list that silences nothing.
         ops = nil if ops&.empty?
+        # After a colon, half a list (`comparison/arithmetic`) is no list either; a second comment may follow one.
+        dropped = ops if m[1]&.include?(":") && (m.post_match.match?(/\A[^#]/) || ops&.none? { |o| MutatorRegistry::ALL.key?(o) })
+        ops = nil if dropped
+        # A comment on its own line has no mutant, so prose there that quotes the marker is not warned about.
+        column = comment.location.start_column
+        own_line = source.byteslice(comment.location.start_offset - column, column).b.strip.empty?
+        if ops.nil? && !own_line && head.sub(/\A.*?disable-line/m, "").match?(/\A[\s,:]*[^\s,:#]/)
+          unknown_names = dropped.to_a.reject { |o| MutatorRegistry::ALL.key?(o) }
+          warn "mutineer: the text after disable-line at #{file}:#{line} is not an operator list, so every operator " \
+               "is disabled on that line#{unknown_names.map { |o| Mutineer.did_you_mean(o, MutatorRegistry::ALL.keys) }.join}; " \
+               "write `disable-line comparison, arithmetic -- why` for a list of operators, or `disable-line -- why` for all"
+        end
         unknown = ops.to_a.reject { |o| MutatorRegistry::ALL.key?(o) }
         unknown.each do |o|
           warn "mutineer: unknown operator #{o.inspect} in #{file}:#{line}#{Mutineer.did_you_mean(o, MutatorRegistry::ALL.keys)} " \

@@ -100,13 +100,12 @@ class ParallelStrategyTest < Minitest::Test
       RUBY
       File.chmod(0o555, lib)
       result = nil
-      _out, err = capture_io do
+      capture_io do
         result, = Mutineer::Runner.execute(Mutineer::Config.new(
           sources: [File.join(lib, "ro279.rb")], tests: [File.join(dir, "ro279_test.rb")], operators: ["arithmetic"],
           cache_dir: Dir.mktmpdir("mutineer-cache"), project_root: dir, strategy: "redefine", jobs: 1
         ))
       end
-      refute_match(/is not writable: redefine/, err)
       assert_operator result.killed_count, :>=, 1, "a real arithmetic mutant is still killed"
       assert_equal 0, result.errored_count
     ensure

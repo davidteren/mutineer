@@ -150,6 +150,66 @@ class EquivalentMutantTest < Minitest::Test
     assert_includes err, 'did you mean "comparison"?'
   end
 
+  # A colon after the marker once hid the list, so every operator was disabled.
+  def test_a_colon_before_the_operator_list_keeps_the_list
+    ["disable-line: comparison", "disable-line:comparison", "disable-line : comparison",
+     "disable-line: comparison # rubocop:disable Lint/Void"].each do |marker|
+      map = nil
+      _, err = capture_io { map = Mutineer::JobPlan.suppress_map("a # mutineer:#{marker} -- why\n", "x.rb") }
+      assert_equal Set[:comparison], map.dig(1, :ops), marker
+      assert_equal "why", map.dig(1, :reason), marker
+      assert_empty err, marker
+    end
+  end
+
+  # Text that is no operator list keeps the whole line disabled, and says so.
+  def test_text_after_the_marker_that_is_no_list_disables_the_line_with_a_warning
+    ["disable-line(comparison)", "disable-line - equivalent", "disable-line: only twenty is tested",
+     "disable-line=comparison", "disable-line: comparison/arithmetic", "disable-line: comparison (why)",
+     "disable-line: comparison, only twenty."].each do |marker|
+      map = nil
+      _, err = capture_io { map = Mutineer::JobPlan.suppress_map("a # mutineer:#{marker}\n", "x.rb") }
+      assert_equal :all, map.dig(1, :ops), marker
+      assert_includes err, "the text after disable-line at x.rb:1 is not an operator list", marker
+    end
+  end
+
+  def test_a_misspelt_operator_after_a_colon_gets_a_suggestion
+    _, err = capture_io { Mutineer::JobPlan.suppress_map("a # mutineer:disable-line: comparsion\n", "x.rb") }
+    assert_includes err, 'every operator is disabled on that line (did you mean "comparison"?);'
+  end
+
+  def test_a_known_operator_in_a_half_list_gets_no_suggestion
+    ["condition_true (why)", "boolean_literal/comparison"].each do |list|
+      _, err = capture_io { Mutineer::JobPlan.suppress_map("a # mutineer:disable-line: #{list}\n", "x.rb") }
+      assert_includes err, "every operator is disabled on that line; write", list
+    end
+  end
+
+  # A comment on its own line has no mutant. A doc comment that quotes the
+  # marker, as lib/mutineer/result.rb does, must not warn.
+  def test_prose_that_quotes_the_marker_on_its_own_line_does_not_warn
+    src = "  # inline `# mutineer:disable-line` comment\n# mutineer:disable-line(x)\nb\n"
+    _, err = capture_io { Mutineer::JobPlan.suppress_map(src, "x.rb") }
+    assert_empty err
+  end
+
+  # An invalid byte before the comment must not stop the check for code there.
+  def test_an_invalid_byte_before_a_trailing_marker_still_warns
+    src = "a = \"\xff\" # mutineer:disable-line(x)\n".b.force_encoding("UTF-8")
+    _, err = capture_io { Mutineer::JobPlan.suppress_map(src, "x.rb") }
+    assert_includes err, "x.rb:1 is not an operator list"
+  end
+
+  def test_a_bare_marker_with_only_punctuation_or_a_second_comment_does_not_warn
+    ["disable-line", "disable-line:", "disable-line -- why", "disable-line # rubocop:disable Lint/Void"].each do |marker|
+      map = nil
+      _, err = capture_io { map = Mutineer::JobPlan.suppress_map("a # mutineer:#{marker}\n", "x.rb") }
+      assert_equal :all, map.dig(1, :ops), marker
+      assert_empty err, marker
+    end
+  end
+
   def test_suppress_map_treats_an_empty_operator_list_as_bare
     src = "a # mutineer:disable-line \nb # mutineer:disable-line  -- why\nc # mutineer:disable-line , \n"
     map = Mutineer::JobPlan.suppress_map(src, "x.rb")

@@ -226,14 +226,15 @@ module Mutineer
     # empty operator list would run nothing and exit 0. Pass
     # +defer_operators: true+ only when the command line replaces that list, so
     # a blank or all-unknown file list does not block +--operators+. A YAML
-    # syntax error raises ConfigError: never a silent fallback to defaults, and
+    # syntax error, and a value safe_load refuses (a date, a time, a symbol or
+    # an alias), raise ConfigError: never a silent fallback to defaults, and
     # never an exit from the lib layer.
     #
     # @param path [String] config file path.
     # @param defer_operators [Boolean] keep an empty operator list for a CLI override.
     # @return [Hash{Symbol => Object}]
     def self.from_file(path, defer_operators: false)
-      raw = YAML.safe_load(File.read(path))
+      raw = parse_yaml(path)
       raw = {} if raw.nil? # an empty file
       name = File.basename(path)
       unless raw.is_a?(Hash)
@@ -265,8 +266,24 @@ module Mutineer
         out[field] = parsed
       end
       out
-    rescue Psych::SyntaxError => e
-      raise ConfigError, "#{File.basename(path)} parse error: #{e.message}"
+    end
+
+    # Reads the YAML of a config file.
+    #
+    # @param path [String] config file path.
+    # @return [Object] the parsed document.
+    # @raise [ConfigError] on a syntax error, a value safe_load refuses, or a
+    #   tag that does not fit its value (`!!float abc`, an ArgumentError).
+    def self.parse_yaml(path)
+      YAML.safe_load(File.read(path))
+    rescue Psych::Exception, ArgumentError => e
+      problem = case e
+                # Psych's own text tells the reader to pass an option to Psych.
+                when Psych::BadAlias then "aliases are not read; write the value out, or quote it if it starts with `*`"
+                when Psych::DisallowedClass then "#{e.message} (quote a date, a time or a symbol)"
+                else e.message
+                end
+      raise ConfigError, "#{File.basename(path)} parse error: #{problem}"
     end
 
     # Merges the two user layers, CLI over file, then derives what neither wrote.

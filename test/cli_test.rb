@@ -958,6 +958,16 @@ class CliTest < Minitest::Test
     end
   end
 
+  def test_a_date_in_the_config_file_exits_two_without_backtrace
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "since: 2026-01-01\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "mutineer: .mutineer.yml parse error: "
+      refute_includes err, "Psych::"
+    end
+  end
+
   # --no-daemon is accepted in 1.x (it changes nothing yet) so a user can pin
   # the serial --rails path before 2.0 makes the daemon the default.
   def test_no_daemon_flag_is_accepted
@@ -1395,7 +1405,7 @@ class CliTest < Minitest::Test
       assert_equal 0, status.exitstatus, err
       assert_includes err, "nothing to test in the changes since HEAD"
       refute_includes err, Mutineer::BECOMES_ERROR_IN_2_0
-      refute_includes err, "No mutations generated"
+      refute_includes err, "no mutant"
     end
   end
 

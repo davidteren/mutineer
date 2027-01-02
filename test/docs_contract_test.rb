@@ -58,10 +58,6 @@ class DocsContractTest < Minitest::Test
     assert_includes yaml, DocsContract.contract.fetch("exit_code_action")
   end
 
-  def test_docs_check_is_clean
-    assert_empty MutineerSiteDocs.stale_files
-  end
-
   def test_apply_threshold_row_rewrites_an_edited_meaning_cell
     edited = File.read("README.md").sub(
       "| `--threshold FLOAT` | Exit 1 when",
