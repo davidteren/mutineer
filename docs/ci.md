@@ -212,7 +212,7 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 
 | Input | Default | What it does |
 |-------|---------|--------------|
-| `sources` | required | Space-separated files or directories |
+| `sources` | required | Space-separated files, directories or globs. The CLI expands a glob, so `**` matches every directory level |
 | `test` | `""` | Test files, directories or globs. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml` with Mutineer 1.9.0 or later. A directory or a glob also needs mutineer 1.9.0 or later. The CLI expands a glob, so `**` matches every directory level |
 | `since` | `""` | Git ref; PR base on `pull_request`; `none` scans all |
 | `threshold` | `""` | Fail below this score |
@@ -230,6 +230,13 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | `use-bundler` | `"false"` | Run `bundle exec mutineer`; required for `rails: true` |
 | `version` | `""` | Gem version without Bundler; empty uses the newest 2.x gem |
 
+In YAML, quote a value that starts with `*`, `{` or `[`, because YAML reads that character itself:
+
+```yaml
+with:
+  sources: '**/*.rb'
+```
+
 The `test` input accepts files and directories.
 A directory needs mutineer 1.9.0 or later.
 An older gem rejects a directory.
@@ -246,14 +253,15 @@ If that gem is a 1.x gem, the step stops: uninstall it from the runner, or set `
 When the Action cannot read the gem version, it warns and the step runs.
 One case stops instead: a run with a baseline and a `format` other than `json` exits 2, because that check needs a version it can read.
 
-The Action passes each word of `test` and of `extra-args` to the CLI as typed (2.0, #406).
-The CLI expands a glob in a `--test` value, and `**` matches every directory level.
-In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more or fewer test files.
-A pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns, names up to three such directories and counts the rest (issue #648): pass the directory or use `test/**/*_test.rb`.
-No input brings the bash expansion back: write a narrower pattern when the count on stderr (`--test <glob>: N test files`) is too high.
-Another pattern in `extra-args`, such as a source pattern, reaches the CLI as written and exits 2 with `no such file`: pass the files or the directory.
+The Action passes each word of `sources`, `test` and `extra-args` to the CLI as typed (2.0, #406, #644).
+The CLI expands a glob in a source or in a `--test` value, and `**` matches every directory level.
+In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more source files, and more or fewer test files.
+More source files can give more mutants and another score, so check a `threshold` and a `baseline` after the move.
+A relative pattern is read from `working-directory`. A source pattern that matches no `.rb` file exits 2.
+A test pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns, names up to three such directories and counts the rest (issue #648): pass the directory or use `test/**/*_test.rb`.
+No input brings the bash expansion back: write a narrower pattern when the count on stderr (`source pattern <glob>: N .rb files` or `--test <glob>: N test files`) is too high.
+A source pattern in `extra-args` follows the same rules. Another word with a pattern character, such as an `--only` value, reaches the CLI as written.
 A gem older than 1.9.0 has no glob for `--test` and exits 2 with `no such file` (issue #646).
-A glob in `sources` is still expanded by bash at one level (issue #644): pass the directory.
 
 ## Reuse main's coverage map on pull requests
 

@@ -10,10 +10,12 @@ branding:
 inputs:
   sources:
     description: >-
-      Space-separated source files or directories to mutate (positional args to
-      `mutineer run`). A directory is expanded to its **/*.rb files.
-      A glob here is expanded by the shell, where `**` matches one directory
-      level (#644): pass the directory.
+      Space-separated source files, directories or globs to mutate (positional
+      args to `mutineer run`). A directory is expanded to its **/*.rb files.
+      The CLI expands a glob, so `**` matches every directory level, and keeps
+      only the `.rb` files it matches. A glob that matches no `.rb` file exits 2.
+      In YAML, quote a value that starts with `*`, `{` or `[`, such as
+      `sources: '**/*.rb'`.
     required: true
   test:
     description: >-
@@ -122,7 +124,7 @@ inputs:
     description: >-
       Any additional raw flags appended to the mutineer invocation. The words
       are split on spaces and passed as typed: the shell expands no glob. The
-      CLI expands a glob only in a `--test` value.
+      CLI expands a glob only in a `--test` value and in a source.
     required: false
     default: ""
   working-directory:
@@ -199,8 +201,8 @@ runs:
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: |
         set -o pipefail
-        # #406: no pathname expansion. The CLI expands a glob in `test` and in a
-        # `--test` value of `extra-args`, so `**` matches every directory level on every runner.
+        # #406, #644: no pathname expansion. The CLI expands a glob in `sources`, in `test` and in a
+        # `--test` value or a source of `extra-args`, so `**` matches every directory level on every runner.
         set -f
         # A preflight failure is a usage error: the documented exit-code
         # output is 2 there, not empty (#584). The step itself still fails.
@@ -524,10 +526,7 @@ runs:
         fi
 
         args=(run)
-        # The CLI takes no glob for a source, so bash still expands one here (#406, #644).
-        set +f
         for s in $SOURCES; do args+=("$s"); done
-        set -f
         for t in $TESTS; do args+=(--test "$t"); done
         [ -n "$NO_SINCE" ]         && args+=(--no-since)
         [ -n "$SINCE" ]            && args+=(--since "$SINCE")

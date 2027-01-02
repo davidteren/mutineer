@@ -617,11 +617,11 @@ run_step case28b STUB_EXIT=3 STUB_REPORT="$SCRATCH/report-empty-scoped.json"
 grep -q 'gate is vacuous' "$SCRATCH/case28b/summary.md" && echo "  FAIL: case28b exit 3 called vacuous" || echo "  OK: case28b exit 3 not vacuous"
 grep -q 'No mutant ran, so the run exits 3' "$SCRATCH/case28b/summary.md" && echo "  OK: case28b names exit 3" || echo "  FAIL: case28b gives no exit-3 reason"
 
-# == 29: a glob in test and extra-args reaches the CLI as typed (#406) ==
+# == 29: a glob in test, extra-args and sources reaches the CLI as typed (#406, #644) ==
 # Bash without globstar matches `**` as one directory level, so the Action
 # passed 2 of the 4 test files here. The CLI expands the pattern itself.
 # OUTPUT is set so the `mutineer config` call gets extra-args too.
-echo; echo "== 29: globs in test and extra-args are not expanded by bash (#406) =="
+echo; echo "== 29: globs in test, extra-args and sources are not expanded by bash (#406) =="
 mkdir -p test/a/b spec/a/b lib/sub
 touch test/top_test.rb test/a/one_test.rb test/a/two_test.rb test/a/b/deep_test.rb
 touch spec/a/one_spec.rb spec/a/two_spec.rb lib/one.rb lib/two.rb lib/sub/three.rb
@@ -632,10 +632,9 @@ case "$got29" in
   "$want29 "*" --test spec/**/*_spec.rb --only Calc#a*") echo "  OK: case29 patterns passed as typed" ;;
   *) echo "  FAIL: case29 patterns changed: $got29" ;;
 esac
-# The CLI takes no glob for a source, so bash still expands one, at one level.
 run_step case29b SOURCES='lib/*.rb' STUB_EXIT=0
 case "$(cat "$SCRATCH/stub-args.txt")" in
-  "STUB-ARGS: run lib/one.rb lib/two.rb --threshold 90 "*) echo "  OK: case29b source glob still expands" ;;
+  "STUB-ARGS: run lib/*.rb --threshold 90 "*) echo "  OK: case29b source glob reaches the CLI as typed" ;;
   *) echo "  FAIL: case29b sources: $(cat "$SCRATCH/stub-args.txt")" ;;
 esac
 rm -rf test spec lib/sub lib/one.rb lib/two.rb out29.json

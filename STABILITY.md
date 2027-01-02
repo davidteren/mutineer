@@ -135,7 +135,7 @@ case stops with exit 2 instead: a baseline with a `format` other than JSON
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory or a glob. In 2.0 the CLI expands a glob at every level.
 Mutineer 1.8.2 and earlier reject a directory or a glob in the Action test input.
-In 2.0 the Action passes each word of `test` and `extra-args` to the CLI as typed (#406).
+In 2.0 the Action passes each word of `sources`, `test` and `extra-args` to the CLI as typed (#406, #644), and the CLI expands a source glob too.
 
 ### Macro subject names
 
@@ -272,10 +272,11 @@ Issue #284 is the gate for the 2.0 release.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581). Built on `integration/v2.0`.
   The run exits before the test command starts, also under `--dry-run`.
-- **The Action passes a glob in `test` and `extra-args` to the CLI.** Documented only.
+- **The Action passes a glob in `sources`, `test` and `extra-args` to the CLI.** Documented only.
   In 1.x bash expands it, and `**` matches one directory level.
   In 2.0 the CLI expands a `--test` pattern at every level and keeps files only, so a run can select more or fewer test files.
-  A pattern that matches a directory prints a warning that names up to three such directories (#648).
+  It expands a source pattern at every level too and keeps `.rb` files only, so a run can have more mutants (#644). A source pattern that matches no `.rb` file exits 2.
+  A `--test` pattern that matches a directory prints a warning that names up to three such directories (#648).
   Each word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
 - **`since_paired_tests` is on by default.** 1.15.0 warns.
   In 1.x a `--since` run uses every paired test.

@@ -8,4 +8,4 @@
 - **Literal Tilde Report Paths.** When resolving `report=` from `OUTPUT`, use `File.absolute_path` so a literal leading `~` remains a path under the working directory rather than expanding as a home-directory shortcut. (cubic `511b4e09`)
 - **Document Exact Prism 2 Check Name.** When reviewing the Prism 2 CI gate entry in AGENTS.md, verify that it uses the exact check context emitted by the workflow: `test (ruby 3.4, prism 2)`. (cubic `0def8b96`)
 - **Full Scan When Tests Change.** When a Mutineer PR changes tests, including alongside source changes, require a full scan on the PR commit and compare it with the full baseline. (cubic `f1cf2116`)
-- **Globs Reach The CLI.** The `Run mutineer` step runs with `set -f`. Only the loop over `sources` turns pathname expansion on. A new unquoted expansion of an input in that step must not need a glob (#406).
+- **Globs Reach The CLI.** The whole `Run mutineer` step runs with `set -f`, so Bash expands no input. The CLI expands a glob in `sources` and in `test`. A new unquoted expansion of an input in that step must not need a glob (#406, #644).

@@ -2,6 +2,7 @@
 
 require_relative "test_helper"
 require "open3"
+require "yaml"
 
 # End-to-end harness for action.yml's run script: test/fixtures/action_harness.sh
 # extracts the script from the YAML and executes it the way GitHub does
@@ -18,6 +19,14 @@ require "open3"
 # bash leaves as typed runs on a 2.x gem (#646).
 class ActionHarnessTest < Minitest::Test
   HARNESS = File.expand_path("fixtures/action_harness.sh", __dir__)
+
+  # An expression in a run script is pasted in as shell code, so a value must
+  # come through `env:`. GitHub also reads one in a comment.
+  def test_no_run_script_holds_an_expression
+    scripts = YAML.load_file(File.expand_path("../action.yml", __dir__)).dig("runs", "steps").filter_map { |step| step["run"] }
+    refute_empty scripts
+    scripts.each { |script| refute_includes script, "${{" }
+  end
 
   def test_action_run_script_scenarios
     %w[bash git jq].each do |tool|
@@ -164,7 +173,7 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: case28b exit 3 not vacuous"
     assert_includes out, "OK: case28b names exit 3"
     assert_includes out, "OK: case29 patterns passed as typed"
-    assert_includes out, "OK: case29b source glob still expands"
+    assert_includes out, "OK: case29b source glob reaches the CLI as typed"
     assert_includes out, "::error file=lib/we%2Cird%3Aname.rb", "property escaping regressed"
     assert_includes out, "100%25", "msg percent-escaping of the survivor token regressed"
     refute_match(/::(?:error|warning)[^\n]*<\n/, out, "msg must collapse newlines in the survivor token")
