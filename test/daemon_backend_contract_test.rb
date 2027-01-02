@@ -2811,15 +2811,44 @@ class DaemonBackendContractTest < Minitest::Test
       rows = [
         [{ rels[0] => 4, rels[1] => 6 }, nil, 60],
         [{ rels[0] => 20, rels[1] => 20 }, nil, 120],
-        [{ rels[0] => 40, rels[1] => 40 }, 30, 30],
-        [{ rels[0] => 10 }, nil, 60]
+        [{ rels[0] => 40, rels[1] => 40 }, 30, 240],
+        [{ rels[0] => 40, rels[1] => 40 }, 90, 240],
+        [{ rels[0] => 10 }, 90, 90],
+        [{ rels[0] => 10 }, 30, 60]
       ]
-      rows.each do |timings, explicit, want|
-        config.daemon_timeout = explicit
-        assert_equal want, Mutineer::JobPlan.macro_timeout(config, tests, timings), timings.inspect
+      rows.each do |timings, written, want|
+        config.timeout = written
+        assert_equal want, Mutineer::JobPlan.macro_timeout(config, tests, timings), [timings, written].inspect
       end
-      config.daemon_timeout = nil
-      assert_equal 120, Mutineer::JobPlan.macro_timeout(config, tests, { rels[0] => 20, rels[1] => 20 })
+    end
+  end
+
+  def test_mutant_timeout_is_the_written_timeout_but_never_below_60
+    { nil => 60, 10 => 60, 60 => 60, 61 => 61, 300 => 300 }.each do |written, want|
+      config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, timeout: written)
+      assert_equal want, Mutineer::DaemonBackend.mutant_timeout(config), written.inspect
+    end
+  end
+
+  # #639: a method mutant, so the macro rule plays no part.
+  def test_a_written_timeout_reaches_the_daemon_request
+    Dir.mktmpdir do |dir|
+      dir = File.realpath(dir)
+      file = File.join(dir, "calc.rb")
+      File.write(file, "class Calc\n  def add(a, b) = a + b\nend\n")
+      config = Mutineer::Config.new(sources: [file], tests: [], project_root: dir, framework: "minitest",
+                                    strategy: "reload", timeout: 90)
+      jobs, _, source_map, = Mutineer::JobPlan.collect_jobs(config, [Mutineer::Mutators::Arithmetic])
+      seen = nil
+      client = Object.new
+      client.define_singleton_method(:unmanaged_sources) { [] }
+      client.define_singleton_method(:last_cause) { nil }
+      client.define_singleton_method(:request) do |timeout:, **|
+        seen = timeout
+        "killed"
+      end
+      Mutineer::DaemonBackend.send(:job_result, jobs.first, 0, client, 0, config, nil, [], source_map)
+      assert_equal 90, seen
     end
   end
 

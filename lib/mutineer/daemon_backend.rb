@@ -26,12 +26,21 @@ module Mutineer
   # Unlike {ExternalBackend}, which is a leaf {Runner} calls into, this module owns
   # its orchestration and takes that shared vocabulary from {JobPlan}.
   module DaemonBackend
-    # Default per-mutant timeout on the daemon path (seconds), overridden by
-    # config.daemon_timeout. Coverage narrowing usually keeps each job short; this
-    # still covers a slow suite or full-suite fallback when the map is unavailable.
+    # The default and the lowest per-mutant limit on the daemon path (seconds):
+    # the first mutant of a worker also sets up its database inside the limit.
+    # {.mutant_timeout} applies a higher written `timeout`.
     # Named like its in-process counterpart {Isolation::DEFAULT_TIMEOUT}, not like
     # {ExternalBackend::SMOKE_TIMEOUT}, which bounds a different thing.
     DEFAULT_TIMEOUT = 60
+
+    # The limit for one mutant on the daemon: the written `timeout`, but never
+    # below {DEFAULT_TIMEOUT} (#639).
+    #
+    # @param config [Mutineer::Config] the run config.
+    # @return [Integer] seconds.
+    def self.mutant_timeout(config)
+      [config.timeout.to_i, DEFAULT_TIMEOUT].max
+    end
 
     # The daemon's per-mutant tempfile, written into the source dir so
     # require_relative resolves. The leading dot hides it from Zeitwerk (#253);
@@ -993,7 +1002,7 @@ module Mutineer
             end
             started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
             verdict = client.request(
-              id: req_id, worker: worker, timeout: config.daemon_timeout || DEFAULT_TIMEOUT,
+              id: req_id, worker: worker, timeout: mutant_timeout(config),
               payload: payload, tests: sel ? sel[1] : abs_tests
             )
             seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started

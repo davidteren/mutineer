@@ -50,8 +50,11 @@ All notable changes to this project are documented here. The format is based on
 7. Gone: `summary.legacy_id_matches` in the JSON report, and the old-id
    annotation of the Action.
 8. A Minitest `--rails` run now uses the daemon. Pass `--no-daemon` (or
-   `daemon: false`) to keep the 1.x path. A `timeout:` value does not apply
-   to the daemon: its limit is 60 seconds for each mutant. The daemon uses
+   `daemon: false`) to keep the 1.x path. A `--timeout` or `timeout:` value
+   now also sets the daemon limit for each mutant. The daemon uses at least
+   60 seconds, so a lower value warns on each run: set 60 or more, or remove
+   it. A value above 60 makes a hung mutant cost at least that many seconds.
+   The daemon uses
    `reload`, so some verdicts and the score can change. `summary.backend` in
    the JSON report says which path ran. If a job uses `--baseline`, record a
    new baseline with the 2.0 default, or pass `--no-daemon` to keep the old
@@ -237,6 +240,11 @@ All notable changes to this project are documented here. The format is based on
 - **Breaking: `mutineer matrix merge` reads 2.x reports only (#690).**
   A 1.x report exits 2, because its mutant ids have another format. The message says to run that job again
   with Mutineer 2.x. `mutineer matrix merge --version` now prints the version and exits 0. It exited 1.
+- **Breaking: `--timeout` and `timeout:` set the daemon limit for each mutant (#639).**
+  In 1.x the daemon ignored them and used 60 seconds. Now the daemon uses the
+  written value, and at least 60 seconds. A written value below 60 prints one
+  warning. A macro mutant gets the larger of that limit and three times the
+  capture time of its test files.
 - **Breaking: the strategy names `7a` and `7b` are removed.** `--strategy 7a`,
   `--strategy 7b` and the same values of the Action input `strategy` now stop
   with exit 2. Write `reload` for `7a` and `redefine` for `7b`.
@@ -338,7 +346,7 @@ All notable changes to this project are documented here. The format is based on
   PostgreSQL template can put two runs on one test database (#641). A held
   run lock never falls back. An app with no
   ActiveRecord runs one worker on the default daemon (#640). A written
-  `timeout:` has no effect on the daemon (#639). Some verdicts differ between
+  `timeout:` also sets the daemon limit, at least 60 seconds (#639). Some verdicts differ between
   `redefine` and `reload`, so a score can change (#284). The 1.x notice
   "in Mutineer 2.0, --rails uses --daemon by default" is gone. A SQLite
   primary with no file now stops the daemon before coverage, `reload` needs

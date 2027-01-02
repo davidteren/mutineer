@@ -124,10 +124,9 @@ module Mutineer
     :jobs, :format, :output, :strategy, :require_paths,
     :boot, :rails, :since, :framework, :verbose, :ignore, :ignore_reasons,
     # :daemon is user-facing (--daemon flag + KNOWN_KEYS + boolean coerce).
-    # :daemon_timeout stays programmatic (set by tests/Runner; no flag yet).
     # :unpaired_sources stays programmatic (set by pairing; no flag yet).
     :baseline, :baseline_epsilon, :fail_fast, :test_command,
-    :daemon, :daemon_timeout, :timeout, :capture_timeout, :matrix, :allow_empty, :coverage_from,
+    :daemon, :timeout, :capture_timeout, :matrix, :allow_empty, :coverage_from,
     :shared_databases, :unpaired_sources, :tests_by_source, :test_map, :since_paired_tests, :extra_load_paths,
     keyword_init: true
   ) do

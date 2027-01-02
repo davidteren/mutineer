@@ -112,9 +112,8 @@ module Mutineer
       [:run, ordered_rel.filter_map { |rel| by_rel[rel] }]
     end
 
-    # The request deadline for a macro mutant on the daemon (#397). An explicit
-    # `daemon_timeout` wins. Otherwise the larger of
-    # {DaemonBackend::DEFAULT_TIMEOUT} and three times the summed capture
+    # The request deadline for a macro mutant on the daemon (#397): the larger
+    # of {DaemonBackend.mutant_timeout} and three times the summed capture
     # seconds of `files`, the same factor as `--test-command`. A file with no
     # timing adds nothing. `files` may be absolute. `timings` keys are
     # project-relative, and they stay off {CoverageMap#order_tests} so a method
@@ -125,11 +124,9 @@ module Mutineer
     # @param timings [Hash{String => Numeric}] capture seconds by project-relative path.
     # @return [Integer] seconds.
     def self.macro_timeout(config, files, timings)
-      return config.daemon_timeout if config.daemon_timeout
-
       timings ||= {}
       sum = files.sum { |file| timings[ProjectPath.relative(file, config.project_root)].to_f }
-      [DaemonBackend::DEFAULT_TIMEOUT, (sum * 3).ceil].max
+      [DaemonBackend.mutant_timeout(config), (sum * 3).ceil].max
     end
 
     # Collect every (subject, mutation, id) up front so a backend can run them.

@@ -253,7 +253,9 @@ Issue #284 is the gate for the 2.0 release.
   So does an app with no ActiveRecord under the default daemon, and the run says so. A written `--daemon` keeps its worker count there and warns.
   The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3. Known limit: the fallback worker takes no run lock. When the session that uses the template is another Mutineer run, both runs use the test database at the same time, as two in-process runs do (#641). Do not start two Mutineer runs on one test database at the same time. To make a run stop with exit 3 when the template is in use, pass `--daemon`.
   Stop: another run that holds the lock stops the run with exit 3, and the run never falls back.
-  A written `--timeout` has no effect on the daemon, whose limit is 60 seconds for each mutant (#639). 1.15.0 warns when a run that 2.0 moves to the daemon has a written `timeout`.
+  A written `--timeout` or `timeout:` also sets the daemon limit for each mutant (#639). The daemon uses at least 60 seconds, so a lower value warns and gets 60. A macro mutant gets the larger of that limit and three times the capture time of its test files. In 1.x the daemon ignored `timeout`.
+  The value of the floor and the factor for macro mutants are not frozen: a minor release can lower them (#832). `--test-command` ignores `--timeout` in 2.0 (#831), and that is not frozen either.
+  1.15.0 warns when a run that 2.0 moves to the daemon has a written `timeout`.
   The JSON report names the path in `summary.backend` and `summary.strategy`.
   Some verdicts differ between `redefine` and `reload`, so a score can change (#284).
 - **Provisioning failure moves from exit 1 to exit 3.** Documented only.
