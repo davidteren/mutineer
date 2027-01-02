@@ -57,7 +57,7 @@ release has them. Published gem `1.7.0` reports schema `1.8`.
 | `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, a `--capture-only` run that cannot build or save its map, another run that owns the files, a failure to filter stdout and stderr, a system or argument error in the middle of a run (such as a report folder that is gone or a `--test-command` program that cannot be started), an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 
-Exit 1 has two meanings. For `mutineer run` it means that the tests are too weak for the gate. For `mutineer migrate` it means that an `ignore:` entry stays in the file: it matched no mutant, or it has a reason and now matches several mutants.
+Exit 1 has two meanings. For `mutineer run` it means that the tests are too weak for the gate. For `mutineer migrate` it means that an `ignore:` entry matched no mutant and stays in the file.
 
 Exit code 3 is new in 2.0. 1.x has no exit 3.
 

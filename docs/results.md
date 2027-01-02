@@ -9,7 +9,7 @@ Read report rows, fix survivors, suppress equivalent mutants, and check which te
 | Killed | A test failed against the mutant. | Yes |
 | Survived | Every test passed. Inspect the change. | Yes |
 | No coverage | No test covers the line, or its tests do not reach this mutation. Add or extend a test first. | No |
-| Timeout | Tests exceeded the time limit (`--timeout` in process and on the daemon), or an in-process worker hung outside the test run and was stopped. | No |
+| Timeout | Tests exceeded the time limit (`--timeout`; the daemon uses at least 60 seconds, and can give a macro mutant longer), or an in-process worker hung outside the test run and was stopped. | No |
 | Errored | Tests crashed, the first failed Minitest test had a database connection or lock error, or Mutineer could not create or check a required reach probe file (#781). No verdict. The JSON report names the cause in `no_verdict[].details` for either reach probe file error, when the child raised, when a Minitest database error ended the run, when RSpec failed outside examples, or when `--matrix` ended early after a serial database error (#388, #417). It also names an RSpec database error, and for `--test-command` the last output line of the command (#480). The HTML report lists each errored mutant with that cause, and so does the human report under `--verbose`. A mutant with no recorded cause shows "no cause recorded; stderr of the run may name it". | No |
 | Ignored | You marked the mutant as equivalent. | No |
 | Skipped | The change produced invalid Ruby and did not run. | No |

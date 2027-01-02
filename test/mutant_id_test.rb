@@ -369,6 +369,24 @@ class MutantIdTest < Minitest::Test
     assert_equal once, macro_rows(MACRO_PAIR, "card.rb", "./card.rb").map(&:last).uniq
   end
 
+  # The occurrence count is per file: an equal call in another file does not move an id.
+  def test_an_equal_macro_call_in_another_file_keeps_the_ids
+    Dir.mktmpdir do |root|
+      paths = %w[a/card.rb b/card.rb].map do |path|
+        write(root, path, "class Card\n  validates :name, presence: true\nend\n")
+        File.join(root, path)
+      end
+      ids = lambda do |sources|
+        config = Mutineer::Config.new(sources: sources, project_root: root)
+        jobs, = Mutineer::JobPlan.collect_jobs(config, Mutineer::MutatorRegistry.resolve(%w[macro_removal]))
+        jobs.select { |subject, _, _| subject.file == paths.last }.map { |_, _, id| id }
+      end
+      alone = ids.([paths.last])
+      assert_equal 1, alone.size
+      assert_equal alone, ids.(paths)
+    end
+  end
+
   def test_existing_ids_do_not_change_with_macro_operators
     Dir.mktmpdir do |root|
       source = File.read(File.expand_path("fixtures/calculator.rb", __dir__))

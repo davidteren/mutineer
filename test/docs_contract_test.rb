@@ -181,7 +181,9 @@ class DocsContractTest < Minitest::Test
 
   def test_stability_names_every_command
     row = File.read("STABILITY.md")[/^\| Commands \|.*$/]
-    ["run", "init", "triage", "migrate", "matrix merge", "config"].each do |command|
+    commands = Mutineer::CLI::BANNER[/^Commands:\n(.*?)\n\n/m, 1].scan(/^  ([a-z]+(?: merge)?)\b/).flatten.uniq
+    assert_includes commands, "config"
+    commands.each do |command|
       assert_includes row, "`#{command}`", "STABILITY.md does not list the command #{command}"
     end
   end

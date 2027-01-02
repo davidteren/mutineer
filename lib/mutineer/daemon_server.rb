@@ -569,7 +569,7 @@ module Mutineer
         cause_rd, cause_wr = IO.pipe
         cause_wr.sync = true
         pid = fork do
-          WorkerEnv.set(worker)
+          WorkerEnv.set(worker) # the fork follows the worker number of its request, not of the boot
           child = Process.pid
           cause_rd.close
           ChildCause.arm!(cause_wr, child)
