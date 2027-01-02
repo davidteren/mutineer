@@ -506,7 +506,8 @@ module Mutineer
       # the OS refuses (EMFILE/ENOMEM under --jobs N, ENOENT when `bundle` does not
       # resolve) and a daemon that dies before accepting the boot payload (EPIPE on
       # the write) both leave a client that cannot recover. Raise the class that ends
-      # the run — a SystemCallError would reach the CLI as a usage error (exit 2).
+      # the run — a SystemCallError would reach the CLI as the plain system-error stop
+      # (exit 3), without the daemon's message.
       ready =
         begin
           @stdin, @stdout, @stderr, @wait_thr = Open3.popen3(

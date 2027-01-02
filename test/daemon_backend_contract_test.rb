@@ -1600,8 +1600,8 @@ class DaemonBackendContractTest < Minitest::Test
   end
 
   # A daemon that dies before accepting the boot payload makes the write raise
-  # Errno::EPIPE. Left as a SystemCallError it reaches the CLI as a usage error
-  # (exit 2), which would tell CI the flags were wrong rather than the daemon died.
+  # Errno::EPIPE. Left as a SystemCallError it reaches the CLI as the plain
+  # system-error stop (exit 3), without the daemon's message.
   def test_a_daemon_that_dies_before_the_handshake_is_a_boot_error
     client = Mutineer::DaemonClient.allocate
     client.instance_variable_set(:@boot, {})

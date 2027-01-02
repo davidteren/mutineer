@@ -25,6 +25,12 @@ require_relative "database_urls"
 require_relative "output_filter"
 
 module Mutineer
+  # Marks the Errno::ENOENT of a boot, source or `require:` file that does not
+  # exist when the run needs it. The CLI maps it to a usage error (exit 2), while
+  # another system error in the run exits 3 (#631). A module, not a subclass: Ruby
+  # compares error numbers, so a rescue of a subclass catches every ENOENT.
+  module MissingProjectFile; end
+
   # Raised when the tool process cannot load a project file: the boot file, a
   # standalone source, or a `--require` path. The message is redacted and the
   # original exception is not kept as `cause`, so neither can show the
@@ -102,6 +108,7 @@ module Mutineer
       # The ensure below reads these. Set them before anything that can raise.
       filter_owned = false
       urls_owned = false
+      own_coverage = false
       previous_parallel_workers = ENV["PARALLEL_WORKERS"]
       # Before boot, coverage or a daemon. The ensure below puts PARALLEL_WORKERS back (#397).
       config.check_macro_operators!
@@ -142,8 +149,8 @@ module Mutineer
 
       if config.daemon
         # The daemon loads these files itself and would report a missing one as
-        # a boot failure (exit 3). Check here so it stays a usage error (exit 2),
-        # as it is in process.
+        # a boot failure. Check here so a library caller gets Errno::ENOENT, as in
+        # process. The command exits 2.
         check_boot_files!(config)
         result = DaemonBackend.execute(config, operator_classes)
         result[2][:callback_growth] = callback_growth(growth_log, checks_growth, config.project_root)
@@ -173,8 +180,9 @@ module Mutineer
       since_scope = nil
       # A capture-only run captures every source, so it ignores --since (#739).
       if config.since && !config.capture_only
-        # The empty-scope return skips the later require calls, so keep missing
-        # boot and --require paths as usage errors on that path too.
+        # The empty-scope return skips the later require calls. Check here so a
+        # library caller gets Errno::ENOENT for a missing boot or require file on
+        # that path too. The command exits 2.
         check_boot_files!(config)
 
         since_jobs, since_ignored, since_source_map, since_extras =
@@ -366,6 +374,8 @@ module Mutineer
       extras[:timing] = timing
       [AggregateResult.new(results + ignored_results), source_map, extras]
     ensure
+      # A boot, a require: file or a map build that raised leaves it running.
+      Coverage.suspend if own_coverage && Coverage.running?
       ReloadGuards.callback_growth_log = nil
       File.delete(growth_log) if growth_log && File.exist?(growth_log)
       # A caller that set PARALLEL_WORKERS keeps that value after the run.
@@ -785,24 +795,25 @@ module Mutineer
     # @api private
     # @param root [String] the project root.
     # @param path [String] the path as the user gave it.
-    # @raise [Errno::ENOENT] when the requested file does not exist.
+    # @raise [Errno::ENOENT] marked {MissingProjectFile}, when the requested file does not exist.
     # @raise [ArgumentError] when Ruby cannot expand the path.
     # @return [String]
     def self.project_file!(root, path)
       file = File.expand_path(path, root)
       suffixes = ["", ".rb", ".#{RbConfig::CONFIG.fetch('DLEXT')}"]
-      raise Errno::ENOENT, path unless suffixes.any? { |suffix| File.file?("#{file}#{suffix}") }
+      raise Errno::ENOENT.new(path).extend(MissingProjectFile) unless suffixes.any? { |suffix| File.file?("#{file}#{suffix}") }
 
       file
     end
     private_class_method :project_file!
 
-    # Checks that the boot file and every --require file exist, so a missing
-    # one stays a usage error (exit 2) on paths that skip the later require.
+    # Checks that the boot file and every `require:` file exist, for the run
+    # paths that skip the later require.
     #
     # @api private
     # @param config [Config]
-    # @raise [Errno::ENOENT] when a file does not exist.
+    # @raise [Errno::ENOENT] marked {MissingProjectFile}, when a file does not exist.
+    # @raise [ArgumentError] when Ruby cannot expand a path.
     # @return [void]
     def self.check_boot_files!(config)
       [config.boot, *config.require_paths].compact.each { |f| project_file!(config.project_root, f) }
@@ -886,12 +897,13 @@ module Mutineer
     # @param on_name_error [String, nil] {ProjectLoadError#hint} when the file
     #   raises NameError. Sources pass {SOURCE_NEEDS_BOOT_HINT}. The boot
     #   file and `require:` files pass nil: those errors are not this case.
-    # @raise [Errno::ENOENT] when the requested file does not exist.
+    # @raise [Errno::ENOENT] marked {MissingProjectFile}, when the requested file does not exist.
     # @raise [ProjectLoadError] when the file raises while it loads.
     # @return [void]
     def self.require_project_file(root, path, on_name_error: nil)
       # Outside the rescue: a path Ruby cannot expand (`~nosuchuser/boot.rb`)
-      # stays a usage error (exit 2), not a load failure.
+      # gives a library caller its ArgumentError, not a load failure. The command
+      # stops before the run: CLI.preflight_run_inputs!, exit 2.
       file = project_file!(root, path)
 
       begin

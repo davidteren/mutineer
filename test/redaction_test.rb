@@ -411,25 +411,30 @@ class RedactionTest < Minitest::Test
     assert_equal "user [REDACTED]", redact("user abcd", "postgres://abcd:a%62cd@host/db")
   end
 
+  # The check phase exits 2 and the run phase exits 3 (#631). Both redact.
   def test_cli_run_error_hides_the_password
     url = "postgres://u:s3cret@ho st/db"
     saved = ENV.fetch("DATABASE_URL", nil)
     ENV["DATABASE_URL"] = url
     config = Mutineer::Config.new
     config.sources = ["a.rb"]
-    exit_error = nil
+    cases = [[->(_) { raise ArgumentError, "bad #{url}" }, nil, 2],
+             [nil, ->(_) { raise Errno::ENOENT, "bad #{url}" }, 3]]
 
-    _, err = capture_io do
-      Mutineer::CLI.stub(:validate!, nil) do
-        Mutineer::CLI.stub(:execute, ->(_) { raise ArgumentError, "bad #{url}" }) do
-          exit_error = assert_raises(SystemExit) { Mutineer::CLI.run(config) }
+    cases.each do |validate, execute, code|
+      exit_error = nil
+      _, err = capture_io do
+        Mutineer::CLI.stub(:validate!, validate) do
+          Mutineer::CLI.stub(:execute, execute) do
+            exit_error = assert_raises(SystemExit) { Mutineer::CLI.run(config) }
+          end
         end
       end
-    end
 
-    assert_equal 2, exit_error.status
-    assert_includes err, "[REDACTED]"
-    refute_includes err, "s3cret"
+      assert_equal code, exit_error.status
+      assert_includes err, "[REDACTED]"
+      refute_includes err, "s3cret"
+    end
   ensure
     ENV["DATABASE_URL"] = saved
   end

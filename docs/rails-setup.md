@@ -151,7 +151,7 @@ on the daemon, `--strategy redefine` is forced to `reload`, and the requested `j
 When the default daemon cannot set up worker databases, because Mutineer refuses the database on purpose (SQLite in
 memory, an adapter it cannot copy, MySQL older than 8.0, a PostgreSQL role without CREATEDB, a lost connection, or a
 template database that another session uses), the run prints one warning and keeps the daemon and `reload` with one worker on the test database itself, unrouted:
-the one-worker fallback. One worker shares the database with nothing, as an in-process run does. When the cause is a missing permission,
+the one-worker fallback. No other worker of this run shares the database. The fallback worker takes no run lock, as an in-process run does, so run only one Mutineer run at a time on each test database (#641). When the cause is a missing permission,
 the warning names the grant that gives each worker its own copy (for PostgreSQL, `ALTER ROLE <role> CREATEDB`).
 A written `--daemon` exits 3 for the same failure. A held run lock never falls back (see "Concurrent runs"), and any
 other daemon failure exits 3 and names `--no-daemon`. The JSON report says which path ran (`summary.backend` and

@@ -52,12 +52,11 @@ release has them. Published gem `1.7.0` reports schema `1.8`.
 |------|---------|
 | `0` | No gate failed and no run failure. Score ≥ threshold (or no gate) **and** no baseline regression, **and** no incomplete run under an active `--threshold` or `--baseline` gate. With no gate, an incomplete run exits 0 and warns on stderr. |
 | `1` | The tests are too weak: score below `--threshold`, OR a `--baseline` regression (a new survivor, or a score drop on a run without `--since` or `--only`, one that selects the operators of the baseline run and each of its source files that still exists). Also: `mutineer migrate` left an `ignore:` entry it could not map. |
-| `2` | Usage or config error, including a mistyped flag, a bad path (such as a missing `--boot` or `require:` file), an unreadable baseline, one whose `summary.id_format` is not 3, or one that a `--since`, `--only` or fail-fast run wrote, a `mutineer triage` report whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
-| `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, a `--capture-only` run that cannot build or save its map, another run that owns the files, a failure to filter stdout and stderr, an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
+| `2` | Usage or config error, including a mistyped flag, a bad path that Mutineer finds before the run starts, a missing `--boot` or `require:` file that the run needs, an unreadable baseline, one whose `summary.id_format` is not 3, or one that a `--since`, `--only` or fail-fast run wrote, a `mutineer triage` report whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
+| `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, a `--capture-only` run that cannot build or save its map, another run that owns the files, a failure to filter stdout and stderr, a system or argument error in the middle of a run (such as a report folder that is gone or a `--test-command` program that cannot be started), an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
 
 Exit code 3 is new in 2.0. 1.x has no exit 3.
-Known limit: a `SystemCallError` or `ArgumentError` raised in the middle of a run exits 2, not 3 (#631).
 
 ### Config keys
 
@@ -249,7 +248,7 @@ Issue #284 is the gate for the 2.0 release.
   A written `--daemon` or `daemon: true` is applied first, for Minitest and for RSpec: it keeps the daemon, forces `reload` when the strategy was `redefine`, and keeps the requested `jobs` value (effective workers may still be one under database constraints or `--fail-fast`). `--matrix --daemon` exits 2.
   One daemon worker: an app with a database no worker copies runs one worker and stays on the daemon.
   So does an app with no ActiveRecord under the default daemon, and the run says so. A written `--daemon` keeps its worker count there and warns.
-  The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3.
+  The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3. Known limit: the fallback worker takes no run lock. When the session that uses the template is another Mutineer run, both runs use the test database at the same time, as two in-process runs do (#641). Do not start two Mutineer runs on one test database at the same time. To make a run stop with exit 3 when the template is in use, pass `--daemon`.
   Stop: another run that holds the lock stops the run with exit 3, and the run never falls back.
   A written `--timeout` has no effect on the daemon, whose limit is 60 seconds for each mutant (#639). 1.15.0 warns when a run that 2.0 moves to the daemon has a written `timeout`.
   The JSON report names the path in `summary.backend` and `summary.strategy`.
@@ -264,6 +263,11 @@ Issue #284 is the gate for the 2.0 release.
   A worker database that cannot be set up in a mutant fork ends the run (exit 3). It no longer scores `error` mutants.
 - **A failed `--capture-only` run and a failed clean check before the daemon fallback move from exit 1 to exit 3.** Documented only.
   1.13.0 to 1.15.0 do not warn about that move.
+- **A system or argument error in the middle of a run moves from exit 2 to exit 3.** Documented only.
+  1.x exits 2 for a system or argument error that reaches the command after the run started. 2.0 exits 3 (#631).
+  A run with no mutant to run (such as an empty `--since` run) moves from exit 0 to exit 2 when Ruby cannot expand its `--cache-dir` or the `--coverage-from` path that it uses, or when `--test-command` has an unclosed quote.
+  A source or `--test` path that Ruby cannot expand moves from exit 1 to exit 2.
+  No 1.x release warns about these moves. Built on `integration/v2.0`.
 - **A `load_path` entry that `--test-command` cannot use fails the run.** 1.11.0 warns.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581). Built on `integration/v2.0`.

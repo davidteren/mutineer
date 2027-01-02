@@ -13,6 +13,8 @@ class CliTest < Minitest::Test
   ROOT     = File.expand_path("..", __dir__)
   BIN      = File.join(ROOT, "bin", "mutineer")
   FIXTURES = File.expand_path("fixtures", __dir__)
+  # One frame of a Ruby backtrace.
+  BACKTRACE_LINE = /\.rb:\d+:in /
 
   def mutineer(*args, chdir: Dir.tmpdir, env: {})
     Open3.capture3(env, RbConfig.ruby, "-I#{File.join(ROOT, 'lib')}", BIN, *args, chdir: chdir)
@@ -575,15 +577,15 @@ class CliTest < Minitest::Test
   # operator, which the run ignores, does not stop the capture.
   def test_capture_only_keeps_exit_two_for_a_missing_require_and_ignores_operators
     with_project do |proj|
-      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
-                                "--require", "missing.rb", chdir: proj)
-      assert_equal 2, status.exitstatus, err
-      refute_match(/could not read or save the coverage map/, err)
       # A missing file inside the cache folder is not the map save either.
-      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
-                                "--require", ".mutineer/missing.rb", chdir: proj)
-      assert_equal 2, status.exitstatus, err
-      refute_match(/could not read or save the coverage map/, err)
+      %w[missing.rb .mutineer/missing.rb].each do |file|
+        File.write(File.join(proj, ".mutineer.yml"), "require: [#{file}]\n")
+        _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only", chdir: proj)
+        assert_equal 2, status.exitstatus, err
+        assert_includes err, file
+        refute_match(/could not read or save the coverage map/, err)
+      end
+      FileUtils.rm(File.join(proj, ".mutineer.yml"))
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--capture-only",
                                 "--operators", "no_such_operator", chdir: proj)
       assert_equal 0, status.exitstatus, err
@@ -1124,6 +1126,207 @@ class CliTest < Minitest::Test
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
                                 "--no-daemon", chdir: proj)
       assert_equal 0, status.exitstatus, err
+    end
+  end
+
+  # #631: a test removes the report folder, so the write fails after every
+  # mutant ran. The run cannot be trusted (exit 3). It is not a usage error.
+  def test_a_system_error_in_the_middle_of_a_run_exits_three
+    with_project do |proj|
+      File.write(File.join(proj, "cleanup_test.rb"), <<~RUBY)
+        require "minitest/autorun"
+        require "fileutils"
+        require_relative "calculator"
+        class CleanupTest < Minitest::Test
+          def test_add
+            FileUtils.rm_rf(File.join(__dir__, "out"))
+            assert_equal 5, Calculator.new.add(2, 3)
+          end
+        end
+      RUBY
+      { [] => false, ["--verbose"] => true }.each do |flags, backtrace|
+        FileUtils.mkdir_p(File.join(proj, "out"))
+        _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--test", "cleanup_test.rb",
+                                  "--format", "json", "--output", "out/report.json", *flags, chdir: proj)
+        assert_equal 3, status.exitstatus, err
+        assert_includes err, "mutineer: the run stopped on a system error:"
+        assert_includes err, "No such file or directory"
+        assert_includes err, "do not use the result of this run"
+        refute_includes err, "--no-daemon"
+        assert_equal !backtrace, err.include?("re-run with --verbose"), err
+        assert_equal backtrace, err.match?(BACKTRACE_LINE), err
+      end
+    end
+  end
+
+  def test_a_test_command_that_cannot_start_exits_three
+    with_project do |proj|
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--test-command", "nosuchprog631 %{files}", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "the run stopped on a system error"
+      assert_includes err, "nosuchprog631"
+      refute_match BACKTRACE_LINE, err
+    end
+  end
+
+  def test_a_cache_folder_that_cannot_be_made_exits_three
+    with_project do |proj|
+      File.write(File.join(proj, "blocker"), "")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                "--cache-dir", "blocker/cache", chdir: proj)
+      assert_equal 3, status.exitstatus, err
+      assert_includes err, "the run stopped on a system error"
+      assert_includes err, "blocker"
+    end
+  end
+
+  # A --capture-only run must not name its coverage map for this error.
+  def test_a_test_file_that_cannot_be_read_exits_three
+    skip "root can read every file" if Process.uid.zero?
+    [[], ["--capture-only"]].each do |flags|
+      with_project do |proj|
+        File.chmod(0o000, File.join(proj, "calculator_strong_test.rb"))
+        _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", *flags, chdir: proj)
+        assert_equal 3, status.exitstatus, "#{flags}: #{err}"
+        assert_includes err, "the run stopped on a system error"
+        assert_includes err, "calculator_strong_test.rb"
+        refute_includes err, "could not read or save the coverage map"
+      end
+    end
+  end
+
+  def test_unknown_operator_exits_two_on_a_real_run
+    with_project do |proj|
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--operators", "comparsion", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, 'Unknown operator: "comparsion" (did you mean "comparison"?)'
+      assert_empty out
+      refute_match(/\[mutineer\].*mutant/, err)
+    end
+  end
+
+  # #631: each of these once rose inside the run. They stop before it, with exit 2.
+  def test_a_cache_dir_ruby_cannot_expand_is_a_usage_error
+    assert_usage_error("nosuchuser631", "--cache-dir", "~nosuchuser631/x")
+  end
+
+  def test_a_coverage_from_path_ruby_cannot_expand_is_a_usage_error
+    assert_usage_error("nosuchuser631", "--boot", "boot.rb", "--coverage-from", "~nosuchuser631/c.json")
+  end
+
+  # Only a --capture-only run reaches the run with these two unchecked.
+  def test_a_capture_only_report_path_ruby_cannot_expand_is_a_usage_error
+    assert_usage_error("nosuchuser631", "--capture-only", "--output", "~nosuchuser631/r.json")
+    assert_usage_error("nosuchuser631", "--capture-only", "--baseline", "~nosuchuser631/b.json")
+  end
+
+  # Without the check these two rise before the run, and exit 3 with a backtrace.
+  def test_a_source_or_test_path_ruby_cannot_expand_is_a_usage_error
+    assert_usage_error("nosuchuser631", "~nosuchuser631/x.rb")
+    assert_usage_error("nosuchuser631", "--test", "~nosuchuser631/x_test.rb")
+  end
+
+  def test_migrate_with_a_source_path_ruby_cannot_expand_is_a_usage_error
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "ignore: []\n")
+      _, err, status = mutineer("migrate", "~nosuchuser631/x.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "nosuchuser631"
+      refute_match BACKTRACE_LINE, err
+    end
+  end
+
+  def test_an_unclosed_quote_in_test_command_is_a_usage_error
+    assert_usage_error("Unmatched", "--test-command", "ruby 'x %{files}")
+  end
+
+  # Runs the strong calculator test with `args`, and expects exit 2 with
+  # `text` in one plain message.
+  def assert_usage_error(text, *args)
+    with_project do |proj|
+      File.write(File.join(proj, "boot.rb"), "require_relative \"calculator\"\n")
+      _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", *args, chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, text
+      refute_includes err, "the run stopped on a system error"
+      refute_match BACKTRACE_LINE, err
+    end
+  end
+
+  def test_a_dangling_output_link_is_checked_at_its_target
+    with_project do |proj|
+      File.symlink("gone/report.json", File.join(proj, "bad.json"))
+      File.symlink("report.json", File.join(proj, "good.json"))
+      run = ["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--format", "json", "--output"]
+
+      _, err, status = mutineer(*run, "bad.json", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "mutineer: cannot write to bad.json: no such directory"
+      refute_path_exists File.join(proj, ".mutineer"), "no run started"
+
+      # The run makes the cache folder, so a link into it is valid before it exists.
+      File.symlink(".mutineer/run.json", File.join(proj, "cache.json"))
+      # `..` starts at the real folder of the link, not at the name it was reached by.
+      FileUtils.mkdir_p([File.join(proj, "store"), File.join(proj, "real/links")])
+      File.symlink("real/links", File.join(proj, "links"))
+      File.symlink("../../store/r.json", File.join(proj, "links/up.json"))
+      { "cache.json" => ".mutineer/run.json", "good.json" => "report.json",
+        "links/up.json" => "store/r.json" }.each do |link, target|
+        _, err, status = mutineer(*run, link, chdir: proj)
+        assert_equal 0, status.exitstatus, err
+        assert_path_exists File.join(proj, target)
+      end
+    end
+  end
+
+  def test_an_output_path_that_is_a_folder_stops_before_the_run
+    with_project do |proj|
+      FileUtils.mkdir(File.join(proj, "outdir"))
+      cases = { "outdir" => "is a directory" }
+      unless Process.uid.zero? # root can write a read-only file
+        File.write(File.join(proj, "ro.json"), "old")
+        File.chmod(0o444, File.join(proj, "ro.json"))
+        cases["ro.json"] = "file is not writable"
+      end
+      cases.each do |path, reason|
+        out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                    "--format", "json", "--output", path, chdir: proj)
+        assert_equal 2, status.exitstatus, err
+        assert_includes err, "mutineer: cannot write to #{path}: #{reason}"
+        assert_empty out
+        refute_match(/score/i, err)
+        refute_path_exists File.join(proj, ".mutineer"), "no run started"
+      end
+    end
+  end
+
+  # #631: these commands exit 0 in 1.x, and the new checks must not stop
+  # them. The last one has no boot file, so it does not use --coverage-from.
+  # That a dry run does not check these paths is issue #821.
+  def test_the_run_checks_add_no_usage_error_for_a_value_the_run_does_not_use
+    command = ["--test-command", "ruby %{files}"]
+    [
+      [["--boot", "missing_boot.rb", "--dry-run"], ""],
+      [["--dry-run"], "require: [missing_req.rb]\n"],
+      [command, "require: [missing_req.rb]\n"],
+      [["--cache-dir", "~nosuchuser631/x", *command], ""],
+      [["--dry-run"], "cache_dir: \"~nosuchuser631/c\"\n"],
+      [["--dry-run", "--format", "json"], "cache_dir: \"~nosuchuser631/c\"\n"],
+      [["--coverage-from", "~nosuchuser631/c.json"], ""]
+    ].each do |args, yml|
+      with_project do |proj|
+        File.write(File.join(proj, ".mutineer.yml"), yml)
+        out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", *args, chdir: proj)
+        assert_equal 0, status.exitstatus, "#{args} #{yml}: #{err}"
+        if args.include?("json")
+          refute_empty JSON.parse(out).fetch("mutants")
+        else
+          assert_match(args.include?("--dry-run") ? /calculator\.rb:\d+/ : /score: 100\.0%/, out)
+        end
+        refute_match(/missing_|nosuchuser/, err)
+      end
     end
   end
 
@@ -1973,6 +2176,44 @@ class CliTest < Minitest::Test
     err.lines.grep(/\A\s/)
   end
 
+  # #631: in the run phase an ArgumentError is a defect, not a usage error.
+  def test_an_argument_error_in_the_run_phase_exits_three_from_start
+    with_project do |proj|
+      status = nil
+      _, err = capture_io do
+        Mutineer::CLI.stub(:execute, ->(_config) { raise ArgumentError, "boom631" }) do
+          status = assert_raises(SystemExit) do
+            Dir.chdir(proj) { Mutineer::CLI.start(["run", "calculator.rb", "--test", "calculator_strong_test.rb"]) }
+          end
+        end
+      end
+      assert_equal 3, status.status
+      assert_includes err, "boom631"
+      assert_match BACKTRACE_LINE, err
+    end
+  end
+
+  # #631: the backtrace that --verbose adds to a system error is redacted too.
+  def test_a_verbose_system_error_backtrace_hides_the_password
+    with_project do |proj|
+      File.write(File.join(proj, ".env"), "DATABASE_URL=postgres://u:s3cret@host/db\n")
+      status = nil
+      error = Errno::ENOENT.new("x")
+      error.set_backtrace(["/app/postgres://u:s3cret@host/db.rb:1:in 'boom631'"])
+      _, err = capture_io do
+        Mutineer::CLI.stub(:execute, ->(_config) { raise error }) do
+          status = assert_raises(SystemExit) do
+            Dir.chdir(proj) { Mutineer::CLI.start(["run", "calculator.rb", "--test", "calculator_strong_test.rb", "--verbose"]) }
+          end
+        end
+      end
+      assert_equal 3, status.status
+      assert_includes err, "the run stopped on a system error"
+      assert_includes err, "boom631"
+      refute_includes err, "s3cret"
+    end
+  end
+
   # #341: an unexpected error is printed redacted, with exit 3, instead of
   # reaching Ruby's default printer with the raw password.
   def test_unexpected_error_is_redacted_and_exits_3
@@ -2164,6 +2405,25 @@ class CliTest < Minitest::Test
     end
   end
 
+  # #631: an empty --since run returns before it uses these values, so it exited 0.
+  def test_empty_since_run_rejects_a_value_the_run_cannot_use
+    with_project do |proj|
+      File.write(File.join(proj, "boot.rb"), "require_relative \"calculator\"\n")
+      init_git_project(proj)
+      {
+        ["--cache-dir", "~nosuchuser631/x"] => "nosuchuser631",
+        ["--boot", "boot.rb", "--coverage-from", "~nosuchuser631/c.json"] => "nosuchuser631",
+        ["--test-command", "ruby 'x %{files}"] => "Unmatched"
+      }.each do |args, text|
+        _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--since", "HEAD", *args, chdir: proj)
+
+        assert_equal 2, status.exitstatus, "#{args}: #{err}"
+        assert_includes err, text
+      end
+    end
+  end
+
   def test_missing_boot_file_is_a_usage_error_under_daemon
     with_project do |proj|
       _, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
@@ -2172,6 +2432,21 @@ class CliTest < Minitest::Test
       assert_equal 2, status.exitstatus, err
       assert_includes err, "missing_boot.rb"
       refute_includes err, "daemon"
+    end
+  end
+
+  # The boot file can create a require: file, so the check is at load time (#631).
+  def test_a_require_file_that_the_boot_file_creates_is_not_missing
+    with_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "require: [generated.rb]\n")
+      File.write(File.join(proj, "boot.rb"), <<~RUBY)
+        File.write(File.join(__dir__, "generated.rb"), "GENERATED = true\\n")
+        require_relative "calculator"
+      RUBY
+      out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
+                                  "--boot", "boot.rb", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_match(/score: 100\.0%/, out)
     end
   end
 

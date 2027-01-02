@@ -18,10 +18,10 @@ class BootModeTest < Minitest::Test
   FAILING = File.join(BOOT, "widget_unrelated_failing_test.rb")
   STATE  = File.join(BOOT, "widget_coverage_state_test.rb")
 
-  def run_boot(*test_files, cache_dir:)
+  def run_boot(*test_files, cache_dir:, **options)
     config = Mutineer::Config.new(
       sources: [SRC], tests: test_files, boot: APP,
-      strategy: "redefine", project_root: BOOT, cache_dir: cache_dir, jobs: 1
+      strategy: "redefine", project_root: BOOT, cache_dir: cache_dir, jobs: 1, **options
     )
     Mutineer::Runner.execute(config).first
   end
@@ -525,6 +525,15 @@ class BootModeTest < Minitest::Test
     end
     Dir.mktmpdir("mutineer-boot") { |cache| run_boot(STRONG, cache_dir: cache) }
     assert Coverage.running?, "the host's Coverage is still running after the run"
+  end
+
+  # #631: a run that stops before the map is built does not leave its Coverage on.
+  def test_coverage_is_suspended_when_a_require_file_is_missing
+    Coverage.suspend if Coverage.running?
+    Dir.mktmpdir("mutineer-boot") do |cache|
+      assert_raises(Mutineer::MissingProjectFile) { run_boot(STRONG, cache_dir: cache, require_paths: ["nope.rb"]) }
+    end
+    refute Coverage.running?, "Coverage that the run started is still running"
   end
 
   # #253: a mutant file an older version left without the dot is swept before the
