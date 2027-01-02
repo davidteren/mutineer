@@ -11,7 +11,7 @@ The latest published version is on [RubyGems](https://rubygems.org/gems/mutineer
 
 | Contract | Version field today | A minor release keeps |
 | --- | --- | --- |
-| Commands | `run`, `init`, `triage`, `migrate`, `matrix merge` | the command and its meaning |
+| Commands | `run`, `init`, `triage`, `migrate`, `matrix merge`, `config` | the command and its meaning |
 | CLI flags | the flags in `mutineer --help` | the flag and its meaning |
 | Exit codes | `0`, `1`, `2`, and `3` | which result uses which code |
 | JSON schema | `schema_version` `2.0` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`; 1.11.0 reports `1.12`; 1.12.0 reports `1.13`; 1.13.0 reports `1.14`) | existing keys and their meaning |
@@ -56,6 +56,8 @@ release has them. Published gem `1.7.0` reports schema `1.8`.
 | `2` | Usage or config error, including a mistyped flag, a bad path that Mutineer finds before the run starts, a missing `--boot` or `require:` file that the run needs, an unreadable baseline, one whose `summary.id_format` is not 3, or one that a `--since`, `--only` or fail-fast run wrote, a `mutineer triage` report whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
 | `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, a `--capture-only` run that cannot build or save its map, another run that owns the files, a failure to filter stdout and stderr, a system or argument error in the middle of a run (such as a report folder that is gone or a `--test-command` program that cannot be started), an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
+
+Exit 1 has two meanings. For `mutineer run` it means that the tests are too weak for the gate. For `mutineer migrate` it means that an `ignore:` entry stays in the file: it matched no mutant, or it has a reason and now matches several mutants.
 
 Exit code 3 is new in 2.0. 1.x has no exit 3.
 
@@ -249,7 +251,7 @@ Issue #284 is the gate for the 2.0 release.
   In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.
   In 2.0 a Minitest `--rails` run with no `daemon` value uses the daemon, `reload`, and one worker per processor.
   It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests with no written daemon, `--matrix`, `--coverage-from`, a written `--strategy redefine` with no written daemon, and `--dry-run` (a Rails dry-run with `--strategy full_reload` still uses the daemon path).
-  A written `--daemon` or `daemon: true` is applied first, for Minitest and for RSpec: it keeps the daemon, forces `reload` when the strategy was `redefine`, and keeps the requested `jobs` value (effective workers may still be one under database constraints or `--fail-fast`). `--matrix --daemon` exits 2.
+  A written `--daemon` or `daemon: true` is applied first, for Minitest and for RSpec: it keeps the daemon, forces `reload` when the strategy was `redefine`, and keeps the requested `jobs` value (effective workers may still be one under database constraints or `--fail-fast`). `--matrix --daemon` exits 2. A written `--daemon` or `daemon: true` with `--coverage-from` does not stop: the run uses the daemon and warns that `--coverage-from` has no effect.
   One daemon worker: an app with a database no worker copies runs one worker and stays on the daemon.
   So does an app with no ActiveRecord under the default daemon, and the run says so. A written `--daemon` keeps its worker count there and warns.
   The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3. Known limit: the fallback worker takes no run lock. When the session that uses the template is another Mutineer run, both runs use the test database at the same time, as two in-process runs do (#641). Do not start two Mutineer runs on one test database at the same time. To make a run stop with exit 3 when the template is in use, pass `--daemon`.

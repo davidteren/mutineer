@@ -42,9 +42,9 @@ All notable changes to this project are documented here. The format is based on
    version. A run whose mutants are all in sources with no paired test also
    exits 3; under `--since`, only the mutants on changed lines count. 1.15.0
    is the first version whose warning says that this case fails in 2.0.
-5. In CI scripts, handle exit 3. It means the run is not trustworthy. Exit 1
-   now means only that the tests are too weak. An error in the middle of a
-   run (a full disk, a removed folder) also exits 3 now, not 2 (#631).
+5. In CI scripts, handle exit 3. It means the run is not trustworthy. For
+   `mutineer run`, exit 1 now means only that the tests are too weak. An
+   error in the middle of a run (a full disk, a removed folder) also exits 3 now, not 2 (#631).
 6. A worker database that cannot be set up stops the run with exit 3. It no
    longer scores `error` mutants.
 7. Gone: `summary.legacy_id_matches` in the JSON report, and the old-id
@@ -360,9 +360,9 @@ All notable changes to this project are documented here. The format is based on
   a writable source directory (a read-only checkout needs `--no-daemon`), and the lock
   stop line names `Mutineer::RailsWorkerDb::RunLocked` instead of
   `RuntimeError`.
-- **Breaking: an untrustworthy run exits 3 (#244).** Exit 1 now means only
-  that the tests are too weak: a score below `--threshold`, or a
-  `--baseline` regression. A red unmutated suite, a source it cannot read,
+- **Breaking: an untrustworthy run exits 3 (#244).** For `mutineer run`,
+  exit 1 now means only that the tests are too weak: a score
+  below `--threshold`, or a `--baseline` regression. A red unmutated suite, a source it cannot read,
   a boot, source or `require:` file that fails to load, a daemon failure,
   another run that owns the files, a failure to filter stdout and stderr,
   an unexpected error, and an incomplete run under

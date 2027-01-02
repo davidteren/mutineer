@@ -108,7 +108,7 @@ class CliDaemonTest < Minitest::Test
 
   # The default daemon: the warning names only what the user wrote.
   def test_daemon_warns_for_a_low_timeout_in_the_config_file
-    err = stderr_with_timeout_in_the_config_file
+    err = stderr_with_config_file("timeout: 10")
     assert_match(/timeout in \.mutineer\.yml is 10, but the daemon uses at least 60 seconds/, err)
     refute_includes err, "--daemon"
     refute_includes err, "--timeout"
@@ -120,15 +120,26 @@ class CliDaemonTest < Minitest::Test
     assert_includes err, "--timeout has no effect with --capture-only"
     refute_includes err, "the daemon uses at least"
 
-    err = stderr_with_timeout_in_the_config_file("--capture-only")
+    err = stderr_with_config_file("timeout: 10", "--capture-only")
     assert_includes err, "no such file: x.rb", "the run got past the daemon checks"
     refute_includes err, "the daemon uses at least"
   end
 
-  # @return [String] the stderr of a default --rails run with `timeout: 10` in the config file.
-  def stderr_with_timeout_in_the_config_file(*flags)
+  # The default daemon gives way to --coverage-from. A daemon that the user wrote does not.
+  def test_coverage_from_with_a_written_daemon_warns_and_does_not_stop
+    flag = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--coverage-from", "c.json")[1]
+    key = stderr_with_config_file("daemon: true", "--coverage-from", "c.json")
+    [flag, key].each do |err|
+      assert_includes err, "--coverage-from has no effect with --daemon"
+      refute_includes err, "cannot be combined"
+      assert_includes err, "no such file: x.rb", "the run got past the daemon checks"
+    end
+  end
+
+  # @return [String] the stderr of a default --rails run with `yaml` as its config file.
+  def stderr_with_config_file(yaml, *flags)
     Dir.mktmpdir do |dir|
-      File.write(File.join(dir, ".mutineer.yml"), "timeout: 10\n")
+      File.write(File.join(dir, ".mutineer.yml"), "#{yaml}\n")
       _, err, = Open3.capture3(RbConfig.ruby, "-I#{File.join(ROOT, 'lib')}", BIN, "run", "x.rb", "--test", "t.rb",
                                "--rails", *flags, chdir: dir)
       err
