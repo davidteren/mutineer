@@ -130,7 +130,8 @@ module Mutineer
               stale = []
               if @full_reload
                 coverage = coverage.reject do |file, value|
-                  drop = value.is_a?(Hash) && stale_owner_ran?(value[:methods])
+                  # A reload makes no class old in a file it does not load again.
+                  drop = value.is_a?(Hash) && !FullReload.leaves_alone?(file) && stale_owner_ran?(value[:methods])
                   stale << file if drop
                   drop
                 end

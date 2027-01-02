@@ -274,8 +274,8 @@ module Mutineer
         return lines unless lines && methods
 
         lines = lines.dup
-        calls = method_call_entries(methods).group_by { |line, column, _count, _singleton| [line, column] }
-                                            .to_h { |start, rows| [start, def_calls(rows, file, start)] }
+        calls = method_call_entries(methods, file).group_by { |line, column, _count, _singleton| [line, column] }
+                                                  .to_h { |start, rows| [start, def_calls(rows, file, start)] }
         starts = calls.keys.map(&:first).tally
         calls.each do |(line, _column), count|
           lines[line - 1] = [lines[line - 1].to_i, count].max if count.positive? && starts[line] == 1
@@ -329,12 +329,13 @@ module Mutineer
       #
       # @api private
       # @param methods [Hash, Array] method counts.
+      # @param file [String, nil] the file's path, for {FullReload.leaves_alone?}.
       # @return [Array<Array>] `[start_line, start_column, count, singleton]` rows.
       #   `singleton` is true when the owner is a singleton class. A JSON row
       #   without a fourth value reads as false.
-      def method_call_entries(methods)
+      def method_call_entries(methods, file = nil)
         if methods.is_a?(Hash)
-          rows = @full_reload ? methods.select { |key, _| live_owner?(key[0]) } : methods
+          rows = @full_reload && !FullReload.leaves_alone?(file) ? methods.select { |key, _| live_owner?(key[0]) } : methods
           rows.map { |key, count| [key[2], key[3], count.to_i, key[0].singleton_class?] }
         else
           Array(methods).filter_map do |row|
@@ -347,9 +348,12 @@ module Mutineer
 
       # True when `owner` is the module its name finds now. A name that finds
       # nothing, a pending autoload, or a different module is not live. A
-      # module with no name is live unless it is from before the reload
-      # ({FullReload.nameless_before_reload?}, #668). A singleton class
-      # is checked through {Class#attached_object}. The walk loads no file.
+      # module that had no name before the reload is not live, also when it got
+      # one later ({FullReload.nameless_before_reload?}, #668). Another module
+      # with no name is live. A singleton class is checked through
+      # {Class#attached_object}; the one of a plain object is live (#668).
+      # `Module#name` is unbound, because an app class can define its own. The
+      # walk loads no file.
       #
       # @api private
       # @param owner [Object]
@@ -357,9 +361,12 @@ module Mutineer
       def live_owner?(owner)
         owner = owner.attached_object if owner.singleton_class? && owner.respond_to?(:attached_object)
         return true unless owner.is_a?(Module)
-        return !FullReload.nameless_before_reload?(owner) unless owner.name
+        return false if FullReload.nameless_before_reload?(owner)
 
-        found = owner.name.split("::").inject(Object) do |mod, name|
+        path = Module.instance_method(:name).bind_call(owner)
+        return true unless path
+
+        found = path.split("::").inject(Object) do |mod, name|
           break nil if !mod.is_a?(Module) || mod.autoload?(name, false) || !mod.const_defined?(name, false)
 
           mod.const_get(name, false)

@@ -306,6 +306,8 @@ class FullReloadTest < Minitest::Test
           raise "no" if File.basename(path) == "broken.rb"
           File.basename(path) == "managed.rb" ? "Managed" : nil
         }) do
+          assert_equal [true, false, false],
+                       [skipped, managed, nil].map { |path| Mutineer::FullReload.leaves_alone?(path) }
           Mutineer::FullReload.unmanaged([skipped, managed, broken]).map { |path| File.basename(path) }
         end
       end

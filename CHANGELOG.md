@@ -531,9 +531,10 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - **Under `--strategy full_reload`, a test that ran a class with no name from before the reload gets no credit (#668).**
-  An app can keep such a class from boot, for example in an array. The test then ran the old code, so a mutant
-  that it should kill was `survived`. That mutant is now `no_coverage`, unless another test covers its line, and the
-  run names the source file. The first run after the upgrade captures every test again.
+  An app can keep such a class from boot, for example in an array. The test then ran the old code, so a mutant on
+  a `def` line, as in a one-line method, was `survived`. That mutant is now `no_coverage`, unless another test
+  covers its line, and the run names the source file. A class that boot code gave a constant is still not seen.
+  The first run after the upgrade captures every test again.
 - **A string of only whitespace and an empty string no longer share a mutant id (#688).**
   `string_literal` empties `" "` and fills `""`. Both edits had the same id, so a `--baseline` run could
   pass with a new survivor, and an `ignore:` entry for one edit could hide the other. The ids now differ.

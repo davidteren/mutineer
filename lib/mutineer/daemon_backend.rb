@@ -479,7 +479,7 @@ module Mutineer
                     "mutant that did not run at load scores no_coverage. Macro mutants still run the test files " \
                     "of the run, except a failed capture and a test that reached the source before the reload."
                 else
-                  # No stale-reach line is printed for an empty map (see {.warn_stale_reach}).
+                  # {.warn_stale_reach} printed no line when `stale_reach` is empty.
                   hint = if empty.stale_reach.empty?
                            "If a test does cover these sources, it may reach them only through a reference the " \
                              "app keeps from boot, such as a stored block (#668). Set that reference in " \

@@ -4325,10 +4325,11 @@ class CoverageMapTest < Minitest::Test
     Object.send(:remove_const, :FullReloadMissingProbe)
     Dir.mktmpdir do |probe_dir|
       File.write(path = File.join(probe_dir, "full_reload_autoload_probe.rb"), "class FullReloadAutoloadProbe; end\n")
+      Object.const_set(:FullReloadAutoloadProbe, pending = Class.new)
+      Object.send(:remove_const, :FullReloadAutoloadProbe)
       Object.autoload(:FullReloadAutoloadProbe, path)
-      pending = Class.new
-      pending.define_singleton_method(:name) { "FullReloadAutoloadProbe" }
       nameless = Class.new
+      own_name = Class.new { def self.name = "FullReloadMissingProbe" }
       rows = {
         live_now: [FullReloadLiveProbe, true],
         replaced: [replaced, false],
@@ -4337,7 +4338,8 @@ class CoverageMapTest < Minitest::Test
         pending: [pending, false],
         singleton_live: [FullReloadLiveProbe.singleton_class, true],
         singleton_old: [replaced.singleton_class, false],
-        nameless: [nameless, true]
+        nameless: [nameless, true],
+        own_name: [own_name, true]
       }
       rows.each do |name, (owner, expected)|
         assert_equal expected, map.send(:live_owner?, owner), name
@@ -4351,19 +4353,23 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
-  # A missing FullReload would read as "not live" through the method's own
-  # rescue, so the fresh row also proves that recording.rb loads it.
+  # Run alone, the stub raises when recording.rb does not load FullReload.
   def test_live_owner_is_false_for_a_nameless_class_from_before_the_reload
     map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], strategy: "full_reload")
     held = Class.new
+    named_late = Class.new
+    Object.const_set(:FullReloadNamedLateProbe, named_late)
     fresh = Class.new
-    Mutineer::FullReload.stub(:nameless_before_reload?, ->(mod) { mod.equal?(held) }) do
+    Mutineer::FullReload.stub(:nameless_before_reload?, ->(mod) { mod.equal?(held) || mod.equal?(named_late) }) do
       rows = { held: [held, false], held_singleton: [held.singleton_class, false],
+               named_late: [named_late, false],
                fresh: [fresh, true], fresh_singleton: [fresh.singleton_class, true] }
       rows.each { |name, (owner, expected)| assert_equal expected, map.send(:live_owner?, owner), name }
       assert map.send(:stale_owner_ran?, { [held, :a, 1, 0, 1, 8] => 1 })
       refute map.send(:stale_owner_ran?, { [held, :a, 1, 0, 1, 8] => 0, [fresh, :a, 1, 0, 1, 8] => 1 })
     end
+  ensure
+    Object.send(:remove_const, :FullReloadNamedLateProbe) if defined?(FullReloadNamedLateProbe)
   end
 
   def test_another_strategy_counts_every_owner

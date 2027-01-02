@@ -236,6 +236,7 @@ class RailsFullReloadDaemonTest < Minitest::Test
 
     assert aggregate.results.all?(&:unplaceable?), aggregate.results.map(&:status).tally.inspect
     assert_includes err, "fixture_rounding.rb"
+    refute_includes err, "through a class from before the reload"
   end
 
   def test_a_source_that_rails_does_not_eager_load_is_scored

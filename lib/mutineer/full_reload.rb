@@ -101,6 +101,14 @@ module Mutineer
         end
       end
 
+      # True when the app's reload does not load `path` again ({.unmanaged}).
+      #
+      # @param path [String, nil] an absolute source path.
+      # @return [Boolean]
+      def leaves_alone?(path)
+        !path.nil? && rails_app? && unmanaged([path]).any?
+      end
+
       # Reload and eager load the app. With a mutant, Ruby gets its compiled
       # text for the source file, and a reload that never loaded it raises.
       # The mutant is compiled before the reload, so a syntax error shows
