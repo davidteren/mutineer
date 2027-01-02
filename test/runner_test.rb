@@ -233,6 +233,36 @@ class RunnerTest < Minitest::Test
     end
   end
 
+  # #616: a serial run is worker 0, and the caller's value comes back.
+  def test_execute_sets_worker_0_and_restores_the_variable
+    ["7", nil].each_with_index do |before, index|
+      Dir.mktmpdir("mutineer-worker") do |dir|
+        src  = File.join(dir, "worker_calc.rb")
+        test = File.join(dir, "worker_calc_test.rb")
+        log  = File.join(dir, "worker.log")
+        File.write(src, "class WorkerCalculator#{index}\n  def add(a, b)\n    a + b\n  end\nend\n")
+        File.write(test, <<~RUBY)
+          require "minitest/autorun"
+          require_relative "worker_calc"
+          class WorkerCalculator#{index}Test < Minitest::Test
+            def test_add
+              File.write(#{log.dump}, "\#{ENV['MUTINEER_WORKER'].inspect}\n", mode: "a")
+              assert_equal 5, WorkerCalculator#{index}.new.add(2, 3)
+            end
+          end
+        RUBY
+        config = Mutineer::Config.new(sources: [src], tests: [test], operators: ["arithmetic"], jobs: 1,
+                                      cache_dir: File.join(dir, "cache"), project_root: dir)
+        with_env("MUTINEER_WORKER" => before) do
+          aggregate, = Mutineer::Runner.execute(config)
+          assert_operator aggregate.killed_count, :>, 0
+          assert_equal ['"0"'], File.readlines(log, chomp: true).uniq
+          before.nil? ? assert_nil(ENV["MUTINEER_WORKER"]) : assert_equal(before, ENV["MUTINEER_WORKER"])
+        end
+      end
+    end
+  end
+
   def test_timeout_bounds_each_mutant_run
     agg = run_slow_suite(timeout: 1)
     assert_equal 0, agg.killed_count

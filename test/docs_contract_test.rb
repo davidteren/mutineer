@@ -179,6 +179,15 @@ class DocsContractTest < Minitest::Test
     assert_empty listed - inputs, "STABILITY.md lists Action inputs that action.yml does not define"
   end
 
+  def test_stability_names_every_command
+    row = File.read("STABILITY.md")[/^\| Commands \|.*$/]
+    commands = Mutineer::CLI::BANNER[/^Commands:\n(.*?)\n\n/m, 1].scan(/^  ([a-z]+(?: merge)?)\b/).flatten.uniq
+    assert_includes commands, "config"
+    commands.each do |command|
+      assert_includes row, "`#{command}`", "STABILITY.md does not list the command #{command}"
+    end
+  end
+
   def test_stability_names_the_reporter_schema_version
     version = Mutineer::Reporter::SCHEMA_VERSION
     assert File.read("STABILITY.md").include?("`schema_version` `#{version}`"),

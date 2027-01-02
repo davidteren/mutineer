@@ -86,6 +86,7 @@ Continue from the first report to a CI gate with the
 | `PARALLEL_WORKERS=1` | Set for every run. Overrides existing values with a message. Each mutant's Rails tests run in one process. |
 | `parallelize(workers:)` | Keep it in `test_helper.rb`. It does not start Rails workers during mutation runs. |
 | `parallelize_setup` | Hooks do not run. Rails' database hook shares this list and would select `<base>-<n>` instead of Mutineer's database. |
+| `MUTINEER_WORKER` | Set by Mutineer in each process that runs tests: `0` to one less than the number of workers. When the run has worker databases, it is the number in the worker database name. Two runs at the same time use the same numbers. |
 | `DISABLE_SPRING=1` | Set for `--test-command`, preventing Spring from starting. |
 | Spring with `--daemon` | Does not start because Mutineer loads `config/environment` directly. |
 | Wrapper overrides | A wrapper can reset these variables. Its values win. |
@@ -96,6 +97,25 @@ Remove wrapper assignments to `PARALLEL_WORKERS`, or use `PARALLEL_WORKERS=${PAR
 # in a wrapper script your --test-command runs
 export PARALLEL_WORKERS="${PARALLEL_WORKERS:-4}"
 ```
+
+Parallel workers share every store that is not an Active Record database: Redis, a search server, files.
+Mutineer does not check them ([#616](https://github.com/davidteren/mutineer/issues/616)).
+Use `MUTINEER_WORKER` to give each worker its own key prefix or folder. Read it when a test runs, for example in a `setup` block:
+
+```ruby
+# test/test_helper.rb
+class ActiveSupport::TestCase
+  setup do
+    worker = ENV["MUTINEER_WORKER"]
+    MyApp.redis_namespace = "test-#{worker}" if worker # your app's own setting
+  end
+end
+```
+
+- Only Mutineer sets the variable. Under a plain `rails test` it is not set, so keep your `parallelize_setup` number for that case: Mutineer does not run those hooks.
+- On the daemon each worker boots its own app, so code that runs at boot sees the number of its worker.
+- A `--rails` run that stays in process has one worker, so the value is `0` there.
+- An in-process run with `--boot FILE` and no `--rails` can run parallel workers (`--jobs N`). It boots the app once, so code that runs at boot sees `0` in every worker there ([#616](https://github.com/davidteren/mutineer/issues/616)).
 
 Bootsnap checks file paths, sizes, and modification times in whole seconds, without reading matching files.
 In-process and `--daemon` runs use a new file per mutant, preventing cache collisions.
@@ -284,7 +304,7 @@ A database with `database_tasks: false` counts too. A replica does not.
 | `connects_to` in `ApplicationRecord` (the primary class) that names the config entry `ActiveRecord::Base` already uses (by default the first one under `test:` in `config/database.yml`) | Each worker keeps its own copy, also when a test loads the class first, and for a mutant of that file. |
 | On PostgreSQL and MySQL: `connects_to` in `ApplicationRecord` that names another config entry than that one (also another entry on the same database), first loaded in a test of a parallel run. On a SQLite primary with Rails 7.1 or later, a SQLite file entry that `shared_databases` does not list has its own worker copy, so it gets a verdict | The mutant scores `error`, and the cause says that `ActiveRecord::Base` left its worker database. Turn on eager load (#627). |
 | An inline SQLite connection in memory (`database: ":memory:"`) | Private to each process. Not counted. On Rails 7.0 with a SQLite primary, a memory URI (`file::memory:`) is refused like any `file:` name. A `:memory:` config in `config/database.yml` counts as a second database that no worker copies, so the run uses one worker. |
-| A database reached without Active Record | Not seen (#616). |
+| A database reached without Active Record | Not seen (#616). Use `MUTINEER_WORKER` to separate the workers ([see above](#rails-parallel-tests-spring-bootsnap-and-redis)). |
 
 In a worker, the entry of the primary database in `ActiveRecord::Base.configurations` names the worker's copy, as it does under Rails' own parallel tests.
 A second class that uses the same config with `connects_to` reads the copy too.
@@ -310,6 +330,7 @@ A connected pool counts even when a test did not open it, for example a pool con
 A replica of a shared database counts as that database.
 An `error` is never a false kill or survive, and it leaves the score.
 The check does not see a database reached without Active Record, such as a raw driver connection (#616).
+Use `MUTINEER_WORKER` to separate the workers ([see above](#rails-parallel-tests-spring-bootsnap-and-redis)).
 One worker shares nothing, so it skips the check.
 
 A parallel worker also checks, after each mutant, every connection pool its tests used.
@@ -416,7 +437,7 @@ RAILS_ENV=test mutineer run app/models/order.rb \
 | `PATH` | Removes version-manager version bins, such as `~/.rbenv/versions/3.4.x/bin`. Prepends rbenv/asdf shims when a pin was removed. |
 | App Ruby selection | Use `.ruby-version` or a wrapper. Do not rely on `RBENV_VERSION=…` on the Mutineer command. |
 | `KEY=val` inside `--test-command` | Unsupported. Without a shell, it becomes the program name. |
-| Forced child settings | Replaces existing values with `PARALLEL_WORKERS=1`, `DISABLE_SPRING=1`, and `DISABLE_BOOTSNAP_COMPILE_CACHE=1`. |
+| Forced child settings | Replaces existing values with `PARALLEL_WORKERS=1`, `DISABLE_SPRING=1`, `DISABLE_BOOTSNAP_COMPILE_CACHE=1`, and `MUTINEER_WORKER=0`. |
 | Test order | Only for `--test-command`. Other runs share one seed; see the [CLI reference](https://github.com/davidteren/mutineer/blob/main/docs/cli.md#test-order). This command must use a fixed order. Mutineer sets no seed, so each run picks its own order. An order-dependent suite can then fail a mutant run for a reason the mutant did not cause, a false kill. For Minitest, put `SEED=1` before the `mutineer` command (`SEED=1 mutineer run ...`), not inside `--test-command`. For RSpec, add `--order defined` to the command, and keep `--order rand` out of `SPEC_OPTS`, which RSpec reads after the command. When the clean run prints a random seed and Mutineer finds no fixed one, it prints one warning. Mutineer only warns: it cannot know the seed flag of an arbitrary command, so it never sets a seed. It reads the seed line of Minitest, minitest-reporters and RSpec, and a seed in `.rspec` or `.rspec-local` in the working directory. It cannot see a seed set in a wrapper script, in `~/.rspec`, with `config.seed = N` in a spec helper or `--require` file, inside an inactive ERB branch of `.rspec` (RSpec renders the file as ERB, Mutineer scans its text), in the file that `--options FILE` names, or a Minitest `test_order` such as `:alpha` (Minitest still prints a seed line then). In those cases the warning can print when the order is already fixed. A seed-like argument meant for a wrapper (`bin/run --seed 7 %{files}`, where the wrapper does not pass it on) hides the warning while the tests still shuffle. For RSpec, Mutineer reads the order options in RSpec's order: `.rspec`, `.rspec-local`, the command, then `SPEC_OPTS`. The last `--seed` or `--order` option decides, so a later `--order rand` gets the warning although `.rspec` has a seed. With `--options FILE` or `-O FILE` in the command, RSpec skips both files, and so does Mutineer. RSpec ignores `--options` in `SPEC_OPTS` ([#522](https://github.com/davidteren/mutineer/issues/522)). Mutineer reads `.rspec` in its own working directory, so a `cd` inside a wrapper can make RSpec read another file than Mutineer does. Mutineer reads shell tokens and skips the text of an RSpec example filter (`-e`, `--example`, `-E`, `--example-matches`, `-t`, `--tag`), so `--example 'handles --order rand'` and `--example='...'` are not read as options. The attached short form `-e'...'` is read as text, so its value can give a false warning or hide one. It reads tokens, not programs, so some commands, such as `docker run -e SPEC_OPTS=...`, can give a false warning or hide a real one. [#549](https://github.com/davidteren/mutineer/issues/549) lists these blind spots. |
 
 See [Rails parallel tests, Spring, Bootsnap, and Redis](https://github.com/davidteren/mutineer/blob/main/docs/rails-setup.md#rails-parallel-tests-spring-bootsnap-and-redis) for wrapper behaviour.

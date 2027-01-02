@@ -45,6 +45,18 @@ class RunnerExternalTest < Minitest::Test
     end
   end
 
+  # #616: the command runs one at a time, so it is always worker 0.
+  def test_the_command_sees_worker_0
+    with_project("calculator_strong_test.rb") do |proj|
+      code = 'File.write("worker.log", ENV["MUTINEER_WORKER"].inspect + "\\n", mode: "a")'
+      _out, err, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb", "--threshold", "0",
+                                   "--test-command", "#{RUBY} -e #{Shellwords.escape(code)} %{files}",
+                                   chdir: proj, env: { "MUTINEER_WORKER" => "7" })
+      assert_equal 0, status.exitstatus, err
+      assert_equal ['"0"'], File.readlines(File.join(proj, "worker.log"), chomp: true).uniq
+    end
+  end
+
   # #495: --test-command has no boot and no coverage phase. The clean run is
   # the clean check, and each mutant's seconds is its command run.
   def test_timing_has_no_boot_or_coverage_phase

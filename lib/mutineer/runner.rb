@@ -20,6 +20,7 @@ require_relative "daemon_backend"
 require_relative "reach_probe"
 require_relative "job_plan"
 require_relative "rails_run_env"
+require_relative "worker_env"
 require_relative "redaction"
 require_relative "database_urls"
 require_relative "output_filter"
@@ -110,10 +111,12 @@ module Mutineer
       urls_owned = false
       own_coverage = false
       previous_parallel_workers = ENV["PARALLEL_WORKERS"]
+      previous_worker = ENV[WorkerEnv::NAME]
       # Before boot, coverage or a daemon. The ensure below puts PARALLEL_WORKERS back (#397).
       config.check_macro_operators!
       config.check_full_reload!
       RailsRunEnv.pin_process!
+      WorkerEnv.set(0) # every child inherits it; a parallel worker sets its own number (#616)
       # The CLI installs the filter first and owns it for the report that
       # follows this method. A library caller owns it for the run itself.
       # Direct writes from a fork or a subprocess then go through the pipe (#341).
@@ -380,6 +383,7 @@ module Mutineer
       File.delete(growth_log) if growth_log && File.exist?(growth_log)
       # A caller that set PARALLEL_WORKERS keeps that value after the run.
       RailsRunEnv.restore_process!(previous_parallel_workers)
+      ENV[WorkerEnv::NAME] = previous_worker
       OutputFilter.uninstall if filter_owned
       # The CLI set its own list before this method and restores it. Clear
       # only the list this call loaded.

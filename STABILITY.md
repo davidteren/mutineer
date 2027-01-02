@@ -11,13 +11,14 @@ The latest published version is on [RubyGems](https://rubygems.org/gems/mutineer
 
 | Contract | Version field today | A minor release keeps |
 | --- | --- | --- |
-| Commands | `run`, `init`, `triage`, `migrate`, `matrix merge` | the command and its meaning |
+| Commands | `run`, `init`, `triage`, `migrate`, `matrix merge`, `config` | the command and its meaning |
 | CLI flags | the flags in `mutineer --help` | the flag and its meaning |
 | Exit codes | `0`, `1`, `2`, and `3` | which result uses which code |
 | JSON schema | `schema_version` `2.0` (1.8.2 reports `1.9`; 1.9.0 reports `1.10`; 1.10.0 reports `1.11`; 1.11.0 reports `1.12`; 1.12.0 reports `1.13`; 1.13.0 reports `1.14`) | existing keys and their meaning |
 | Mutant ids | `summary.id_format` `3` (published 1.8.0 reports `2`) | the same id for the same mutant |
 | Config keys | the `.mutineer.yml` keys below | the key and what a value means |
 | Action inputs | the `action.yml` inputs below | the input and its meaning |
+| Environment variable for tests | `MUTINEER_WORKER` | the name, and a value, read when a test runs, that is a number from 0 and is different for each worker of one run that is active at the same time |
 
 A minor release may add a command, a flag, a key, an input, or a JSON key.
 It does not remove one or change what an existing one means.
@@ -55,6 +56,8 @@ release has them. Published gem `1.7.0` reports schema `1.8`.
 | `2` | Usage or config error, including a mistyped flag, a bad path that Mutineer finds before the run starts, a missing `--boot` or `require:` file that the run needs, an unreadable baseline, one whose `summary.id_format` is not 3, or one that a `--since`, `--only` or fail-fast run wrote, a `mutineer triage` report whose `summary.id_format` is not 3, `--baseline` with `--fail-fast` or `fail_fast: true`, an unknown operator or config key in `.mutineer.yml`, a bad `ignore:` value or entry, or a config file that is not a YAML mapping. |
 | `3` | The run is not trustworthy: a red unmutated suite, a source it cannot read, a boot, source or `require:` file that raises while loading (except an in-process `--since` run with no mutant on a changed line, which checks that those files exist but does not load them), a daemon or worker database failure, a `--capture-only` run that cannot build or save its map, another run that owns the files, a failure to filter stdout and stderr, a system or argument error in the middle of a run (such as a report folder that is gone or a `--test-command` program that cannot be started), an unexpected error, an empty run without `--allow-empty` (a `--since` run whose sources hold mutants but whose changes hold none passes), or an incomplete run under `--threshold` or `--baseline`: nothing could be scored and something broke, or more than one mutant produced no verdict and they exceed 10% of those attempted. Also: `mutineer migrate` could not read a source. |
 <!-- /contract:exit-codes -->
+
+Exit 1 has two meanings. For `mutineer run` it means that the tests are too weak for the gate. For `mutineer migrate` it means that an `ignore:` entry matched no mutant and stays in the file.
 
 Exit code 3 is new in 2.0. 1.x has no exit 3.
 
@@ -141,7 +144,7 @@ In 2.0 the Action passes each word of `sources`, `test` and `extra-args` to the 
 ### Macro subject names
 
 A class-body macro is named with its class, a dot, the macro and its first argument only when that argument is a symbol literal: `validates :name, :email, presence: true` is `Card.validates(:name)` (#397). A non-symbol first argument is omitted, so `scope "active", -> { ... }` is named `Card.scope()`.
-Two calls with one name in one file get ordinals in source order, so a new call above another changes the ids of the later call (#661).
+Two calls with one name in one file share one count of occurrences, in source order. A new call above another changes the id of a later mutant only when the two calls share mutated text: the same whole call for `macro_removal`, one same option for `macro_option_removal` (#833).
 The id of a `macro_removal` mutant holds the text of the whole call, with its block. An edit inside a scope lambda or a callback block changes that id.
 Which backends run the macro operators is not frozen in 2.0: in 2.0 `--test-command` and `--daemon --strategy full_reload` (Minitest) run them, and a minor release can let more backends run them.
 Known limit (#683): under `full_reload`, a test that holds the class from before the reload runs the original macros. When that test calls no method the source defines, the stale-reach map does not drop it, and the macro mutant can survive with no warning. The limit is accepted for 2.0.
@@ -241,16 +244,21 @@ Issue #284 is the gate for the 2.0 release.
   From 1.12.0, the `@v1` Action runs only mutineer 1.x. A 2.x gem stops the step with exit 2 (#633).
   In 2.0 the `@v2` Action installs the newest 2.x gem when `version` is blank, and a gem below 2.0.0 or from 3.0 stops the step with exit 2 (#633, #568). A 2.0.0 prerelease passes, and a 3.0.0 prerelease stops. A gem version that the Action cannot read stops the step with exit 2. With an `output`, a failed `mutineer config` also stops it with exit 2. Built on `integration/v2.0`.
 - **`--strategy` accepts `full_reload`.** The default daemon strategy stays `reload`. `full_reload` is opt-in, daemon and Minitest only, and reloads the Rails app for each mutant. No config-file key changes.
+- **`--strategy` no longer accepts `7a` and `7b`.** Documented only.
+  They were other names for `reload` and `redefine`.
+  2.0 stops with exit 2 and lists the valid names.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns. Built on `integration/v2.0`.
   In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.
   In 2.0 a Minitest `--rails` run with no `daemon` value uses the daemon, `reload`, and one worker per processor.
   It stays in-process (`redefine` unless a strategy is written, one worker) for `--no-daemon` or `daemon: false`, RSpec tests with no written daemon, `--matrix`, `--coverage-from`, a written `--strategy redefine` with no written daemon, and `--dry-run` (a Rails dry-run with `--strategy full_reload` still uses the daemon path).
-  A written `--daemon` or `daemon: true` is applied first, for Minitest and for RSpec: it keeps the daemon, forces `reload` when the strategy was `redefine`, and keeps the requested `jobs` value (effective workers may still be one under database constraints or `--fail-fast`). `--matrix --daemon` exits 2.
+  A written `--daemon` or `daemon: true` is applied first, for Minitest and for RSpec: it keeps the daemon, forces `reload` when the strategy was `redefine`, and keeps the requested `jobs` value (effective workers may still be one under database constraints or `--fail-fast`). `--matrix --daemon` exits 2. A written `--daemon` or `daemon: true` with `--coverage-from` does not stop: the run uses the daemon and warns that `--coverage-from` has no effect.
   One daemon worker: an app with a database no worker copies runs one worker and stays on the daemon.
   So does an app with no ActiveRecord under the default daemon, and the run says so. A written `--daemon` keeps its worker count there and warns.
   The one-worker fallback: when Mutineer refuses to set up worker databases (SQLite in memory, a SQLite pool or config class the workers cannot copy, an adapter or MySQL version it cannot copy, a missing client library, a bad database URL, a missing permission, a lost connection, or a template database that another session uses), the default daemon prints one warning and runs one daemon worker on the test database itself; a written `--daemon` exits 3. Known limit: the fallback worker takes no run lock. When the session that uses the template is another Mutineer run, both runs use the test database at the same time, as two in-process runs do (#641). Do not start two Mutineer runs on one test database at the same time. To make a run stop with exit 3 when the template is in use, pass `--daemon`.
   Stop: another run that holds the lock stops the run with exit 3, and the run never falls back.
-  A written `--timeout` has no effect on the daemon, whose limit is 60 seconds for each mutant (#639). 1.15.0 warns when a run that 2.0 moves to the daemon has a written `timeout`.
+  A written `--timeout` or `timeout:` also sets the daemon limit for each mutant (#639). The daemon uses at least 60 seconds, so a lower value warns and gets 60. A macro mutant gets the larger of that limit and three times the capture time of its test files. In 1.x the daemon ignored `timeout`.
+  The value of the floor and the factor for macro mutants are not frozen: a minor release can lower them (#832). `--test-command` ignores `--timeout` in 2.0 (#831), and that is not frozen either.
+  1.15.0 warns when a run that 2.0 moves to the daemon has a written `timeout`.
   The JSON report names the path in `summary.backend` and `summary.strategy`.
   Some verdicts differ between `redefine` and `reload`, so a score can change (#284).
 - **Provisioning failure moves from exit 1 to exit 3.** Documented only.

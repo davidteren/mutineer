@@ -89,13 +89,68 @@ class CliDaemonTest < Minitest::Test
     end
   end
 
-  # PR #183 review: the daemon never reads the in-process time limits, so a
-  # value the user set says it is ignored instead of doing nothing silently.
-  def test_daemon_warns_that_timeout_flags_have_no_effect
-    _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--timeout", "30",
+  # #639: the daemon uses a written --timeout, but never less than 60 seconds.
+  def test_daemon_warns_when_the_timeout_is_below_its_floor
+    _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--timeout", "10",
                        "--capture-timeout", "300")
-    assert_includes err, "--timeout has no effect with --daemon (it applies to in-process runs only); ignoring it."
+    assert_includes err, "--timeout is 10, but the daemon uses at least 60 seconds for each mutant. " \
+                         "Set 60 or more, or remove it."
     refute_includes err, "--capture-timeout has no effect", "the daemon's coverage capture reads it"
+  end
+
+  def test_daemon_does_not_warn_for_a_timeout_of_60_or_more
+    %w[60 90].each do |seconds|
+      _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--timeout", seconds)
+      assert_includes err, "no such file: x.rb", "the run got past the daemon checks"
+      refute_includes err, "--timeout"
+    end
+  end
+
+  # The default daemon: the warning names only what the user wrote.
+  def test_daemon_warns_for_a_low_timeout_in_the_config_file
+    err = stderr_with_config_file("timeout: 10")
+    assert_match(/timeout in \.mutineer\.yml is 10, but the daemon uses at least 60 seconds/, err)
+    refute_includes err, "--daemon"
+    refute_includes err, "--timeout"
+  end
+
+  # A dry run runs no mutant, so the floor does not matter.
+  def test_dry_daemon_run_prints_no_floor_warning
+    _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--dry-run", "--timeout", "10")
+    assert_includes err, "no such file: x.rb", "the run got past the daemon checks"
+    refute_includes err, "the daemon uses at least"
+  end
+
+  # A capture-only run runs no mutant either.
+  def test_capture_only_daemon_run_prints_no_floor_warning
+    _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--capture-only", "--timeout", "10")
+    assert_includes err, "--timeout has no effect with --capture-only"
+    refute_includes err, "the daemon uses at least"
+
+    err = stderr_with_config_file("timeout: 10", "--capture-only")
+    assert_includes err, "no such file: x.rb", "the run got past the daemon checks"
+    refute_includes err, "the daemon uses at least"
+  end
+
+  # The default daemon gives way to --coverage-from. A daemon that the user wrote does not.
+  def test_coverage_from_with_a_written_daemon_warns_and_does_not_stop
+    flag = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--coverage-from", "c.json")[1]
+    key = stderr_with_config_file("daemon: true", "--coverage-from", "c.json")
+    [flag, key].each do |err|
+      assert_includes err, "--coverage-from has no effect with --daemon"
+      refute_includes err, "cannot be combined"
+      assert_includes err, "no such file: x.rb", "the run got past the daemon checks"
+    end
+  end
+
+  # @return [String] the stderr of a default --rails run with `yaml` as its config file.
+  def stderr_with_config_file(yaml, *flags)
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, ".mutineer.yml"), "#{yaml}\n")
+      _, err, = Open3.capture3(RbConfig.ruby, "-I#{File.join(ROOT, 'lib')}", BIN, "run", "x.rb", "--test", "t.rb",
+                               "--rails", *flags, chdir: dir)
+      err
+    end
   end
 
   def test_daemon_forces_reload_when_redefine_requested

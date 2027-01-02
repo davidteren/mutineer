@@ -70,8 +70,8 @@ For each changed behaviour, check two things:
 A path that differs needs code and a test, or an issue, and the docs name it.
 
 - Bad: "`--timeout` sets the time limit for each mutant." (Which backend?)
-- Good: "`--timeout` sets the time limit for each mutant in in-process runs.
-  `--daemon` and `--test-command` ignore it." (pull request 437)
+- Good: "`--timeout` sets the time limit for each mutant, in process and on the
+  daemon. `--test-command` ignores it." (pull request 437)
 
 ## 5. Trace every consumer
 

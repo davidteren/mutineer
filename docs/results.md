@@ -9,7 +9,7 @@ Read report rows, fix survivors, suppress equivalent mutants, and check which te
 | Killed | A test failed against the mutant. | Yes |
 | Survived | Every test passed. Inspect the change. | Yes |
 | No coverage | No test covers the line, or its tests do not reach this mutation. Add or extend a test first. | No |
-| Timeout | Tests exceeded the time limit (`--timeout` in process), or an in-process worker hung outside the test run and was stopped. | No |
+| Timeout | Tests exceeded the time limit (`--timeout`; the daemon uses at least 60 seconds, and can give a macro mutant longer), or an in-process worker hung outside the test run and was stopped. | No |
 | Errored | Tests crashed, the first failed Minitest test had a database connection or lock error, or Mutineer could not create or check a required reach probe file (#781). No verdict. The JSON report names the cause in `no_verdict[].details` for either reach probe file error, when the child raised, when a Minitest database error ended the run, when RSpec failed outside examples, or when `--matrix` ended early after a serial database error (#388, #417). It also names an RSpec database error, and for `--test-command` the last output line of the command (#480). The HTML report lists each errored mutant with that cause, and so does the human report under `--verbose`. A mutant with no recorded cause shows "no cause recorded; stderr of the run may name it". | No |
 | Ignored | You marked the mutant as equivalent. | No |
 | Skipped | The change produced invalid Ruby and did not run. | No |
@@ -109,6 +109,7 @@ A mutant id contains 12 hex characters. Its hash uses:
 | Method | Qualified name |
 | Mutation | Operator, mutated code, and position among identical candidates in the method. A declined candidate keeps its position |
 | Duplicate method | Second and later same-named methods also include their position among same-named methods in the file; the first method's id stays unchanged. |
+| Macro call | Calls with the same name in one file share one count of identical candidates, and hold no position among same-named calls |
 
 Duplicate names can occur with two top-level `def index` definitions in separate DSL blocks.
 
@@ -121,6 +122,7 @@ A string of only whitespace and an empty string have different ids (#688).
 | Rename the method or its class | Ids change |
 | Add an identical mutant earlier in the method | Later identical mutants' ids change |
 | Add a same-named method earlier in the file | Affected methods' ids change |
+| Add a same-named macro call earlier in the file | Ids change only for the same whole call or the same option ([#833](https://github.com/davidteren/mutineer/issues/833)) |
 | Upgrade to a version where an operator starts or stops declining a swap | None from 2.0 |
 | Change the run directory | Relative paths can change ids |
 | Use sources outside the project root | Absolute paths make ids differ between machines |

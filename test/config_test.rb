@@ -243,11 +243,14 @@ class ConfigTest < Minitest::Test
     end
   end
 
-  def test_parse_enum_normalizes_strategy_aliases_and_rejects_unknown_values
+  def test_parse_enum_rejects_the_old_strategy_names_and_unknown_values
     assert_equal "reload", Config.parse(:strategy, "reload")
     assert_equal "redefine", Config.parse(:strategy, "redefine")
-    assert_equal "reload", Config.parse(:strategy, "7a")
-    assert_equal "redefine", Config.parse(:strategy, "7b")
+    assert_equal "full_reload", Config.parse(:strategy, "full_reload")
+    %w[7a 7b].each do |old|
+      assert_includes parse_error(:strategy, old),
+                      %(unknown strategy "#{old}". Expected: reload, redefine, full_reload)
+    end
     assert_equal "json", Config.parse(:format, "json")
     assert_includes parse_error(:format, "csv"), %(unknown format "csv". Expected: human, json, html)
     assert_includes parse_error(:framework, "junit", file: ".mutineer.yml"),

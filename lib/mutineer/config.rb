@@ -23,13 +23,10 @@ module Mutineer
 
   # One row of the option schema: how a Config field is parsed and where the
   # user can set it. `yaml_key` is nil for CLI-only options; `flag` is nil for
-  # YAML-only ones. `values`/`aliases` apply to the :enum type.
+  # YAML-only ones. `values` applies to the :enum type.
   #
   # @api private
-  ConfigOption = Struct.new(:field, :type, :yaml_key, :flag, :values, :aliases, keyword_init: true)
-
-  # Deprecated internal strategy names, mapped to their canonical equivalents.
-  STRATEGY_ALIASES = { "7a" => "reload", "7b" => "redefine" }.freeze
+  ConfigOption = Struct.new(:field, :type, :yaml_key, :flag, :values, keyword_init: true)
 
   # The option schema. Config.parse is the only place that turns a raw value
   # (a CLI string or a YAML scalar) into a typed one, so a value is checked once,
@@ -70,8 +67,7 @@ module Mutineer
     ConfigOption.new(field: :test_map, type: :test_map, yaml_key: "tests"),
     ConfigOption.new(field: :coverage_from, type: :string, flag: "--coverage-from"),
     ConfigOption.new(field: :format, type: :enum, flag: "--format", values: %w[human json html]),
-    ConfigOption.new(field: :strategy, type: :enum, flag: "--strategy", values: %w[reload redefine full_reload],
-                     aliases: STRATEGY_ALIASES),
+    ConfigOption.new(field: :strategy, type: :enum, flag: "--strategy", values: %w[reload redefine full_reload]),
     ConfigOption.new(field: :output, type: :string, flag: "--output"),
     ConfigOption.new(field: :baseline_epsilon, type: :nonneg_float, flag: "--baseline-epsilon"),
     ConfigOption.new(field: :dry_run, type: :bool, flag: "--dry-run"),
@@ -128,10 +124,9 @@ module Mutineer
     :jobs, :format, :output, :strategy, :require_paths,
     :boot, :rails, :since, :framework, :verbose, :ignore, :ignore_reasons,
     # :daemon is user-facing (--daemon flag + KNOWN_KEYS + boolean coerce).
-    # :daemon_timeout stays programmatic (set by tests/Runner; no flag yet).
     # :unpaired_sources stays programmatic (set by pairing; no flag yet).
     :baseline, :baseline_epsilon, :fail_fast, :test_command,
-    :daemon, :daemon_timeout, :timeout, :capture_timeout, :matrix, :allow_empty, :coverage_from,
+    :daemon, :timeout, :capture_timeout, :matrix, :allow_empty, :coverage_from,
     :shared_databases, :unpaired_sources, :tests_by_source, :test_map, :since_paired_tests, :extra_load_paths,
     keyword_init: true
   ) do
@@ -501,8 +496,7 @@ module Mutineer
 
         raise ConfigError, "#{origin} must be true or false #{got}"
       when :enum
-        name = opt.aliases&.fetch(value, nil) || value
-        return name if opt.values.include?(name)
+        return value if opt.values.include?(value)
 
         prefix = file ? "#{file}: " : ""
         raise ConfigError, "#{prefix}unknown #{field} #{value.to_s.inspect}. Expected: #{opt.values.join(', ')}"

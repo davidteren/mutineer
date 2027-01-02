@@ -42,16 +42,19 @@ All notable changes to this project are documented here. The format is based on
    version. A run whose mutants are all in sources with no paired test also
    exits 3; under `--since`, only the mutants on changed lines count. 1.15.0
    is the first version whose warning says that this case fails in 2.0.
-5. In CI scripts, handle exit 3. It means the run is not trustworthy. Exit 1
-   now means only that the tests are too weak. An error in the middle of a
-   run (a full disk, a removed folder) also exits 3 now, not 2 (#631).
+5. In CI scripts, handle exit 3. It means the run is not trustworthy. For
+   `mutineer run`, exit 1 now means only that the tests are too weak. An
+   error in the middle of a run (a full disk, a removed folder) also exits 3 now, not 2 (#631).
 6. A worker database that cannot be set up stops the run with exit 3. It no
    longer scores `error` mutants.
 7. Gone: `summary.legacy_id_matches` in the JSON report, and the old-id
    annotation of the Action.
 8. A Minitest `--rails` run now uses the daemon. Pass `--no-daemon` (or
-   `daemon: false`) to keep the 1.x path. A `timeout:` value does not apply
-   to the daemon: its limit is 60 seconds for each mutant. The daemon uses
+   `daemon: false`) to keep the 1.x path. A `--timeout` or `timeout:` value
+   now also sets the daemon limit for each mutant. The daemon uses at least
+   60 seconds, so a lower value warns on each run: set 60 or more, or remove
+   it. A value above 60 makes a hung mutant cost at least that many seconds.
+   The daemon uses
    `reload`, so some verdicts and the score can change. `summary.backend` in
    the JSON report says which path ran. If a job uses `--baseline`, record a
    new baseline with the 2.0 default, or pass `--no-daemon` to keep the old
@@ -60,6 +63,8 @@ All notable changes to this project are documented here. The format is based on
    databases still gets a working run: one daemon worker on the test database
    itself, with a warning that names the grant (for PostgreSQL,
    `ALTER ROLE <role> CREATEDB`) that gives each worker its own copy.
+   Parallel workers share Redis, a search server and files. Mutineer does not
+   check them (#616): use `MUTINEER_WORKER` to separate the workers.
 9. With `--test-command`, each `load_path` entry must be a directory with no
    `:` in its path, or the run exits 2. Fix a mistyped path, or pass `-I`
    inside the test command for a path `RUBYLIB` cannot hold.
@@ -101,6 +106,9 @@ All notable changes to this project are documented here. The format is based on
     the Gemfile. The step also stops with exit 2 when the Action cannot read
     the gem version, and when an `output` is set and `mutineer config` fails:
     fix the error that the log shows.
+16. If a script, a CI job or the Action input `strategy` uses `7a` or `7b`,
+    write `reload` for `7a` and `redefine` for `7b`. The old names stop the
+    run with exit 2.
 
 ### Added
 
@@ -110,6 +118,9 @@ All notable changes to this project are documented here. The format is based on
   Stderr prints how many files each pattern matched. A pattern that matches no
   `.rb` file exits 2. Before, `run` exited 2 for a pattern alone, and skipped a
   pattern beside a good source with a `skipping` line. `migrate` exited 3. (#644)
+- **`MUTINEER_WORKER` (#616).** Each process that runs tests has its worker
+  number in this environment variable, from 0. Use it to give each parallel
+  worker its own Redis namespace or folder. See `docs/rails-setup.md`.
 - **`--strategy full_reload` for a Rails daemon run (#389, #479).** Opt-in.
   The default stays `reload`. It needs `--daemon` and Minitest, and an app
   on MRI Ruby 3.2 or later that can reload. Each daemon boots with class
@@ -153,7 +164,9 @@ All notable changes to this project are documented here. The format is based on
   `raise: false` does not count. A macro subject is named with its call,
   such as `Card.has_many(:entropies)` or `Card.before_save()`, in the JSON
   `subject` field and in `--only`; it is not a method name, so do not split
-  it as `Class.method`. Only the test files of the run judge a macro mutant,
+  it as `Class.method`. A new macro call does not change the ids of the later
+  calls with the same name, unless it is the same call or holds the same
+  option (#833). Only the test files of the run judge a macro mutant,
   so pass a wide `--test`. On the daemon, that run drops a failed capture and
   a test that reached the source through a class from before the reload.
   `--test-command` keeps `BUNDLE_WITH` so optional
@@ -162,8 +175,8 @@ All notable changes to this project are documented here. The format is based on
   Mutineer avoids it, so update to a release with its fix. Limits: #656
   (scope and callback bodies), #657 (macros not on the list), #658
   (`with_options`, conditions, `class << self`), #659 (share of load-error
-  mutants), #660 (no flag turns `rails` off), #661 (ids of calls that share
-  a name).
+  mutants), #660 (no flag turns `rails` off), #833 (calls with one name
+  that hold the same call or the same option share one count).
 
 - **Macro mutants on the full-reload daemon (#397).** `--daemon --strategy full_reload`
   (Minitest) accepts `macro_removal` and `macro_option_removal`. Each macro mutant runs
@@ -234,6 +247,14 @@ All notable changes to this project are documented here. The format is based on
 - **Breaking: `mutineer matrix merge` reads 2.x reports only (#690).**
   A 1.x report exits 2, because its mutant ids have another format. The message says to run that job again
   with Mutineer 2.x. `mutineer matrix merge --version` now prints the version and exits 0. It exited 1.
+- **Breaking: `--timeout` and `timeout:` set the daemon limit for each mutant (#639).**
+  In 1.x the daemon ignored them and used 60 seconds. Now the daemon uses the
+  written value, and at least 60 seconds. A written value below 60 prints one
+  warning. A macro mutant gets the larger of that limit and three times the
+  capture time of its test files.
+- **Breaking: the strategy names `7a` and `7b` are removed.** `--strategy 7a`,
+  `--strategy 7b` and the same values of the Action input `strategy` now stop
+  with exit 2. Write `reload` for `7a` and `redefine` for `7b`.
 - **Docs name `--strategy full_reload` for a mutant in a block that a class macro of another file stored (#507).**
   A daemon run with that strategy builds the calling class again, so the mutant gets a verdict.
   A mutant on a line that runs only at load stays `ran_at_load` (#669).
@@ -332,16 +353,16 @@ All notable changes to this project are documented here. The format is based on
   PostgreSQL template can put two runs on one test database (#641). A held
   run lock never falls back. An app with no
   ActiveRecord runs one worker on the default daemon (#640). A written
-  `timeout:` has no effect on the daemon (#639). Some verdicts differ between
+  `timeout:` also sets the daemon limit, at least 60 seconds (#639). Some verdicts differ between
   `redefine` and `reload`, so a score can change (#284). The 1.x notice
   "in Mutineer 2.0, --rails uses --daemon by default" is gone. A SQLite
   primary with no file now stops the daemon before coverage, `reload` needs
   a writable source directory (a read-only checkout needs `--no-daemon`), and the lock
   stop line names `Mutineer::RailsWorkerDb::RunLocked` instead of
   `RuntimeError`.
-- **Breaking: an untrustworthy run exits 3 (#244).** Exit 1 now means only
-  that the tests are too weak: a score below `--threshold`, or a
-  `--baseline` regression. A red unmutated suite, a source it cannot read,
+- **Breaking: an untrustworthy run exits 3 (#244).** For `mutineer run`,
+  exit 1 now means only that the tests are too weak: a score
+  below `--threshold`, or a `--baseline` regression. A red unmutated suite, a source it cannot read,
   a boot, source or `require:` file that fails to load, a daemon failure,
   another run that owns the files, a failure to filter stdout and stderr,
   an unexpected error, and an incomplete run under

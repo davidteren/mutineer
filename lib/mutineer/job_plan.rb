@@ -112,9 +112,8 @@ module Mutineer
       [:run, ordered_rel.filter_map { |rel| by_rel[rel] }]
     end
 
-    # The request deadline for a macro mutant on the daemon (#397). An explicit
-    # `daemon_timeout` wins. Otherwise the larger of
-    # {DaemonBackend::DEFAULT_TIMEOUT} and three times the summed capture
+    # The request deadline for a macro mutant on the daemon (#397): the larger
+    # of {DaemonBackend.mutant_timeout} and three times the summed capture
     # seconds of `files`, the same factor as `--test-command`. A file with no
     # timing adds nothing. `files` may be absolute. `timings` keys are
     # project-relative, and they stay off {CoverageMap#order_tests} so a method
@@ -125,11 +124,9 @@ module Mutineer
     # @param timings [Hash{String => Numeric}] capture seconds by project-relative path.
     # @return [Integer] seconds.
     def self.macro_timeout(config, files, timings)
-      return config.daemon_timeout if config.daemon_timeout
-
       timings ||= {}
       sum = files.sum { |file| timings[ProjectPath.relative(file, config.project_root)].to_f }
-      [DaemonBackend::DEFAULT_TIMEOUT, (sum * 3).ceil].max
+      [DaemonBackend.mutant_timeout(config), (sum * 3).ceil].max
     end
 
     # Collect every (subject, mutation, id) up front so a backend can run them.
@@ -171,6 +168,9 @@ module Mutineer
     # Subjects sharing a qualified name in one file (two owner-less `def index`
     # in two DSL blocks) get a per-file ordinal in discovery order, so their ids
     # differ; the first one's ordinal is 0 and leaves its id unchanged.
+    # Macro calls that share a name get no ordinal: they share one occurrence
+    # count, so a new call above does not change the ids of the later ones,
+    # unless they share mutated text (#661, #833).
     #
     # @param config [Mutineer::Config] run configuration.
     # @param operator_classes [Array<Class>] resolved operators.
@@ -191,6 +191,10 @@ module Mutineer
       # declaration, so the same file discovered twice (two path spellings) reuses
       # its ordinal instead of minting a second id for the same mutant.
       name_decls = Hash.new { |h, k| h[k] = {} }
+      # [file, macro name] => the occurrence count its calls share (#661).
+      macro_seen = Hash.new { |h, k| h[k] = Hash.new(0) }
+      # [file, call offset] => ids, so a second path spelling does not count twice.
+      macro_ids = {}
       ignore_set = config.ignore.to_set
       ignore_reasons = config.ignore_reasons || {}
       jobs = []
@@ -238,8 +242,13 @@ module Mutineer
             unmutated: mutations.empty?
           }
         end
-        ids = MutantId.for_subject(subject, source, mutations, path: id_path, subject_ordinal: ordinal,
-                                                               candidates: candidates)
+        ids = if subject.macro?
+                macro_ids[key] ||= MutantId.for_subject(subject, source, mutations, path: id_path, candidates: candidates,
+                                                                                    seen: macro_seen[[id_path, subject.qualified_name]])
+              else
+                MutantId.for_subject(subject, source, mutations, path: id_path, subject_ordinal: ordinal,
+                                                                 candidates: candidates)
+              end
         legacy_ids = MutantId.legacy_for_subject(subject, source, mutations, path: id_path,
                                                                              subject_ordinal: ordinal)
         lines = mutations.map { |m| Parser.line_at(source, m.start_offset) }

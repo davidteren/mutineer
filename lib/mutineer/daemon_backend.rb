@@ -26,12 +26,21 @@ module Mutineer
   # Unlike {ExternalBackend}, which is a leaf {Runner} calls into, this module owns
   # its orchestration and takes that shared vocabulary from {JobPlan}.
   module DaemonBackend
-    # Default per-mutant timeout on the daemon path (seconds), overridden by
-    # config.daemon_timeout. Coverage narrowing usually keeps each job short; this
-    # still covers a slow suite or full-suite fallback when the map is unavailable.
+    # The default and the lowest per-mutant limit on the daemon path (seconds):
+    # the first mutant of a worker also sets up its database inside the limit.
+    # {.mutant_timeout} applies a higher written `timeout`.
     # Named like its in-process counterpart {Isolation::DEFAULT_TIMEOUT}, not like
     # {ExternalBackend::SMOKE_TIMEOUT}, which bounds a different thing.
     DEFAULT_TIMEOUT = 60
+
+    # The limit for one mutant on the daemon: the written `timeout`, but never
+    # below {DEFAULT_TIMEOUT} (#639).
+    #
+    # @param config [Mutineer::Config] the run config.
+    # @return [Integer] seconds.
+    def self.mutant_timeout(config)
+      [config.timeout.to_i, DEFAULT_TIMEOUT].max
+    end
 
     # The daemon's per-mutant tempfile, written into the source dir so
     # require_relative resolves. The leading dot hides it from Zeitwerk (#253);
@@ -835,8 +844,8 @@ module Mutineer
       threads = []
       boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       begin
-        worker_count.times do
-          clients << DaemonClient.new(boot: boot_config(config, abs_tests, parallel: true),
+        worker_count.times do |n|
+          clients << DaemonClient.new(boot: boot_config(config, abs_tests, parallel: true, worker: n),
                                       app_root: config.project_root)
           clients.last.start
         end
@@ -993,7 +1002,7 @@ module Mutineer
             end
             started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
             verdict = client.request(
-              id: req_id, worker: worker, timeout: config.daemon_timeout || DEFAULT_TIMEOUT,
+              id: req_id, worker: worker, timeout: mutant_timeout(config),
               payload: payload, tests: sel ? sel[1] : abs_tests
             )
             seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
@@ -1040,9 +1049,10 @@ module Mutineer
     #   enough: `--only` can select a method and leave no macro job.
     # @param mutant_sources [Array<String>, nil] the sources that hold a mutant
     #   of this run, under --since only (#594); nil when not known.
+    # @param worker [Integer] the daemon's 0-based worker number, for MUTINEER_WORKER (#616).
     # @return [Hash] the boot config shipped to the daemon.
     def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false, macros: false,
-                         mutant_sources: nil)
+                         mutant_sources: nil, worker: 0)
       extra_dirs = JobPlan.extra_load_dirs(config)
       {
         project_root: config.project_root,
@@ -1069,6 +1079,7 @@ module Mutineer
         shared_databases: parallel ? config.shared_databases : [],
         # A parallel worker checks the databases its tests used (#337).
         parallel: parallel,
+        worker: worker,
         # Coverage narrowing. Only the map-building daemon starts Coverage
         # (before boot); worker daemons boot with it OFF (no wasted
         # instrumentation/memory across every mutant fork). `sources`/`tests` are the

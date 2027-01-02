@@ -12,6 +12,10 @@ class RouteProbeTest < ActiveSupport::TestCase
       conn = ApplicationRecord.connection
       name = conn.adapter_name.match?(/sqlite/i) ? File.basename(conn.select_value("SELECT file FROM pragma_database_list WHERE name = 'main'")) : conn.current_database
       File.write(log, "#{name}\n", mode: "a")
+      # #616: the daemon that forked this test, its worker number and its database.
+      if (worker_log = ENV["MUTINEER_WORKER_LOG"])
+        File.write(worker_log, "test #{Process.ppid} #{ENV['MUTINEER_WORKER']} #{name}\n", mode: "a")
+      end
     end
     order = Order.new(quantity: 2, unit_price_cents: 3)
     assert_equal 6, order.subtotal_cents

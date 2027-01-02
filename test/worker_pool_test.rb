@@ -90,6 +90,28 @@ class WorkerPoolTest < Minitest::Test
     assert overlap, "expected at least two workers to run concurrently"
   end
 
+  def test_each_pool_child_gets_a_free_worker_number
+    { 3 => %w[0 1 2], 1 => %w[0] }.each do |size, numbers|
+      results = Mutineer::WorkerPool.new(size).run(Array.new(9) { [] }) { Mutineer::Result.skipped(ENV["MUTINEER_WORKER"]) }
+      assert_empty results.map(&:details) - numbers, "pool of #{size}"
+    end
+  end
+
+  # A store named after the number is private only when no two live children share it (#616).
+  def test_children_alive_at_the_same_time_hold_different_numbers
+    # One slow child, so the others reuse numbers while it lives.
+    results = Mutineer::WorkerPool.new(3).run([[0.6], *Array.new(5) { [0.1] }]) do |seconds|
+      a = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      sleep seconds
+      b = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      Mutineer::Result.skipped("#{ENV['MUTINEER_WORKER']} #{a} #{b}")
+    end
+    children = results.map { |r| r.details.split.then { |n, a, b| [n, a.to_f, b.to_f] } }
+    together = children.combination(2).select { |(_, a1, a2), (_, b1, b2)| a1 < b2 && b1 < a2 }
+    refute_empty together, "expected at least two workers to run concurrently"
+    together.each { |one, other| refute_equal one.first, other.first }
+  end
+
   def test_empty_items_returns_empty
     assert_empty Mutineer::WorkerPool.new(2).run([]) { Mutineer::Result.killed }
   end

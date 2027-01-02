@@ -384,7 +384,7 @@ The score is `killed / (killed + survived)`.
 
 | Rule | Behaviour |
 |------|-----------|
-| In-process tests exceed `--timeout` | The mutant receives `timeout`, neither killed nor survived. `--timeout` does not apply to `--daemon` or `--test-command` |
+| Tests exceed `--timeout` | The mutant receives `timeout`, neither killed nor survived. On the daemon the limit is the written `--timeout`, and at least 60 seconds. A macro mutant can get a longer limit there (see [the CLI reference](cli.md)). `--timeout` does not apply to `--test-command` |
 | An in-process worker hangs outside the test run | Mutineer stops it 60 seconds after `--timeout`, names the method on stderr, and scores the mutant `timeout` |
 | Score exclusions | `timeout`, `no_coverage`, `uncapturable`, `unplaceable`, `ran_at_load`, `errored`, skipped and ignored mutants |
 | Timeout counts | Human report: `Timeout:`; JSON: `summary.timeout` |

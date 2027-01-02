@@ -117,9 +117,9 @@ module Mutineer
                              and the daemon: reloads the app for each mutant);
                              default: reload, except redefine on an in-process
                              --rails run
-        --timeout SECONDS    Per-mutant time limit for in-process runs (default: 10;
-                             not with --daemon or --test-command; the daemon limit
-                             is 60 seconds); a mutant over it is a timeout,
+        --timeout SECONDS    Per-mutant time limit (default: 10 in process, 60 on
+                             the daemon; the daemon uses at least 60; not with
+                             --test-command); a mutant over it is a timeout,
                              excluded from the score
         --capture-timeout SECONDS  Time limit for each coverage-capture subprocess
                              and the clean check (default: 120; not with --test-command);
@@ -836,8 +836,11 @@ module Mutineer
         warn "mutineer: --daemon needs an app to boot; add --rails (or --boot FILE)"
         exit 2
       end
-      # A default daemon must not name a flag nobody wrote.
-      warn_unused_settings(config, config.daemon_by_default? ? "the default daemon" : "--daemon", %i[timeout])
+      floor = DaemonBackend::DEFAULT_TIMEOUT
+      if config.explicit?(:timeout) && !config.capture_only && !config.dry_run && config.timeout < floor
+        warn "[mutineer] #{config.origin(:timeout)} is #{config.timeout}, but the daemon uses at least " \
+             "#{floor} seconds for each mutant. Set #{floor} or more, or remove it."
+      end
       return if %w[reload full_reload].include?(config.strategy)
 
       # A written --strategy redefine with --daemon: the daemon always whole-file loads.
@@ -877,7 +880,7 @@ module Mutineer
 
     # Where each setting a backend may ignore applies, for the warning.
     UNUSED_SETTING_SCOPE = {
-      timeout: "in-process runs only",
+      timeout: "in-process and --daemon runs",
       capture_timeout: "in-process and --daemon coverage capture",
       cache_dir: "the in-process and --daemon coverage cache",
       coverage_from: "in-process --rails/--boot runs"
@@ -943,9 +946,7 @@ module Mutineer
 
     # A backend that never reads a setting the user set would silently do
     # nothing with it, so say so. `--test-command` builds no coverage map and
-    # has its own runtime, so it reads none of {UNUSED_SETTING_SCOPE}; the
-    # daemon reads the capture limit and the cache directory but keeps its own
-    # per-mutant limit.
+    # has its own runtime, so it reads none of {UNUSED_SETTING_SCOPE}.
     #
     # @api private
     # @param config [Mutineer::Config] run configuration.
