@@ -66,8 +66,8 @@ All notable changes to this project are documented here. The format is based on
 10. Action users: the CLI now expands a glob in `sources` and in `test`. `**`
     matches every directory level. A relative pattern is read from
     `working-directory`.
-    For `sources`, `lib/*.rb` selects the same files as before, and
-    `lib/**/*.rb` now matches every level. The run can then have more mutants,
+    For `sources`, `lib/*.rb` selects the same files as before, except that
+    the run leaves out a file of the `test` list. `lib/**/*.rb` now matches every level. The run can then have more mutants,
     and a `threshold` or `baseline` check can change. A pattern that matches
     no `.rb` file stops the run with exit 2. Test files below the pattern can
     be left out: the run counts them on a `folder sources: left out` line.
@@ -102,7 +102,7 @@ All notable changes to this project are documented here. The format is based on
 
 - A source of `mutineer run` and `mutineer migrate` can be a quoted glob, such
   as `'lib/**/*.rb'`. `**` matches every directory level. A pattern keeps only
-  `.rb` files, and in `run` it leaves out test files as a folder source does.
+  `.rb` files, and in `run` it follows the folder source rules for test files.
   Stderr prints how many files each pattern matched. A pattern that matches no
   `.rb` file exits 2. Before, every source pattern exited 2. (#644)
 - **`--strategy full_reload` for a Rails daemon run (#389, #479).** Opt-in.
@@ -288,7 +288,7 @@ All notable changes to this project are documented here. The format is based on
   Bash no longer expands it at one level. The CLI expands it, so `**` matches
   every directory level, and keeps only `.rb` files. A source pattern in
   `extra-args` follows the same rules. `lib/*.rb` selects the same files as
-  before. `lib/**/*.rb` can select more, so a run can have more mutants and
+  before, except that the run leaves out a file of the `test` list. `lib/**/*.rb` can select more, so a run can have more mutants and
   another score. A pattern that matches no `.rb` file exits 2.
 - **Breaking: `since_paired_tests` is on by default for a `--since` run with no `--threshold` above 0 and no `--baseline` (#553).**
   Not set, such a run uses only the tests paired with the sources that

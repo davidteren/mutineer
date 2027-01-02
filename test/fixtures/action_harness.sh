@@ -619,9 +619,9 @@ case "$got29" in
   "$want29 "*" --test spec/**/*_spec.rb --only Calc#a*") echo "  OK: case29 patterns passed as typed" ;;
   *) echo "  FAIL: case29 patterns changed: $got29" ;;
 esac
-run_step case29b SOURCES='lib/*.rb' STUB_EXIT=0
+run_step case29b SOURCES='lib/*.rb' EXTRA_ARGS='li?/*.rb' STUB_EXIT=0
 case "$(cat "$SCRATCH/stub-args.txt")" in
-  "STUB-ARGS: run lib/*.rb --threshold 90 "*) echo "  OK: case29b source glob reaches the CLI as typed" ;;
+  "STUB-ARGS: run lib/*.rb --threshold 90 "*" li?/*.rb") echo "  OK: case29b source glob reaches the CLI as typed" ;;
   *) echo "  FAIL: case29b sources: $(cat "$SCRATCH/stub-args.txt")" ;;
 esac
 rm -rf test spec lib/sub lib/one.rb lib/two.rb out29.json

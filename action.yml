@@ -336,7 +336,7 @@ runs:
 
         # Sets CLI_VALUE to a setting that the CLI resolves (#394). `mutineer
         # config` applies the same flags and .mutineer.yml as the run, so the
-        # Action holds no copy of the CLI's rules. When it fails, the Action
+        # Action holds no copy of how the CLI resolves a setting. When it fails, the Action
         # cannot check the output path, so the step stops with the CLI's own
         # error (#568). The CLI ends the value with exactly one newline, and
         # the trailing "." stops $( ) from dropping newlines that belong to the

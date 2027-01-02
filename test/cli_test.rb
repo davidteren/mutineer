@@ -987,7 +987,7 @@ class CliTest < Minitest::Test
       assert_includes err, "pass --no-fail-fast to run without it"
       _, err, status = mutineer(*args, "--matrix", "--no-fail-fast", "--format", "json", chdir: proj)
       refute_includes err, "cannot be combined"
-      assert_includes [0, 1], status.exitstatus, err
+      assert_equal 0, status.exitstatus, err
     end
   end
 
@@ -3662,6 +3662,11 @@ class CliTest < Minitest::Test
       assert_equal ["lib/calc.rb"], files
       assert_includes err, "source pattern lib/**/*.rb: 2 .rb files"
       assert_includes err, "[mutineer] folder sources: left out 1 file, such as lib/calc_test.rb"
+
+      _out, err, status = mutineer("run", "lib/*.rb", "--test", "lib/calc_test.rb",
+                                   "--test-command", "ruby -Ilib %{files}", chdir: proj)
+      assert_includes err, "[mutineer] folder sources: left out 1 file, such as lib/calc_test.rb"
+      assert_equal 0, status.exitstatus, err
 
       _out, err, status = mutineer("run", "lib/*[t].rb", "--test", "lib/calc_test.rb", chdir: proj)
       assert_equal 2, status.exitstatus, err

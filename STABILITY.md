@@ -136,7 +136,6 @@ checks. When that command fails, the step stops with exit 2.
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory or a glob. In 2.0 the CLI expands a glob at every level.
-Mutineer 1.8.2 and earlier reject a directory or a glob in the Action test input.
 In 2.0 the Action passes each word of `sources`, `test` and `extra-args` to the CLI as typed (#406, #644), and the CLI expands a source glob too.
 
 ### Macro subject names

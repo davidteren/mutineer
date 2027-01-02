@@ -103,7 +103,7 @@ mutineer run 'lib/**/*.rb'
 - `**` matches every directory level. A relative pattern is read from the directory you run `mutineer` in.
 - A path that exists is never a pattern, also when its name holds `[` or `{`.
 - A pattern keeps only files that end in `.rb`. A matched directory gives the `.rb` files below it. A `--test` glob differs: it keeps files only, and it skips a matched directory ([#648](https://github.com/davidteren/mutineer/issues/648)).
-- In `run`, a pattern leaves out test files as a folder source does: a file in a test folder, and a file of the `--test` list. A file that you type is kept. See [CI](ci.md) for the full rule.
+- In `run`, a pattern follows the folder source rules for test files. It leaves out a file of the `--test` list, and a file in a test folder that those rules name. Any other test file stays a source. A file that you type is kept. See [CI](ci.md) for the full rule.
 - Stderr prints one line for each pattern, such as `[mutineer] source pattern lib/**/*.rb: 12 .rb files`. The count is before test files are left out and before `--since`.
 - A pattern that matches no `.rb` file exits 2, also beside a valid source and under `--dry-run`.
 
