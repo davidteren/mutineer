@@ -1112,6 +1112,15 @@ class PairingTest < Minitest::Test
     end
   end
 
+  def test_a_source_pattern_reads_an_escape_in_its_literal_head_as_a_glob_does
+    with_tree("my lib/a.rb", "my lib/c[d]/x.rb") do |root|
+      { "my\\ lib/*.rb" => ["my lib/a.rb"],
+        "my\\ lib/c\\[d\\]/*.rb" => ["my lib/c[d]/x.rb"] }.each do |pattern, files|
+        assert_equal [files, [], { pattern => 1 }], expand_patterns(root, pattern), pattern
+      end
+    end
+  end
+
   def test_an_existing_path_with_a_mark_in_its_name_is_not_a_pattern
     with_tree("lib/a[b].rb", "lib/ab.rb", "lib/c[d]/x.rb", "lib/cd/y.rb") do |root|
       assert_equal [["lib/a[b].rb"], [], {}], expand_patterns(root, "lib/a[b].rb")
@@ -1366,6 +1375,8 @@ class PairingTest < Minitest::Test
         ["{lib,{spec,tests/unit}}/*_test.rb"] => ["tests"],
         # packs/b/tests holds only a helper, so this part names nothing.
         ["{packs/b/tests,tests/unit}/*_test.rb"] => ["tests"],
+        # Each part names only a folder of its own files: the first part matches no file.
+        ["{packs/*/tests/none,packs/**}/*_test.rb"] => [],
         # A glob through a symlink names the folder the symlink points at.
         ["t/**/*_test.rb"] => ["tests"],
         ["caf*/tests/*_test.rb"] => ["café/tests"],

@@ -76,8 +76,8 @@ All notable changes to this project are documented here. The format is based on
     For `test`, a pattern that matches a directory no longer runs the tests
     in it (the run warns and names up to three such directories).
     Check both counts on stderr (`[mutineer] source pattern <pattern>: N .rb
-    files` and `[mutineer] --test <glob>: N test files`), and pass a directory
-    or a narrower pattern when one is wrong.
+    files` and `[mutineer] --test <glob>: N test files`; a count of 1 says `file`), and
+    pass a directory or a narrower pattern when one is wrong.
 11. A `--since` run with no `--threshold` above 0 and no `--baseline` now runs only
     the tests paired with the changed sources. A mutant that only another
     test kills can show as `survived` or `no_coverage`. Pass

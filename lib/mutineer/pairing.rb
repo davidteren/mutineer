@@ -164,8 +164,8 @@ module Mutineer
     def source_pattern_files(pattern, root)
       parts = pattern.split("/", -1)
       head = parts.take_while { |part| !part.match?(TEST_GLOB_MARK) }
-      # The empty last part keeps `/` for a pattern such as `/*.rb`.
-      dir = File.expand_path(File.join(*head, ""), root)
+      # The empty last part keeps `/` for a pattern such as `/*.rb`. A backslash escapes here too (`my\ lib/*.rb`).
+      dir = File.expand_path(File.join(*head, "").gsub(/\\(.)/, '\1'), root)
       # The head is part of the glob, not `base:`. `Dir.glob("**/", base: dir)` also returns "/", the whole disk.
       files = fs_glob(File.join(glob_literal(dir), parts.drop(head.size).join("/"))).flat_map do |match|
         full = File.absolute_path(match, dir)
@@ -248,32 +248,32 @@ module Mutineer
       add_path_test_folders(File.absolute_path(File.join(root, *head)), roots, folders) unless head.empty?
 
       flags = File::FNM_PATHNAME | File::FNM_EXTGLOB
-      # A brace can hold a slash, so read the segments of each alternative (#750).
-      prefixes = brace_alternatives(pattern).flat_map do |alternative|
+      # A brace can hold a slash, so read each alternative on its own, with its own files (#750).
+      brace_alternatives(pattern).each do |alternative|
         segments = alternative.split("/")
         spelled = segments.each_index.select do |j|
           !segments[j].match?(/[*?]/) && TEST_FOLDER_NAMES.any? { |name| File.fnmatch?(segments[j], name, flags) }
         end
-        spelled.map { |j| segments[0..j].join("/") }
-      end
-      return if prefixes.empty?
+        next if spelled.empty?
 
-      # Files only, as {expand_test} reads them: a matched subfolder adds no test.
-      fs_glob(pattern, base: root).each do |file|
-        next unless File.file?(File.join(root, file))
+        prefixes = spelled.map { |j| segments[0..j].join("/") }
+        # Files only, as {expand_test} reads them: a matched subfolder adds no test.
+        fs_glob(alternative, base: root).each do |file|
+          next unless File.file?(File.join(root, file))
 
-        dirs = file.split("/")[0...-1]
-        dirs.each_index do |i|
-          next unless TEST_FOLDER_NAMES.include?(dirs[i])
+          dirs = file.split("/")[0...-1]
+          dirs.each_index do |i|
+            next unless TEST_FOLDER_NAMES.include?(dirs[i])
 
-          folder = dirs[0..i].join("/")
-          next unless prefixes.any? { |prefix| File.fnmatch?(prefix, folder, flags) }
+            folder = dirs[0..i].join("/")
+            next unless prefixes.any? { |prefix| File.fnmatch?(prefix, folder, flags) }
 
-          full = File.join(root, folder)
-          relative = root_relative(File.absolute_path(full), roots)
-          folders << relative if relative
-          real = root_relative(File.realpath(full), roots)
-          folders << real if real
+            full = File.join(root, folder)
+            relative = root_relative(File.absolute_path(full), roots)
+            folders << relative if relative
+            real = root_relative(File.realpath(full), roots)
+            folders << real if real
+          end
         end
       end
     end
