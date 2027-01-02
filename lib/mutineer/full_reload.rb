@@ -116,6 +116,7 @@ module Mutineer
       # @raise [RuntimeError] when the reload never loaded the mutant.
       # @raise [StandardError] when a clean reload cannot load an autoload-only source.
       def reload!(source_file = nil, mutant_path = nil, autoload_sources: nil)
+        @nameless_before = nameless_modules
         self.hits = 0
         self.target = if source_file
                         [File.realpath(source_file),
@@ -139,6 +140,16 @@ module Mutineer
         load_skipped_target(source_file)
       end
 
+      # True when `mod` existed with no name when the last {#reload!} began.
+      # False for every module that had a name then, and false when no reload
+      # ran.
+      #
+      # @param mod [Module]
+      # @return [Boolean]
+      def nameless_before_reload?(mod)
+        @nameless_before ? @nameless_before.key?(mod) : false
+      end
+
       # True when `path` is the source `real` names. Equal strings match
       # without a stat. The same base name is checked by real path, so a
       # symlink to the source matches and every other file does not.
@@ -153,6 +164,19 @@ module Mutineer
       end
 
       private
+
+      # Every module with no name that exists now, as the keys of an identity
+      # Hash. A singleton class is left out. The methods are unbound, because
+      # an app class can define its own `name`.
+      #
+      # @return [Hash{Module => true}]
+      def nameless_modules
+        name = Module.instance_method(:name)
+        singleton = Module.instance_method(:singleton_class?)
+        ObjectSpace.each_object(Module).with_object({}.compare_by_identity) do |mod, found|
+          found[mod] = true unless singleton.bind_call(mod) || name.bind_call(mod)
+        end
+      end
 
       # True when this process has a Rails application.
       #

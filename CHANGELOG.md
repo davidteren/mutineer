@@ -99,8 +99,10 @@ All notable changes to this project are documented here. The format is based on
   validator reads while the class loads, stays `ran_at_load`. A source the
   reloading autoloader does not manage is `unplaceable`. A test that calls
   a named class kept from boot gets no credit for that file. A class with no
-  name counts as live, so a test that reaches a source only through one can
-  still get credit. The run says so.
+  name from before the reload is treated the same. The run says so. A test
+  that runs old code only through a stored block gets no such line, and its
+  mutants can be `no_coverage`: set that reference in `config.to_prepare`, or
+  run without `--strategy full_reload` to compare (#668).
   On Fizzy the reload adds about 0.5 seconds to each fork, and each
   coverage capture reloads once. A line the reload runs again still has no
   verdict. A method or a class-body macro behind a guard the reload does not
@@ -528,6 +530,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **Under `--strategy full_reload`, a test that ran a class with no name from before the reload gets no credit (#668).**
+  An app can keep such a class from boot, for example in an array. The test then ran the old code, so a mutant
+  that it should kill was `survived`. That mutant is now `no_coverage`, unless another test covers its line, and the
+  run names the source file. The first run after the upgrade captures every test again.
 - **A string of only whitespace and an empty string no longer share a mutant id (#688).**
   `string_literal` empties `" "` and fills `""`. Both edits had the same id, so a `--baseline` run could
   pass with a new survivor, and an `ignore:` entry for one edit could hide the other. The ids now differ.

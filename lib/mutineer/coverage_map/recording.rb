@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../full_reload"
+
 module Mutineer
   class CoverageMap
     # Records the lines that each test file covers, the lines that ran at load,
@@ -345,7 +347,8 @@ module Mutineer
 
       # True when `owner` is the module its name finds now. A name that finds
       # nothing, a pending autoload, or a different module is not live. A
-      # module with no name is live: it cannot be checked. A singleton class
+      # module with no name is live unless it is from before the reload
+      # ({FullReload.nameless_before_reload?}, #668). A singleton class
       # is checked through {Class#attached_object}. The walk loads no file.
       #
       # @api private
@@ -353,7 +356,8 @@ module Mutineer
       # @return [Boolean]
       def live_owner?(owner)
         owner = owner.attached_object if owner.singleton_class? && owner.respond_to?(:attached_object)
-        return true unless owner.is_a?(Module) && owner.name
+        return true unless owner.is_a?(Module)
+        return !FullReload.nameless_before_reload?(owner) unless owner.name
 
         found = owner.name.split("::").inject(Object) do |mod, name|
           break nil if !mod.is_a?(Module) || mod.autoload?(name, false) || !mod.const_defined?(name, false)

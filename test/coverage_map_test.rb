@@ -4351,6 +4351,21 @@ class CoverageMapTest < Minitest::Test
     end
   end
 
+  # A missing FullReload would read as "not live" through the method's own
+  # rescue, so the fresh row also proves that recording.rb loads it.
+  def test_live_owner_is_false_for_a_nameless_class_from_before_the_reload
+    map = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], strategy: "full_reload")
+    held = Class.new
+    fresh = Class.new
+    Mutineer::FullReload.stub(:nameless_before_reload?, ->(mod) { mod.equal?(held) }) do
+      rows = { held: [held, false], held_singleton: [held.singleton_class, false],
+               fresh: [fresh, true], fresh_singleton: [fresh.singleton_class, true] }
+      rows.each { |name, (owner, expected)| assert_equal expected, map.send(:live_owner?, owner), name }
+      assert map.send(:stale_owner_ran?, { [held, :a, 1, 0, 1, 8] => 1 })
+      refute map.send(:stale_owner_ran?, { [held, :a, 1, 0, 1, 8] => 0, [fresh, :a, 1, 0, 1, 8] => 1 })
+    end
+  end
+
   def test_another_strategy_counts_every_owner
     Object.const_set(:FullReloadOldOwner, Class.new)
     old = FullReloadOldOwner

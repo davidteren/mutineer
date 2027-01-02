@@ -133,8 +133,10 @@ module Mutineer
     # run with a boot file now loads unloaded sources before the boot read, so an older
     # map can credit their file-level lines to a test. 4: under redefine with a
     # boot file, a def that a computed `module_function` name copies is
-    # credited for its instance copy, the one redefine mutates.
-    CAPTURE_REVISION = 4
+    # credited for its instance copy, the one redefine mutates. 5: under
+    # full_reload, a test that called a method of a class with no name from
+    # before the reload loses its credit (#668), so an older map can hold it.
+    CAPTURE_REVISION = 5
 
     # Keys a cache needs before a method-body edit can recapture part of the
     # map (#421). A cache saved before these keys existed is rebuilt once.

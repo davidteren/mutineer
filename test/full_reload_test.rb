@@ -277,6 +277,24 @@ class FullReloadTest < Minitest::Test
     assert_equal ["kept.rb"], seen
   end
 
+  def test_reload_remembers_the_nameless_modules_from_before_it
+    before, after = in_fork do
+      old = Class.new
+      # An app class can define `name`. The snapshot must not call it.
+      custom = Class.new { def self.name = raise("the snapshot called an app method") }
+      named = Object.const_set(:FullReloadNamedProbe, Class.new)
+      fresh = nil
+      ask = ->(mod) { Mutineer::FullReload.nameless_before_reload?(mod) }
+      first = ask.call(old)
+      with_rails(reload: -> { fresh = Class.new }) { Mutineer::FullReload.reload! }
+      [first, { old: ask.call(old), custom: ask.call(custom), named: ask.call(named),
+                singleton: ask.call(old.singleton_class), fresh: ask.call(fresh) }]
+    end
+
+    assert_equal false, before, "no reload ran yet"
+    assert_equal({ old: true, custom: true, named: false, singleton: false, fresh: false }, after)
+  end
+
   def test_unmanaged_lists_a_file_the_main_loader_does_not_manage
     listed = in_fork do
       Dir.mktmpdir do |dir|
