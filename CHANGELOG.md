@@ -556,6 +556,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **A brace that holds a slash in a `--test` glob names its test folder (#750).**
+  With `mutineer run . --test '{tests,spec/unit}/**/*_test.rb'`, the folder
+  source leaves out `tests/`, and the run prints the left-out line. Before,
+  mutineer read `tests/test_helper.rb` as a source and printed nothing.
 - **Under `--strategy full_reload`, a test that ran a class with no name from before the reload gets no credit (#668).**
   An app can keep such a class from boot, for example in an array. The test then ran the old code, so a mutant on
   a `def` line, as in a one-line method, was `survived`. That mutant is now `no_coverage`, unless another test

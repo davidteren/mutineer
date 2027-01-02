@@ -1348,10 +1348,16 @@ class PairingTest < Minitest::Test
         ["packs/*/tests/*"] => ["packs/a/tests", "packs/b/tests"],
         # A brace spells the folder name too.
         ["packs/*/{test,tests}/**/*_test.rb"] => ["packs/a/tests"],
-        # A bracket class spells it too; a `?` segment and a brace that holds a slash do not (#710; the brace limit is #750, update this row when it is fixed).
+        # A bracket class spells it too; a `?` segment does not (#710).
         ["[t]ests/**/*_test.rb"] => ["tests"],
         ["?ests/**/*_test.rb"] => [],
-        ["{tests,spec/unit}/**/*_test.rb"] => [],
+        ["?ests/{unit,x}/*_test.rb"] => [],
+        # A brace can hold a slash, and another brace (#750).
+        ["{tests,spec/unit}/**/*_test.rb"] => ["tests"],
+        ["{lib,tests/unit}/*_test.rb"] => ["tests"],
+        ["{lib,{spec,tests/unit}}/*_test.rb"] => ["tests"],
+        # packs/b/tests holds only a helper, so this part names nothing.
+        ["{packs/b/tests,tests/unit}/*_test.rb"] => ["tests"],
         # A glob through a symlink names the folder the symlink points at.
         ["t/**/*_test.rb"] => ["tests"],
         ["caf*/tests/*_test.rb"] => ["café/tests"],

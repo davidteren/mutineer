@@ -232,8 +232,7 @@ module Mutineer
 
     # Adds the folders one glob names (#599). The folders of its literal head
     # (`tests/` in `tests/**/*_test.rb`) count as a path does. A later folder
-    # counts when the glob spells its name (`tests`, `{test,tests}` or `[t]ests`; not a segment with `*` or `?`,
-    # and not a brace that holds a slash, #750)
+    # counts when the glob spells its name (`tests`, `{test,tests}` or `[t]ests`; not a segment with `*` or `?`)
     # and a file of the glob sits in it, so `**/test/**` names no empty product
     # folder and `**/*_test.rb` names none.
     #
@@ -248,10 +247,14 @@ module Mutineer
       add_path_test_folders(File.absolute_path(File.join(root, *head)), roots, folders) unless head.empty?
 
       flags = File::FNM_PATHNAME | File::FNM_EXTGLOB
-      spelled = parts.each_index.select do |j|
-        !parts[j].match?(/[*?]/) && TEST_FOLDER_NAMES.any? { |name| File.fnmatch?(parts[j], name, flags) }
+      # A brace can hold a slash, so read the segments of each alternative (#750).
+      prefixes = brace_alternatives(pattern).flat_map do |alternative|
+        segments = alternative.split("/")
+        spelled = segments.each_index.select do |j|
+          !segments[j].match?(/[*?]/) && TEST_FOLDER_NAMES.any? { |name| File.fnmatch?(segments[j], name, flags) }
+        end
+        spelled.map { |j| segments[0..j].join("/") }
       end
-      prefixes = spelled.map { |j| parts[0..j].join("/") }
       return if prefixes.empty?
 
       # Files only, as {expand_test} reads them: a matched subfolder adds no test.
@@ -272,6 +275,18 @@ module Mutineer
           folders << real if real
         end
       end
+    end
+
+    # The patterns one glob stands for, each without a brace, innermost brace
+    # first: `{a,b/c}/x` gives `a/x` and `b/c/x`.
+    #
+    # @param pattern [String] the glob.
+    # @return [Array<String>] the glob itself when it has no brace.
+    def brace_alternatives(pattern)
+      brace = pattern.match(/(?<!\\)\{([^{}]+)\}/)
+      return [pattern] unless brace
+
+      brace[1].split(",", -1).flat_map { |part| brace_alternatives(brace.pre_match + part + brace.post_match) }
     end
 
     # Characters that make a --test value or a source a glob when no path has that name.
