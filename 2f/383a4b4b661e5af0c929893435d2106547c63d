@@ -1,0 +1,45 @@
+CHANGELOG.md
+  s_bc809fe0bb4043::t_b47fff29cf2771 66-67,121-123
+STABILITY.md
+  s_bc809fe0bb4043::t_84d89c32586a8c 21
+docs/rails-setup.md
+  s_bc809fe0bb4043::t_b2d72cecb7320f 89,101-119,307,333
+lib/mutineer/daemon_backend.rb
+  s_bc809fe0bb4043::t_8a30edbe331fbf 847-848,1052,1055,1082
+lib/mutineer/daemon_server.rb
+  s_bc809fe0bb4043::t_533eb68197cbda 15,38-39,239,572
+lib/mutineer/runner.rb
+  s_bc809fe0bb4043::t_e0efa719f885cf 23,114,119,386
+lib/mutineer/worker_env.rb
+  s_bc809fe0bb4043::t_b7d199bb1edf8a 1-15
+lib/mutineer/worker_pool.rb
+  s_bc809fe0bb4043::t_a0a4cf6775bc8e 6,58,90,93,118
+test/daemon_backend_contract_test.rb
+  s_bc809fe0bb4043::t_469babc4788060 251-257
+test/fixtures/rails_app/test/models/route_probe_test.rb
+  s_bc809fe0bb4043::t_e2ac6059bf5dbb 15-18
+test/runner_daemon_parallel_test.rb
+  s_bc809fe0bb4043::t_88e67e18096c25 56-81
+test/runner_external_test.rb
+  s_bc809fe0bb4043::t_9dd661a814d6fa 48-59
+test/runner_test.rb
+  s_bc809fe0bb4043::t_50aeb990216e43 236-265
+test/worker_pool_test.rb
+  s_bc809fe0bb4043::t_0541c55cb979c8 93-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f383a4b4b661e5af0c929893435d2106547c63d",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
