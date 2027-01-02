@@ -8,6 +8,7 @@ module Mutineer
   # Source -> test pairing by path convention (#11). Pure stdlib path logic:
   # no Rails, no class loading, no process. Six jobs:
   #   * expand_sources — a directory argument becomes its sorted **/*.rb files;
+  #                     a quoted glob becomes the .rb files it matches (#644);
   #                     a file inside the root becomes its root-relative path.
   #                     For `mutineer run`, a test folder below a directory
   #                     argument is left out (#554).
@@ -43,22 +44,27 @@ module Mutineer
     module_function
 
     # Expand each positional source: a directory -> its sorted **/*.rb files
-    # (relative to project_root); a file (or glob, or anything non-directory)
-    # -> its path relative to project_root, so `./lib/x.rb` and an absolute
-    # path pair like `lib/x.rb` (#104). A missing file, or one outside the
-    # root, stays as typed. Flattened, deduped, order-stable.
-    # With `left_out:`, a directory does not yield a file inside a test folder
+    # (relative to project_root); a file -> its path relative to
+    # project_root, so `./lib/x.rb` and an absolute path pair like `lib/x.rb`
+    # (#104). A missing file, or one outside the root, stays as typed. A
+    # missing path that holds a {TEST_GLOB_MARK} is a pattern (#644): the
+    # folder source of its literal head, narrowed to the `.rb` files it
+    # matches, sorted. No match gives no source. Flattened, deduped,
+    # order-stable.
+    # With `left_out:`, a directory or a pattern does not yield a file inside a test folder
     # below it ({test_folder_path?}, #554); `mutineer run` passes it, while
     # `migrate` and the `tests:` map do not, so they read folders as before.
     #
-    # @param args [Array<String>] source paths or directories.
+    # @param args [Array<String>] source paths, directories or patterns.
     # @param project_root [String] repository root for relative expansion.
     # @param left_out [Array<String>, nil] when given, receives each file a
-    #   directory left out, once, and no file that another argument kept.
+    #   directory or a pattern left out, once, and no file that another argument kept.
     # @param tests [Array<String>] the explicit test list as the user gave it, where a folder is still a folder. With
     #   left_out, a test, spec or tests folder that one of its paths goes through is a test folder (#599).
+    # @param globs [Hash{String => Integer}, nil] when given, receives for each pattern the number of distinct
+    #   `.rb` files it matched, before any is left out.
     # @return [Array<String>] flattened, deduped source file list.
-    def expand_sources(args, project_root:, left_out: nil, tests: [])
+    def expand_sources(args, project_root:, left_out: nil, tests: [], globs: nil)
       root = FsPath.read(File.expand_path(project_root))
       # The root as typed and as its real path (macOS `/var` vs `/private/var`),
       # resolved once for every file below.
@@ -77,34 +83,12 @@ module Mutineer
                    else
                      fs_glob(File.join(glob_literal(abs), "**", "*.rb"))
                    end
-          # A folder outside the project sets its own boundary for both rules.
-          # The test arguments themselves are still relative to the project.
-          if left_out
-            real = File.realpath(abs)
-            below = rel || existing_relative(abs, roots) || root_relative(real, roots)
-            below ||= "" if roots.include?(abs) || roots.include?(real)
-            unless below
-              external_roots = [abs, real].uniq
-              external_folders = test_list_folders(tests, root, external_roots)
-              # The typed folder can be `../gem/lib` or sit inside one.
-              in_code = Pathname(abs).relative_path_from(root).each_filename.to_a.intersect?(%w[app lib])
-            end
-          end
-          listed.sort_by(&:b).filter_map do |f|
-            full = File.absolute_path?(f) ? f : File.expand_path(f, root)
-            path = existing_relative(full, roots) || full
-            next path unless left_out
-
-            skip = if below
-                     test_folder_path?(path, root, below: below, test_folders: folders)
-                   else
-                     test_folder_path?(root_relative(full, external_roots), abs,
-                                       test_folders: external_folders, in_code: in_code)
-                   end
-            next path unless skip
-
-            dropped << path
-            nil
+          folder_sources(abs, listed, root, roots, tests, folders, left_out && dropped)
+        elsif !File.exist?(abs) && arg.match?(TEST_GLOB_MARK)
+          found = source_pattern_files(arg, root).reject { |_, listed| listed.empty? }
+          globs[arg] = found.values.flatten.uniq.size if globs
+          found.flat_map do |head, listed|
+            folder_sources(head, listed, root, roots, tests, folders, left_out && dropped)
           end
         else
           # `..` resolves as text, as FileSwap and the daemon already read it.
@@ -124,6 +108,92 @@ module Mutineer
         left_out&.concat(dropped.uniq - sources)
       end
       sources
+    end
+
+    # The sources among the files listed for one folder, sorted by bytes. With
+    # `dropped`, a file in a test folder below that folder goes there instead
+    # ({test_folder_path?}).
+    #
+    # @api private
+    # @param abs [String] absolute path of the typed folder, or of the literal head of a pattern.
+    # @param listed [Array<String>] files found under it, absolute or relative to `root`.
+    # @param root [String] expanded project root.
+    # @param roots [Array<String>] the root as typed and as its real path.
+    # @param tests [Array<String>] the test list as the user gave it.
+    # @param folders [Set<String>] the test folders that list names inside the project.
+    # @param dropped [Array<String>, nil] receives each file left out; nil applies no rule.
+    # @return [Array<String>] root-relative paths, or absolute paths outside the root.
+    def folder_sources(abs, listed, root, roots, tests, folders, dropped)
+      # A folder outside the project sets its own boundary for both rules.
+      # The test arguments themselves are still relative to the project.
+      if dropped
+        real = File.realpath(abs)
+        below = existing_relative(abs, roots) || root_relative(real, roots)
+        below ||= "" if roots.include?(abs) || roots.include?(real)
+        unless below
+          external_roots = [abs, real].uniq
+          external_folders = test_list_folders(tests, root, external_roots)
+          # The typed folder can be `../gem/lib` or sit inside one.
+          in_code = Pathname(abs).relative_path_from(root).each_filename.to_a.intersect?(%w[app lib])
+        end
+      end
+      listed.sort_by(&:b).filter_map do |f|
+        full = File.absolute_path?(f) ? f : File.expand_path(f, root)
+        path = existing_relative(full, roots) || full
+        next path unless dropped
+
+        skip = if below
+                 test_folder_path?(path, root, below: below, test_folders: folders)
+               else
+                 test_folder_path?(root_relative(full, external_roots), abs,
+                                   test_folders: external_folders, in_code: in_code)
+               end
+        next path unless skip
+
+        dropped << path
+        nil
+      end
+    end
+
+    # The `.rb` files a source pattern matches (#644), by the folder that is
+    # their boundary in {folder_sources}. That is the literal head of the
+    # pattern, or the head of a brace part that lies outside it, as in
+    # `{lib,../gem}/**/*.rb`. A matched directory gives its `**/*.rb` files.
+    #
+    # @api private
+    # @param pattern [String] glob as typed.
+    # @param root [String] expanded project root.
+    # @return [Hash{String => Array<String>}] absolute head folder to its distinct absolute file paths.
+    def source_pattern_files(pattern, root)
+      head, = split_source_pattern(pattern, root)
+      brace_alternatives(pattern).each_with_object({}) do |alternative, found|
+        dir, rest = split_source_pattern(alternative, root)
+        # The head is part of the glob, not `base:`. `Dir.glob("**/", base: dir)` also returns "/", the whole disk.
+        files = fs_glob(File.join(glob_literal(dir), rest)).flat_map do |match|
+          full = File.absolute_path(match, dir)
+          next [full] unless File.directory?(full)
+
+          fs_glob("**/*.rb", base: full).map { |file| File.join(full, file) }
+        end
+        files.select! { |file| file.end_with?(".rb") && File.file?(file) }
+        below = dir == head || FsPath.bytes_start_with?(dir, "#{head.chomp('/')}/")
+        (found[below ? head : dir] ||= []).concat(files).uniq!
+      end
+    end
+
+    # A source pattern as its literal head folder and the rest. The last part
+    # is never in the head, so `lib/a.rb` from `lib/{a,b}.rb` has the head
+    # `lib`. `~`, `..` and a backslash escape in the head resolve.
+    #
+    # @api private
+    # @param pattern [String] glob as typed, or one part of its braces.
+    # @param root [String] expanded project root.
+    # @return [Array(String, String)] the absolute head folder, and the glob below it.
+    def split_source_pattern(pattern, root)
+      parts = pattern.split("/", -1)
+      head = parts[0...-1].take_while { |part| !part.match?(TEST_GLOB_MARK) }
+      # The empty last part keeps `/` for a pattern such as `/*.rb`.
+      [File.expand_path(File.join(*head, "").gsub(/\\(.)/, '\1'), root), parts.drop(head.size).join("/")]
     end
 
     # Folder names that mark a test folder when a `--test` path goes through
@@ -183,8 +253,7 @@ module Mutineer
 
     # Adds the folders one glob names (#599). The folders of its literal head
     # (`tests/` in `tests/**/*_test.rb`) count as a path does. A later folder
-    # counts when the glob spells its name (`tests`, `{test,tests}` or `[t]ests`; not a segment with `*` or `?`,
-    # and not a brace that holds a slash, #750)
+    # counts when the glob spells its name (`tests`, `{test,tests}` or `[t]ests`; not a segment with `*` or `?`)
     # and a file of the glob sits in it, so `**/test/**` names no empty product
     # folder and `**/*_test.rb` names none.
     #
@@ -199,33 +268,49 @@ module Mutineer
       add_path_test_folders(File.absolute_path(File.join(root, *head)), roots, folders) unless head.empty?
 
       flags = File::FNM_PATHNAME | File::FNM_EXTGLOB
-      spelled = parts.each_index.select do |j|
-        !parts[j].match?(/[*?]/) && TEST_FOLDER_NAMES.any? { |name| File.fnmatch?(parts[j], name, flags) }
-      end
-      prefixes = spelled.map { |j| parts[0..j].join("/") }
-      return if prefixes.empty?
+      # A brace can hold a slash, so read each alternative on its own, with its own files (#750).
+      brace_alternatives(pattern).each do |alternative|
+        segments = alternative.split("/")
+        spelled = segments.each_index.select do |j|
+          !segments[j].match?(/[*?]/) && TEST_FOLDER_NAMES.any? { |name| File.fnmatch?(segments[j], name, flags) }
+        end
+        next if spelled.empty?
 
-      # Files only, as {expand_test} reads them: a matched subfolder adds no test.
-      fs_glob(pattern, base: root).each do |file|
-        next unless File.file?(File.join(root, file))
+        prefixes = spelled.map { |j| segments[0..j].join("/") }
+        # Files only, as {expand_test} reads them: a matched subfolder adds no test.
+        fs_glob(alternative, base: root).each do |file|
+          next unless File.file?(File.join(root, file))
 
-        dirs = file.split("/")[0...-1]
-        dirs.each_index do |i|
-          next unless TEST_FOLDER_NAMES.include?(dirs[i])
+          dirs = file.split("/")[0...-1]
+          dirs.each_index do |i|
+            next unless TEST_FOLDER_NAMES.include?(dirs[i])
 
-          folder = dirs[0..i].join("/")
-          next unless prefixes.any? { |prefix| File.fnmatch?(prefix, folder, flags) }
+            folder = dirs[0..i].join("/")
+            next unless prefixes.any? { |prefix| File.fnmatch?(prefix, folder, flags) }
 
-          full = File.join(root, folder)
-          relative = root_relative(File.absolute_path(full), roots)
-          folders << relative if relative
-          real = root_relative(File.realpath(full), roots)
-          folders << real if real
+            full = File.join(root, folder)
+            relative = root_relative(File.absolute_path(full), roots)
+            folders << relative if relative
+            real = root_relative(File.realpath(full), roots)
+            folders << real if real
+          end
         end
       end
     end
 
-    # Characters that make a --test value a glob when no path has that name.
+    # The patterns one glob stands for, each without a brace, innermost brace
+    # first: `{a,b/c}/x` gives `a/x` and `b/c/x`.
+    #
+    # @param pattern [String] the glob.
+    # @return [Array<String>] the glob itself when it has no brace.
+    def brace_alternatives(pattern)
+      brace = pattern.match(/(?<!\\)\{([^{}]+)\}/)
+      return [pattern] unless brace
+
+      brace[1].split(/(?<!\\),/, -1).flat_map { |part| brace_alternatives(brace.pre_match + part + brace.post_match) }
+    end
+
+    # Characters that make a --test value or a source a glob when no path has that name.
     # An existing file is never read as a glob, so a name may contain these.
     TEST_GLOB_MARK = /[*?\[{]/
 

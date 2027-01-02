@@ -231,6 +231,7 @@ This gap is common in rushed tests and tests written by AI agents.
 
 ```sh
 mutineer run <source...> [--test <test>...] [options]
+mutineer run 'lib/**/*.rb'        # a source is a file, a directory or a quoted glob
 mutineer init [--rails] [--force]
 mutineer triage REPORT.json --reason TEXT (--id ID ... | --all)
 mutineer migrate <source...> [--dry-run] [--operators LIST]

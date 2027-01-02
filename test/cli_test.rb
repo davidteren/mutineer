@@ -987,7 +987,7 @@ class CliTest < Minitest::Test
       assert_includes err, "pass --no-fail-fast to run without it"
       _, err, status = mutineer(*args, "--matrix", "--no-fail-fast", "--format", "json", chdir: proj)
       refute_includes err, "cannot be combined"
-      assert_includes [0, 1], status.exitstatus, err
+      assert_equal 0, status.exitstatus, err
     end
   end
 
@@ -1225,6 +1225,7 @@ class CliTest < Minitest::Test
   # Without the check these two rise before the run, and exit 3 with a backtrace.
   def test_a_source_or_test_path_ruby_cannot_expand_is_a_usage_error
     assert_usage_error("nosuchuser631", "~nosuchuser631/x.rb")
+    assert_usage_error("nosuchuser631", "{~nosuchuser631,lib}/*.rb")
     assert_usage_error("nosuchuser631", "--test", "~nosuchuser631/x_test.rb")
   end
 
@@ -3588,6 +3589,96 @@ class CliTest < Minitest::Test
     with_test_expand_project do |proj|
       config = config_resolved_by_cli(proj, "run", "lib/calc.rb", "--test", "test/*_test.rb")
       assert_equal ["test/calc_test.rb", "test/greeter_test.rb"], config.tests
+    end
+  end
+
+  # --- #644: a source can be a quoted glob --------------------------------
+
+  def with_pattern_project
+    with_calc_gem("lib", "test/calc_test.rb") do |proj|
+      FileUtils.mkdir_p([File.join(proj, "lib/deep/er"), File.join(proj, "bin")])
+      File.write(File.join(proj, "lib/deep/er/more.rb"), "class More\n  def sub(a, b) = a - b\nend\n")
+      File.write(File.join(proj, "bin/tool"), "#!/bin/sh\n")
+      yield proj
+    end
+  end
+
+  def test_a_quoted_source_glob_selects_files_at_every_depth
+    with_pattern_project do |proj|
+      out, err, status = mutineer("run", "lib/**/*.rb", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes out, "lib/calc.rb"
+      assert_includes out, "lib/deep/er/more.rb"
+      assert_includes err.lines, "[mutineer] source pattern lib/**/*.rb: 2 .rb files\n"
+
+      _out, err, status = mutineer("run", "lib/*.rb", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err.lines, "[mutineer] source pattern lib/*.rb: 1 .rb file\n"
+    end
+  end
+
+  def test_a_source_glob_with_no_rb_file_exits_2
+    with_pattern_project do |proj|
+      root = File.realpath(proj)
+      no_match = lambda do |pattern|
+        "mutineer: source pattern #{pattern} matched no .rb files. A relative pattern is read from #{root}: " \
+          "check it, or pass the files or the directory\n"
+      end
+      [["nope/*.rb"], ["lib/calc.rb", "nope/*.rb"], ["bin/*", "--dry-run"],
+       ["lib/calc.rb", "nope/*.rb", "app/**/*.rb", "--dry-run"]].each do |args|
+        out, err, status = mutineer("run", *args, chdir: root)
+        assert_equal 2, status.exitstatus, err
+        assert_empty out
+        patterns = args.grep(/\*/)
+        assert_equal patterns.map(&no_match), err.lines.grep(/source pattern/), args.inspect
+      end
+
+      absolute = File.join(root, "nope/*.rb")
+      _out, err, status = mutineer("run", absolute, chdir: root)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err.lines, "mutineer: source pattern #{absolute} matched no .rb files. " \
+                                 "Check it, or pass the files or the directory\n"
+
+      _out, err, status = mutineer("run", "lib/nope.rb", "--dry-run", chdir: root)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "no such file: lib/nope.rb"
+    end
+  end
+
+  def test_migrate_reads_a_source_glob
+    with_pattern_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "operators: [arithmetic]\n")
+      _out, err, status = mutineer("migrate", "--dry-run", "lib/**/*.rb", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "[mutineer] source pattern lib/**/*.rb: 2 .rb files"
+      _out, err, status = mutineer("migrate", "--dry-run", "lib/calc.rb", "nope/*.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "source pattern nope/*.rb matched no .rb files"
+    end
+  end
+
+  def test_a_source_glob_leaves_out_the_test_list
+    with_calc_gem("lib", "lib/calc_test.rb") do |proj|
+      files, err = json_sources("run", "lib/**/*.rb", "--test", "lib/calc_test.rb", chdir: proj)
+      assert_equal ["lib/calc.rb"], files
+      assert_includes err, "source pattern lib/**/*.rb: 2 .rb files"
+      assert_includes err, "[mutineer] folder sources: left out 1 file, such as lib/calc_test.rb"
+
+      _out, err, status = mutineer("run", "lib/*.rb", "--test", "lib/calc_test.rb",
+                                   "--test-command", "ruby -Ilib %{files}", chdir: proj)
+      assert_includes err, "[mutineer] folder sources: left out 1 file, such as lib/calc_test.rb"
+      assert_equal 0, status.exitstatus, err
+
+      _out, err, status = mutineer("run", "lib/*[t].rb", "--test", "lib/calc_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_operator err.index("[mutineer] folder sources: left out 1 file"), :<, err.index("run requires at least one source file"), err
+    end
+    with_pattern_project do |proj|
+      _out, err, status = mutineer("run", "test/**/*_test.rb", "--test", "test", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "source pattern test/**/*_test.rb names test files, not sources"
+      assert_includes err, "--test 'test/**/*_test.rb'"
+      refute_includes err, "Quote the glob"
     end
   end
 

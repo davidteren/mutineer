@@ -63,11 +63,21 @@ All notable changes to this project are documented here. The format is based on
 9. With `--test-command`, each `load_path` entry must be a directory with no
    `:` in its path, or the run exits 2. Fix a mistyped path, or pass `-I`
    inside the test command for a path `RUBYLIB` cannot hold.
-10. Action users: the CLI now expands a `test` glob. `**` matches every
-    directory level, and a pattern that matches a directory no longer runs
-    the tests in it (the run warns and names up to three such directories). Check the test count on stderr (`--test <glob>: N test
-    files`), and pass a directory or a narrower pattern when it is wrong. A
-    source pattern in `extra-args` exits 2: pass the files or the directory.
+10. Action users: the CLI now expands a glob in `sources` and in `test`. `**`
+    matches every directory level. A relative pattern is read from
+    `working-directory`.
+    For `sources`, `lib/*.rb` selects the same files as before, except that
+    the run leaves out a file of the `test` list. `lib/**/*.rb` now matches every level, but does
+    not enter a symlinked directory: pass that directory as its own source.
+    The run can then have more or fewer mutants,
+    and a `threshold` or `baseline` check can change. A pattern that matches
+    no `.rb` file stops the run with exit 2. Test files below the pattern can
+    be left out: the run counts them on a `folder sources: left out` line.
+    For `test`, a pattern that matches a directory no longer runs the tests
+    in it (the run warns and names up to three such directories).
+    Check both counts on stderr (`[mutineer] source pattern <pattern>: N .rb
+    files` and `[mutineer] --test <glob>: N test files`; a count of 1 says `file`), and
+    pass a directory or a narrower pattern when one is wrong.
 11. A `--since` run with no `--threshold` above 0 and no `--baseline` now runs only
     the tests paired with the changed sources. A mutant that only another
     test kills can show as `survived` or `no_coverage`. Pass
@@ -86,9 +96,20 @@ All notable changes to this project are documented here. The format is based on
     the baseline run, or make a baseline for the job's own selection.
 14. A job that runs `mutineer matrix merge` must make each report with
     Mutineer 2.x. `matrix merge` refuses a report from 1.x with exit 2.
+15. A workflow on `@v2` stops with exit 2 when its gem is from 3.0. Keep the
+    `version` input empty or on 2.x. With `use-bundler: true`, pin a 2.x gem in
+    the Gemfile. The step also stops with exit 2 when the Action cannot read
+    the gem version, and when an `output` is set and `mutineer config` fails:
+    fix the error that the log shows.
 
 ### Added
 
+- A source of `mutineer run` and `mutineer migrate` can be a quoted glob, such
+  as `'lib/**/*.rb'`. `**` matches every directory level. A pattern keeps only
+  `.rb` files, and in `run` it follows the folder source rules for test files.
+  Stderr prints how many files each pattern matched. A pattern that matches no
+  `.rb` file exits 2. Before, `run` exited 2 for a pattern alone, and skipped a
+  pattern beside a good source with a `skipping` line. `migrate` exited 3. (#644)
 - **`--strategy full_reload` for a Rails daemon run (#389, #479).** Opt-in.
   The default stays `reload`. It needs `--daemon` and Minitest, and an app
   on MRI Ruby 3.2 or later that can reload. Each daemon boots with class
@@ -197,16 +218,19 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
-- **Breaking (Action): the v2 GitHub Action runs only mutineer 2.x (#633, #568).**
+- **Breaking (Action): the v2 GitHub Action runs only mutineer 2.x (#633, #568, #811).**
   Without `use-bundler`, a blank `version` installs the newest 2.x gem
   (`~> 2.0`). A gem below 2.0.0, from the `version` input or from the Gemfile
   (with `use-bundler: true`), stops the step with exit 2 and an error that
-  names `davidteren/mutineer@v1`. A 2.0 prerelease runs. On a self-hosted
+  names `davidteren/mutineer@v1`. A gem from 3.0 stops with exit 2 too. A 2.0
+  prerelease runs, and a 3.0 prerelease stops. On a self-hosted
   runner, the Action pins the newest installed 2.x gem that fits `version`
   (#693). When it cannot pin, the plain command runs the newest installed gem,
-  which can be a newer gem than `version` names. If that gem is a 1.x gem, the
+  and the same check applies to that gem. If that gem is outside 2.x, the
   step stops: uninstall it from the runner, or set `use-bundler: true` with a
-  Gemfile that pins a 2.x gem.
+  Gemfile that pins a 2.x gem. The step also stops with exit 2 when the Action
+  cannot read the gem version, or when `mutineer config` fails for a run with
+  an `output`. It shows the error that mutineer printed.
 - **Breaking: `mutineer matrix merge` reads 2.x reports only (#690).**
   A 1.x report exits 2, because its mutant ids have another format. The message says to run that job again
   with Mutineer 2.x. `mutineer matrix merge --version` now prints the version and exits 0. It exited 1.
@@ -264,9 +288,14 @@ All notable changes to this project are documented here. The format is based on
   expands a `--test` glob, so `**` matches every directory level, and keeps
   files only: a pattern that matches a directory (`test/*`) no longer runs
   the tests in it. The run warns, names up to three such directories and counts the rest (#648). Another pattern in `extra-args` reaches the CLI
-  as written. A glob in `sources` is still expanded by bash at one level
-  (#644). A gem older than 1.9.0 exits 2 with `no such file` for a `test`
-  glob (#646).
+  as written.
+- **Breaking (Action): a glob in `sources` reaches the CLI as typed (#644).**
+  Bash no longer expands it at one level. The CLI expands it, so `**` matches
+  every directory level, and keeps only `.rb` files. A source pattern in
+  `extra-args` follows the same rules. `lib/*.rb` selects the same files as
+  before, except that the run leaves out a file of the `test` list. `lib/**/*.rb` can select more files. It can also select
+  fewer, because `**` does not enter a symlinked directory. So a run can have
+  more or fewer mutants and another score. A pattern that matches no `.rb` file exits 2.
 - **Breaking: `since_paired_tests` is on by default for a `--since` run with no `--threshold` above 0 and no `--baseline` (#553).**
   Not set, such a run uses only the tests paired with the sources that
   have a mutant on a changed line, and prints the narrowing line. A run
@@ -533,6 +562,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **A brace that holds a slash in a `--test` glob names its test folder (#750).**
+  With `mutineer run . --test '{tests,spec/unit}/**/*_test.rb'`, the folder
+  source leaves out `tests/`, and the run prints the left-out line. Before,
+  mutineer read `tests/test_helper.rb` as a source and printed nothing.
 - **Under `--strategy full_reload`, a test that ran a class with no name from before the reload gets no credit (#668).**
   An app can keep such a class from boot, for example in an array. The test then ran the old code, so a mutant on
   a `def` line, as in a one-line method, was `survived`. That mutant is now `no_coverage`, unless another test

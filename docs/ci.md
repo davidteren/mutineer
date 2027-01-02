@@ -88,11 +88,13 @@ In `mutineer run`, a folder source leaves out these test files:
 
 - A `test` or `spec` folder below it that sits beside an `app` or `lib` folder and is not inside one. So `mutineer run packs` leaves out `packs/catalog/test/`, and `mutineer run .` leaves out the top-level `test/`.
 - With `--test`, each file of the test list.
-- With `--test`, each folder named `test`, `spec` or `tests` that a `--test` path goes through, wherever that folder is. So `mutineer run . --test tests` leaves out all of `tests/`. A glob before the folder name, as in `--test 'packs/*/tests/**/*_test.rb'`, names each folder it matches that holds a file of that glob. The glob must spell the folder name: `tests`, `{test,tests}` and `[t]ests` count. A segment with `*` or `?` does not. A brace that holds a slash, such as `{tests,spec/unit}`, names no folder, because the rule splits the glob on every slash (#750). A `--test` path that exists as typed, such as `component[1]/tests`, is that path and not a glob. A pack whose `tests/` holds no file of the glob, only a helper, is not named.
+- With `--test`, each folder named `test`, `spec` or `tests` that a `--test` path goes through, wherever that folder is. So `mutineer run . --test tests` leaves out all of `tests/`. A glob before the folder name, as in `--test 'packs/*/tests/**/*_test.rb'`, names each folder it matches that holds a file of that glob. The glob must spell the folder name: `tests`, `{test,tests}` and `[t]ests` count. A segment with `*` or `?` does not. Each part of a brace counts, also a part that holds a slash, such as `{lib,tests/unit}` (#750). A `--test` path that exists as typed, such as `component[1]/tests`, is that path and not a glob. A pack whose `tests/` holds no file of the glob, only a helper, is not named.
 
 For a folder outside the project root, the folder rules start at the typed folder. For example, `mutineer run ../other --dry-run` leaves out `../other/test/` when it sits beside `../other/lib/`. When the path from the project root to the typed folder goes through a folder named `app` or `lib`, such as `../other/lib` or a folder in an installed gem, only the `--test` rules apply. Relative `--test` paths still start at the project root.
 
 This is the same with and without `--test-command`. Stderr then prints one line with the count and only the first left-out path, such as `[mutineer] folder sources: left out 1 file, such as packs/catalog/test/models/item_test.rb (...)`. The other paths are counted but not named (#706). To keep the files of a left-out test folder as sources, type that folder too. A file of the `--test` list that a folder source yields is always left out.
+
+A source pattern, such as `'lib/**/*.rb'`, follows the same rules (#644). They start at its literal head: the leading folders of the pattern with no `*`, `?`, `[` or `{`. So `mutineer run '**/*.rb'` leaves out the top-level `test/` as `mutineer run .` does, and `mutineer run 'test/**/*.rb'` with no `--test` keeps its files, as typing `test` does. The files that a pattern leaves out are counted on the same `[mutineer] folder sources: left out` line.
 
 Any other test file in a folder source is still read as a source (#705). Examples: a test beside its source, a test folder inside `lib/` that the list does not name, or `tests/` with `--test '**/*_test.rb'`, because that glob names no folder. Pack roots other than `packs/` need a `tests:` map (#554).
 
@@ -210,11 +212,11 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 
 | Input | Default | What it does |
 |-------|---------|--------------|
-| `sources` | required | Space-separated files or directories |
-| `test` | `""` | Test files, directories or globs. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml` with Mutineer 1.9.0 or later. A directory or a glob also needs mutineer 1.9.0 or later. The CLI expands a glob, so `**` matches every directory level |
+| `sources` | required | Space-separated files, directories or globs. The CLI expands a glob, so `**` matches every directory level |
+| `test` | `""` | Test files, directories or globs. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml`. The CLI expands a glob, so `**` matches every directory level |
 | `since` | `""` | Git ref; PR base on `pull_request`; `none` scans all |
 | `threshold` | `""` | Fail below this score |
-| `baseline` | `""` | Saved `--format json` report. With a `format` other than `json`, the gem must be 2.0.0 or later (a 2.0.0 prerelease also passes); the action exits 2 for an older gem |
+| `baseline` | `""` | Saved `--format json` report |
 | `baseline-epsilon` | `""` | Allowed score drop; CLI default 0 |
 | `operators` | `""` | Comma-separated operators; empty uses Tier-1 (default set) |
 | `framework` | `""` | `minitest` or `rspec`; empty auto-detects |
@@ -228,30 +230,36 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | `use-bundler` | `"false"` | Run `bundle exec mutineer`; required for `rails: true` |
 | `version` | `""` | Gem version without Bundler; empty uses the newest 2.x gem |
 
-The `test` input accepts files and directories.
-A directory needs mutineer 1.9.0 or later.
-An older gem rejects a directory.
+In YAML, quote a value that starts with `*`, `{` or `[`, because YAML reads that character itself:
+
+```yaml
+with:
+  sources: '**/*.rb'
+```
+
+The `@v2` Action runs only mutineer 2.x: 2.0.0 or later, and below 3.0.
 Without Bundler, the `version` input sets the gem version.
 With `use-bundler: "true"`, `Gemfile.lock` sets it.
-If a directory is rejected, check that version.
-
-The `@v2` Action runs only mutineer 2.x.
 An empty `version` installs the newest 2.x gem.
 A 1.x gem, from `version` or from the Gemfile, stops the step with exit 2, and the error names `davidteren/mutineer@v1`.
+A gem from 3.0 also stops the step with exit 2 (issue #568).
+A prerelease counts as its release: 2.0.0.rc1 runs and 3.0.0.rc1 stops.
 On a self-hosted runner, the Action pins the newest installed 2.x gem that fits `version` (issue #693).
-When it cannot pin, the plain command runs the newest installed gem, which can be a newer gem than `version` names.
-If that gem is a 1.x gem, the step stops: uninstall it from the runner, or set `use-bundler: "true"` with a Gemfile that pins a 2.x gem.
-When the Action cannot read the gem version, it warns and the step runs.
-One case stops instead: a run with a baseline and a `format` other than `json` exits 2, because that check needs a version it can read.
+When it cannot pin, the plain command runs the newest installed gem, and the same check applies to that gem.
+If that gem is outside 2.x, the step stops: uninstall it from the runner, or set `use-bundler: "true"` with a Gemfile that pins a 2.x gem.
+When the Action cannot read the gem version, the step shows the error of `mutineer --version` and stops with exit 2.
+With an `output`, the Action asks `mutineer config` for the baseline path, and for the cache directory when the folder of `output` does not exist.
+When that command fails, the step shows its error and stops with exit 2.
 
-The Action passes each word of `test` and of `extra-args` to the CLI as typed (2.0, #406).
-The CLI expands a glob in a `--test` value, and `**` matches every directory level.
-In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more or fewer test files.
-A pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns, names up to three such directories and counts the rest (issue #648): pass the directory or use `test/**/*_test.rb`.
-No input brings the bash expansion back: write a narrower pattern when the count on stderr (`--test <glob>: N test files`) is too high.
-Another pattern in `extra-args`, such as a source pattern, reaches the CLI as written and exits 2 with `no such file`: pass the files or the directory.
-A gem older than 1.9.0 has no glob for `--test` and exits 2 with `no such file` (issue #646).
-A glob in `sources` is still expanded by bash at one level (issue #644): pass the directory.
+The Action passes each word of `sources`, `test` and `extra-args` to the CLI as typed (2.0, #406, #644).
+The CLI expands a glob in a source or in a `--test` value, and `**` matches every directory level.
+In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more source files, and more or fewer test files.
+In 2.0, `**` does not enter a symlinked directory, so a run can also select fewer source files: pass that directory as its own source.
+More source files can give more mutants and another score, so check a `threshold` and a `baseline` after the move.
+A relative pattern is read from `working-directory`. A source pattern that matches no `.rb` file exits 2.
+A test pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns, names up to three such directories and counts the rest (issue #648): pass the directory or use `test/**/*_test.rb`.
+No input brings the bash expansion back: write a narrower pattern when the count on stderr (`source pattern <glob>: N .rb files` or `--test <glob>: N test files`) is too high.
+A source pattern in `extra-args` follows the same rules. Another word with a pattern character, such as an `--only` value, reaches the CLI as written.
 
 ## Reuse main's coverage map on pull requests
 

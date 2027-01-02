@@ -118,24 +118,25 @@ These inputs exist on the GitHub Action in 1.8.0:
 `operators`, `framework`, `strategy`, `jobs`, `rails`, `format`, `output`,
 `extra-args`, `working-directory`, `use-bundler`, `version`.
 
-The `@v2` Action runs only mutineer 2.x.
+The `@v2` Action runs only mutineer 2.x: 2.0.0 or later, and below 3.0. A
+prerelease counts as its release, so 2.0.0.rc1 runs and 3.0.0.rc1 stops.
 Without `use-bundler`, a blank `version` input installs the newest 2.x gem.
 With `use-bundler: true`, the Gemfile picks the gem and `version` is not used.
 A 1.x gem, from the `version` input or from the Gemfile with `use-bundler`,
 stops the step with exit 2, and the error names the `@v1` Action to use.
+A gem from 3.0 also stops the step with exit 2 (issue #568).
 On a self-hosted runner, the Action pins the newest installed 2.x gem that
 fits `version` (issue #693). When it cannot pin, the plain command runs the
-newest installed gem, which can be a newer gem than `version` names. If that
-gem is a 1.x gem, the step stops: uninstall it from the runner, or set
+newest installed gem, and the same check applies to that gem. If that gem is
+outside 2.x, the step stops: uninstall it from the runner, or set
 `use-bundler: true` with a Gemfile that pins a 2.x gem.
-When the Action cannot read the gem version, it warns and the step runs. One
-case stops with exit 2 instead: a baseline with a `format` other than JSON
-(issue #568).
+When the Action cannot read the gem version, the step stops with exit 2.
+With an `output`, the Action asks `mutineer config` for the paths that it
+checks. When that command fails, the step stops with exit 2.
 
 From 1.9.0, the --test flag accepts a directory or a quoted glob.
 The Action test input accepts a directory or a glob. In 2.0 the CLI expands a glob at every level.
-Mutineer 1.8.2 and earlier reject a directory or a glob in the Action test input.
-In 2.0 the Action passes each word of `test` and `extra-args` to the CLI as typed (#406).
+In 2.0 the Action passes each word of `sources`, `test` and `extra-args` to the CLI as typed (#406, #644), and the CLI expands a source glob too.
 
 ### Macro subject names
 
@@ -236,10 +237,9 @@ Issue #284 is the gate for the 2.0 release.
   A deleted source file of the project, a source file whose paired test file is gone, and a source file that only the new run has do not skip the check.
 - **The Action checks that a baseline run reports its completeness.** Documented only.
   In 2.0 a JSON report with a baseline and no boolean `baseline.incomplete` exits 2.
-  A baseline with a format other than `json` exits 2 for a gem older than 2.0.0. A 2.0.0 prerelease passes.
 - **The Action major follows the gem major.** 1.12.0 stops.
   From 1.12.0, the `@v1` Action runs only mutineer 1.x. A 2.x gem stops the step with exit 2 (#633).
-  In 2.0 the `@v2` Action installs the newest 2.x gem when `version` is blank, and a gem below 2.0.0 stops the step with exit 2. A 2.0.0 prerelease passes. Built on `integration/v2.0`.
+  In 2.0 the `@v2` Action installs the newest 2.x gem when `version` is blank, and a gem below 2.0.0 or from 3.0 stops the step with exit 2 (#633, #568). A 2.0.0 prerelease passes, and a 3.0.0 prerelease stops. A gem version that the Action cannot read stops the step with exit 2. With an `output`, a failed `mutineer config` also stops it with exit 2. Built on `integration/v2.0`.
 - **`--strategy` accepts `full_reload`.** The default daemon strategy stays `reload`. `full_reload` is opt-in, daemon and Minitest only, and reloads the Rails app for each mutant. No config-file key changes.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns. Built on `integration/v2.0`.
   In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.
@@ -272,10 +272,12 @@ Issue #284 is the gate for the 2.0 release.
   From 1.11.0, the run skips an entry that is not a directory, or that has the path separator in its path, and continues.
   In 2.0 it exits 2 (#581). Built on `integration/v2.0`.
   The run exits before the test command starts, also under `--dry-run`.
-- **The Action passes a glob in `test` and `extra-args` to the CLI.** Documented only.
+- **The Action passes a glob in `sources`, `test` and `extra-args` to the CLI.** Documented only.
   In 1.x bash expands it, and `**` matches one directory level.
   In 2.0 the CLI expands a `--test` pattern at every level and keeps files only, so a run can select more or fewer test files.
-  A pattern that matches a directory prints a warning that names up to three such directories (#648).
+  It expands a source pattern at every level too and keeps `.rb` files only, so a run can have more mutants (#644). `**` does not enter a symlinked directory, so a run can also have fewer.
+  A source pattern that matches no `.rb` file exits 2. In the 1.x CLI, `run` skips such a pattern beside a good source and goes on.
+  A `--test` pattern that matches a directory prints a warning that names up to three such directories (#648).
   Each word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
 - **`since_paired_tests` is on by default.** 1.15.0 warns.
   In 1.x a `--since` run uses every paired test.

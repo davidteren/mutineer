@@ -10,10 +10,12 @@ branding:
 inputs:
   sources:
     description: >-
-      Space-separated source files or directories to mutate (positional args to
-      `mutineer run`). A directory is expanded to its **/*.rb files.
-      A glob here is expanded by the shell, where `**` matches one directory
-      level (#644): pass the directory.
+      Space-separated source files, directories or globs to mutate (positional
+      args to `mutineer run`). A directory is expanded to its **/*.rb files.
+      The CLI expands a glob, so `**` matches every directory level, and keeps
+      only the `.rb` files it matches. A glob that matches no `.rb` file exits 2.
+      In YAML, quote a value that starts with `*`, `{` or `[`, such as
+      `sources: '**/*.rb'`.
     required: true
   test:
     description: >-
@@ -22,11 +24,8 @@ inputs:
       A glob keeps files only: the tests in a directory that `test/*` matches
       do not run, and the run warns and names up to three such directories. Use
       `test/**/*_test.rb` or pass the directory.
-      A directory or a glob needs mutineer 1.9.0 or later. An older gem rejects it.
       Optional. When omitted, Mutineer pairs each source to its test
-      by convention and applies any `tests:` map in `.mutineer.yml` with
-      Mutineer 1.9.0 or later (with `use-bundler: true`, the bundle selects
-      the version; older gems warn and ignore the key).
+      by convention and applies any `tests:` map in `.mutineer.yml`.
     required: false
     default: ""
   since:
@@ -39,12 +38,9 @@ inputs:
       repo's `.mutineer.yml` still applies). Pass `none` to force a full scan
       (passed through as `--no-since`, overriding `.mutineer.yml` too). An
       explicitly passed ref must resolve in the checkout (use `fetch-depth: 0`).
-      The default scoping and `none` need mutineer >= 1.0.0 (relevant with
-      `use-bundler: true`, where the caller's Gemfile picks the version; the
-      action enforces the floor with a clear error). With mutineer 2.0, such a
-      run uses only the tests paired with the changed sources when it has no
-      `threshold` above 0, no `baseline` and no `test` (from the inputs,
-      `extra-args` or `.mutineer.yml`). `--test-command` and the other cases
+      A run that is scoped to changed lines uses only the tests paired with
+      the changed sources when it has no `threshold` above 0, no `baseline`
+      and no `test` (from the inputs, `extra-args` or `.mutineer.yml`). `--test-command` and the other cases
       in docs/ci.md also keep every test.
     required: false
     default: ""
@@ -60,10 +56,8 @@ inputs:
       this baseline. Fail (exit 3) on an incomplete run.
       If `.mutineer.yml` sets `fail_fast: true`, pass `--no-fail-fast` in
       `extra-args`: mutineer 2.0 exits 2 for a baseline with fail-fast.
-      With JSON output, a gem that omits `baseline.incomplete` is rejected
-      with exit 2; upgrade the selected gem to verify the completeness gate.
-      With a format other than json, the gem must be 2.0.0 or later (a
-      2.0.0 prerelease also passes; the action exits 2 for an older gem).
+      With JSON output, a report with no true or false
+      `baseline.incomplete` stops the step with exit 2.
     required: false
     default: ""
   baseline-epsilon:
@@ -114,15 +108,14 @@ inputs:
       `.mutineer.yml`. That pair used to be allowed, and a failing run
       replaced the baseline. The Action now stops before the run. Write the
       report to a separate path. Copy that file onto the baseline in a later
-      step, and only when this step exits 0. The next release moves the `v1`
-      tag, so workflows on `@v1` get this refusal then.
+      step, and only when this step exits 0.
     required: false
     default: ""
   extra-args:
     description: >-
       Any additional raw flags appended to the mutineer invocation. The words
       are split on spaces and passed as typed: the shell expands no glob. The
-      CLI expands a glob only in a `--test` value.
+      CLI expands a glob only in a `--test` value and in a source.
     required: false
     default: ""
   working-directory:
@@ -139,12 +132,13 @@ inputs:
   version:
     description: >-
       Gem version to install when use-bundler is false (default: the newest
-      2.x gem). The v2 Action runs only mutineer 2.x: when the version input
-      or, with use-bundler, the Gemfile gives a gem below 2.0.0, the run
+      2.x gem). The v2 Action runs only mutineer 2.x (2.0.0 or later, below
+      3.0). When this input or, with use-bundler, the Gemfile gives a gem
+      outside 2.x, or the Action cannot read the version of the gem, the run
       stops with exit 2. Use davidteren/mutineer@v1 for mutineer 1.x. Without
       use-bundler, the Action runs the newest installed 2.x gem that fits
-      this input (#693). If it cannot pin that gem, it runs the plain
-      mutineer command, which can be a newer gem than this input names.
+      this input (#693). If it cannot pin that gem, the same check applies to
+      the gem that the plain mutineer command runs.
     required: false
     default: ""
 
@@ -199,8 +193,8 @@ runs:
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: |
         set -o pipefail
-        # #406: no pathname expansion. The CLI expands a glob in `test` and in a
-        # `--test` value of `extra-args`, so `**` matches every directory level on every runner.
+        # #406, #644: no pathname expansion. The CLI expands a glob in `sources`, in `test` and in a
+        # `--test` value or a source of `extra-args`, so `**` matches every directory level on every runner.
         set -f
         # A preflight failure is a usage error: the documented exit-code
         # output is 2 there, not empty (#584). The step itself still fails.
@@ -236,14 +230,12 @@ runs:
           if [ -n "$BASE_SHA" ] && { git rev-parse --verify -q "$BASE_SHA^{commit}" >/dev/null 2>&1 \
                || git fetch --no-tags --depth=1 origin "$BASE_SHA" >/dev/null 2>&1; }; then
             SINCE="$BASE_SHA"
-            AUTO_SINCE="1"
             echo "::notice::mutineer: scoping to lines changed since the PR base commit $BASE_SHA (pass 'since: none' for a full scan)."
           # Branch-tip fallback (no event payload / no jq / unfetchable sha):
           # fetch with a force-updating refspec so a stale origin/<base> in a
           # reused self-hosted workspace is refreshed, never trusted as-is.
           elif git fetch --no-tags --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF" >/dev/null 2>&1; then
             SINCE="origin/$GITHUB_BASE_REF"
-            AUTO_SINCE="1"
             echo "::notice::mutineer: scoping to lines changed since origin/$SAFE_BASE (pass 'since: none' for a full scan)."
           else
             echo "::warning::mutineer: could not fetch the PR base; running without an action-provided --since (a .mutineer.yml 'since:' key may still scope the run). A full scan scores every mutant, not only the PR's changed lines."
@@ -273,7 +265,7 @@ runs:
         # hide a 1.x gem.
         probe_version() {
           local out
-          out="$("$@" --version 2>/dev/null || echo 0)"
+          out="$("$@" --version 2>/dev/null)" || out=0
           ruby -e 'print(ARGV[0].scan(/\d+(?:\.[0-9A-Za-z]+)+/).last || "0")' -- "$out" 2>/dev/null || echo 0
         }
 
@@ -289,7 +281,7 @@ runs:
           # requirement is the one of the install step: keep the two in step.
           # A 2.x gem wins over a gem of another major version when a range
           # such as ">= 1.8" fits both. With no 2.x gem, the newest one that fits
-          # is selected, and the check below stops a gem below 2.0.0.
+          # is selected, and the check below stops a gem outside 2.x.
           pinned="$(ruby -e 'req = Gem::Requirement.new(*ARGV[0].split(/\s*,\s*/)); spec = Gem::Specification.find_all_by_name("mutineer", req).max_by { |s| [s.version.segments[0] == 2 ? 1 : 0, s.version] }; print spec.version if spec' -- "${MUTINEER_VERSION_INPUT:-~> 2.0}" 2>/dev/null || true)"
           # Version 0.0.0 is never installed, so a command that accepts _0.0.0_
           # does not read the pin and would pass it to the CLI as an argument.
@@ -300,17 +292,28 @@ runs:
           fi
         fi
 
-        # The v2 Action runs only mutineer 2.x (#633). A 1.x gem has another
-        # contract (exit codes, config, ids), so stop before it runs. The
-        # version input or the Gemfile (with use-bundler) can select one.
-        # A prerelease of 2.0 counts as 2.0. The floor checks below reuse
-        # gem_ver. A probe that gives no version warns: the 2.x check cannot
-        # run then.
+        # The v2 Action runs only mutineer 2.x: a gem of another major version
+        # has another contract (exit codes, config, ids), so stop before it
+        # runs (#633, #568, #811). The version input or the Gemfile (with
+        # use-bundler) can select one. A prerelease counts as its release:
+        # 2.0.0.rc1 runs and 3.0.0.rc1 stops. Without a version this check
+        # cannot run, so the step stops then too.
         gem_ver="$(probe_version "${runner[@]}")"
         if [ "$gem_ver" = "0" ]; then
-          echo "::warning::mutineer: could not read the gem version from 'mutineer --version', so the Action cannot check that it runs mutineer 2.x."
+          # Show the output and the error that the probe hid.
+          "${runner[@]}" --version || true
+          if [ "$USE_BUNDLER" = "true" ]; then
+            probe_hint="Check that the bundle is installed and holds mutineer."
+          else
+            probe_hint="Check that the install step of this Action installed the gem."
+          fi
+          echo "::error::mutineer: '${runner[*]} --version' failed or printed no version, so the Action cannot check that it runs mutineer 2.x. Fix the error shown above. $probe_hint"
+          usage_exit
         fi
-        if [ "$gem_ver" != "0" ] && ! ruby -e 'v = ARGV[0]; exit(Gem::Version.correct?(v) && Gem::Version.new(v).release >= Gem::Version.new("2.0.0") ? 0 : 1)' -- "$gem_ver" 2>/dev/null; then
+        # Exit 0: a 2.x gem. 4: a gem from 3.0. 1: an older gem.
+        window=0
+        ruby -e 'v = Gem::Version.new(ARGV[0]).release; exit(v < Gem::Version.new("2.0.0") ? 1 : v >= Gem::Version.new("3.0.0") ? 4 : 0)' -- "$gem_ver" 2>/dev/null || window=$?
+        if [ "$window" != "0" ]; then
           if [ "$USE_BUNDLER" = "true" ]; then
             pin_hint="pin a 2.x gem in the Gemfile."
           else
@@ -323,24 +326,31 @@ runs:
             pin_hint="uninstall the other mutineer gem from this runner, or set 'use-bundler: true' with a Gemfile that pins a 2.x gem."
             pin_note=" The Action could not pin the 'version' input, so the plain command ran mutineer $gem_ver."
           fi
-          echo "::error::mutineer: resolved mutineer $gem_ver, but the v2 Action runs only mutineer 2.x.$pin_note Use davidteren/mutineer@v1 for mutineer 1.x, or $pin_hint"
+          if [ "$window" = "4" ]; then
+            echo "::error::mutineer: resolved mutineer $gem_ver, but the v2 Action runs only mutineer 2.x (2.0.0 or later, below 3.0).$pin_note To fix this, $pin_hint"
+          else
+            echo "::error::mutineer: resolved mutineer $gem_ver, but the v2 Action runs only mutineer 2.x.$pin_note Use davidteren/mutineer@v1 for mutineer 1.x, or $pin_hint"
+          fi
           usage_exit
         fi
 
-        # Prints a setting resolved by the installed CLI (#394). `mutineer
+        # Sets CLI_VALUE to a setting that the CLI resolves (#394). `mutineer
         # config` applies the same flags and .mutineer.yml as the run, so the
-        # Action does not copy the CLI's rules. An older CLI has no such
-        # command and fails, so each caller then uses its own copy of the rules.
-        # Released versions do not change, so that copy stays correct for them.
-        # shortcut: the copies stay until the version floor reaches the first
-        # release with `mutineer config`; delete them then.
-        # Sets CLI_VALUE to the setting the installed CLI resolves; fails when
-        # the CLI cannot answer (an older CLI has no `config`). The CLI ends the
-        # value with exactly one newline, and the trailing "." stops $( ) from
-        # dropping newlines that belong to the value (a path can end in one).
+        # Action holds no copy of how the CLI resolves a setting. When it fails, the Action
+        # cannot check the output path, so the step stops with the CLI's own
+        # error (#568). The CLI ends the value with exactly one newline, and
+        # the trailing "." stops $( ) from dropping newlines that belong to the
+        # value (a path can end in one).
         cli_setting() {
+          # The operators input replaces a bad `operators` key in
+          # .mutineer.yml, here as in the run.
+          local operator_args=()
+          [ -n "$OPERATORS" ] && operator_args=(--operators "$OPERATORS")
           # shellcheck disable=SC2086
-          CLI_VALUE="$("${runner[@]}" config "$@" $EXTRA_ARGS 2>/dev/null; status=$?; printf .; exit "$status")" || return
+          CLI_VALUE="$("${runner[@]}" config "$@" "${operator_args[@]}" $EXTRA_ARGS; status=$?; printf .; exit "$status")" || {
+            echo "::error::mutineer: 'mutineer config $1' failed, so the Action cannot check the output path. Fix the error that mutineer printed above this line (check the inputs, extra-args and .mutineer.yml)."
+            usage_exit
+          }
           CLI_VALUE="${CLI_VALUE%.}"
           CLI_VALUE="${CLI_VALUE%$'\n'}"
         }
@@ -370,64 +380,11 @@ runs:
           out_dir="$(ruby -e 'print File.dirname(ARGV[0]), "."' -- "$OUTPUT")"
           out_dir="${out_dir%.}"
           if [ ! -d "$out_dir" ]; then
-            # #394: ask the installed CLI for its resolved cache_dir.
-            if cli_setting cache_dir; then
-              cache_dir="$CLI_VALUE"
-            else
-              cache_dir=".mutineer"
-              cache_dir="$(ruby -ryaml -e '
-                dir = File.expand_path(Dir.pwd)
-                home = File.expand_path("~")
-                file = nil
-                loop do
-                  candidate = File.join(dir, ".mutineer.yml")
-                  if File.file?(candidate)
-                    file = candidate
-                    break
-                  end
-                  break if dir == home
-                  parent = File.dirname(dir)
-                  break if parent == dir
-                  dir = parent
-                end
-                value = nil
-                if file
-                  raw = YAML.safe_load(File.read(file)) rescue nil
-                  value = raw["cache_dir"] if raw.is_a?(Hash)
-                end
-                value = ARGV[0] if [nil, true, false].include?(value) || value.to_s.strip.empty?
-                print value.to_s, "."
-              ' -- "$cache_dir")"
-              cache_dir="${cache_dir%.}"
-              if [ -n "$EXTRA_ARGS" ]; then
-                pending=""
-                for extra_arg in $EXTRA_ARGS; do
-                  key="${extra_arg%%=*}"
-                  case "$key" in
-                    # Every unique prefix of --cache-dir that the CLI accepts. --ca is
-                    # left out: it is ambiguous with --capture-timeout.
-                    --cache-dir | --cache-di | --cache-d | --cache- | --cache | --cach | --cac)
-                      if [ "$extra_arg" = "$key" ]; then
-                        pending=1
-                      else
-                        cache_dir="${extra_arg#*=}"
-                        pending=""
-                      fi
-                      ;;
-                    *)
-                      if [ -n "$pending" ]; then
-                        cache_dir="$extra_arg"
-                        pending=""
-                      fi
-                      ;;
-                  esac
-                done
-              fi
-            fi
-            # out_dir stays literal (absolute_path); cache_dir follows the CLI
+            cli_setting cache_dir
+            # out_dir stays literal (absolute_path); the cache dir follows the CLI
             # and expands `~` (expand_path). `--` keeps a dash-leading folder
             # as ARGV (#401).
-            if ruby -e 'exit(File.absolute_path(ARGV[0]) == File.expand_path(ARGV[1]))' -- "$out_dir" "$cache_dir"; then
+            if ruby -e 'exit(File.absolute_path(ARGV[0]) == File.expand_path(ARGV[1]))' -- "$out_dir" "$CLI_VALUE"; then
               if ! ruby -rfileutils -e 'FileUtils.mkdir_p(ARGV[0])' -- "$out_dir" 2>/dev/null; then
                 echo "::error::mutineer: cannot write output '$SAFE_OUT': could not create cache directory."
                 usage_exit
@@ -445,66 +402,12 @@ runs:
         # against the failed report and the gate can pass. Stop first.
         # The CLI uses the last --baseline it sees, then .mutineer.yml.
         # extra-args is appended after the input, so its flag wins.
-        # A non-JSON format also needs the path for the gem floor below (#343).
-        baseline_path=""
-        if [ -n "$OUTPUT" ] || [ "$FORMAT" != "json" ]; then
-          # #394: ask the installed CLI. The baseline input goes first, so a
-          # --baseline in extra-args wins, as in the run below.
+        if [ -n "$OUTPUT" ]; then
+          # The baseline input goes first, so a --baseline in extra-args wins,
+          # as in the run below.
           baseline_args=()
           [ -n "$BASELINE" ] && baseline_args=(--baseline "$BASELINE")
-          if cli_setting baseline "${baseline_args[@]}"; then
-            baseline_path="$CLI_VALUE"
-          else
-            baseline_path="$BASELINE"
-            if [ -n "$EXTRA_ARGS" ]; then
-              pending=""
-              for extra_arg in $EXTRA_ARGS; do
-                key="${extra_arg%%=*}"
-                case "$key" in
-                  --ba | --bas | --base | --basel | --baseli | --baselin | --baseline)
-                    if [ "$extra_arg" = "$key" ]; then
-                      pending=1
-                    else
-                      baseline_path="${extra_arg#*=}"
-                      pending=""
-                    fi
-                    ;;
-                  *)
-                    if [ -n "$pending" ]; then
-                      baseline_path="$extra_arg"
-                      pending=""
-                    fi
-                    ;;
-                esac
-              done
-            fi
-            if [ -z "$baseline_path" ]; then
-              baseline_path="$(ruby -ryaml -e '
-                dir = File.expand_path(Dir.pwd)
-                home = File.expand_path("~")
-                file = nil
-                loop do
-                  candidate = File.join(dir, ".mutineer.yml")
-                  if File.file?(candidate)
-                    file = candidate
-                    break
-                  end
-                  break if dir == home
-                  parent = File.dirname(dir)
-                  break if parent == dir
-                  dir = parent
-                end
-                exit 0 if file.nil?
-                raw = YAML.safe_load(File.read(file)) rescue exit(0)
-                exit 0 unless raw.is_a?(Hash)
-                value = raw["baseline"]
-                print value.to_s, "." unless [nil, true, false].include?(value) || value.to_s.empty?
-              ')"
-              baseline_path="${baseline_path%.}"
-            fi
-          fi
-        fi
-        if [ -n "$OUTPUT" ] && [ -n "$baseline_path" ]; then
+          cli_setting baseline "${baseline_args[@]}"
           same_path="$(ruby -e '
             left = ARGV[0]
             right = ARGV[1]
@@ -512,7 +415,7 @@ runs:
               print File.realpath(left)
               print "."
             end
-          ' -- "$OUTPUT" "$baseline_path")"
+          ' -- "$OUTPUT" "$CLI_VALUE")"
           same_path="${same_path%.}"
           if [ -n "$same_path" ]; then
             SAFE_SAME="${same_path//%/%25}"
@@ -524,10 +427,7 @@ runs:
         fi
 
         args=(run)
-        # The CLI takes no glob for a source, so bash still expands one here (#406, #644).
-        set +f
         for s in $SOURCES; do args+=("$s"); done
-        set -f
         for t in $TESTS; do args+=(--test "$t"); done
         [ -n "$NO_SINCE" ]         && args+=(--no-since)
         [ -n "$SINCE" ]            && args+=(--since "$SINCE")
@@ -562,81 +462,20 @@ runs:
           esac
         done
 
-        # The action's since plumbing (--no-since; scoped-vs-baseline
-        # semantics) needs mutineer >= 1.0.0. With use-bundler the caller's
-        # Gemfile picks the version, so assert the floor whenever this run
-        # relies on action-supplied scoping — a 0.x gem would either reject
-        # --no-since or silently compare cross-denominator baseline scores.
-        # A probe that gave no version (gem_ver 0, warned above) skips the
-        # floor, so the run shows the CLI's own error.
-        if [ "$gem_ver" != "0" ] && { [ -n "$NO_SINCE" ] || [ -n "${AUTO_SINCE:-}" ]; }; then
-          # Gem output goes into a workflow command: escape %, CR and LF.
-          safe_ver="${gem_ver//%/%25}"; safe_ver="${safe_ver//$'\r'/%0D}"; safe_ver="${safe_ver//$'\n'/%0A}"
-          # Gem::Version, not sort -V: exact gem semantics (prereleases
-          # included) and ruby is always present where this action runs.
-          if ! ruby -e 'exit(Gem::Version.correct?(ARGV[0]) && Gem::Version.new(ARGV[0]) >= Gem::Version.new("1.0.0") ? 0 : 1)' "$gem_ver" 2>/dev/null; then
-            echo "::error::mutineer: resolved mutineer $safe_ver, but the action's PR scoping (auto since / since: none) needs >= 1.0.0; upgrade the Gemfile pin, or pass an explicit 'since:' ref."
-            usage_exit
-          fi
-        fi
-
-        # #343: the --baseline completeness gate is in mutineer 2.0.0 and later.
-        # The json format proves it from the report (baseline.incomplete, below).
-        # The other formats cannot, so they need the gem floor. "2.0.0.A" is below
-        # (the upper-case A sorts first) every 2.0.0 prerelease and above every 1.x release.
-        # A gem without `mutineer config` gets the path from the copy above (#568).
-        if [ "$FORMAT" != "json" ] && [ -n "$baseline_path" ]; then
-          gem_ver="$("${runner[@]}" --version 2>/dev/null || echo 0)"
-          # Gem output goes into a workflow command: escape %, CR and LF.
-          safe_ver="${gem_ver//%/%25}"; safe_ver="${safe_ver//$'\r'/%0D}"; safe_ver="${safe_ver//$'\n'/%0A}"
-          if ! ruby -e 'exit(Gem::Version.correct?(ARGV[0]) && Gem::Version.new(ARGV[0]) >= Gem::Version.new("2.0.0.A") ? 0 : 1)' "$gem_ver" 2>/dev/null; then
-            echo "::error::mutineer: resolved mutineer $safe_ver, but a baseline with a format other than json needs >= 2.0.0. An older gem passes an incomplete baseline run, and only the json report shows it. Upgrade the Gemfile pin or the version input, or set format: json."
-            usage_exit
-          fi
-        fi
-
-        # Bash expands a glob in `test` and keeps it as typed when it matches
-        # no file. The CLI then gets the glob. Mutineer 1.9.0 and later expand
-        # it; an older gem fails with "no such file" and no version hint
-        # (#646). An existing file is never a glob, as in the CLI, which
-        # expands a leading ~ before it checks. A failed --version probe
-        # (gem_ver 0) skips the check: the run then shows the CLI's own error.
-        # No run reaches this error now: the 2.x check above stops an older gem
-        # first. So no test compares these marks with the CLI's
-        # (Pairing::TEST_GLOB_MARK).
-        # shortcut: copies the CLI's glob marks, because an older gem cannot
-        # answer; #568 deletes this check.
-        for t in $TESTS; do
-          case "$t" in
-            *[\*\?\[\{]*)
-              if ruby -e 'path, v = ARGV
-                exists = begin; File.exist?(File.expand_path(path)); rescue ArgumentError; false; end
-                old = v != "0" && Gem::Version.correct?(v) && Gem::Version.new(v) < Gem::Version.new("1.9.0")
-                exit(!exists && old ? 0 : 1)' -- "$t" "$gem_ver" 2>/dev/null; then
-                SAFE_T="${t//%/%25}"
-                SAFE_T="${SAFE_T//$'\r'/%0D}"
-                SAFE_T="${SAFE_T//$'\n'/%0A}"
-                echo "::error::mutineer: resolved mutineer $gem_ver, but the glob '$SAFE_T' in the 'test' input matched no file, so mutineer gets the glob as typed, and a glob needs mutineer 1.9.0 or later. Upgrade the gem (the 'version' input, or the Gemfile with use-bundler), or list the test files."
-                usage_exit
-              fi
-              ;;
-          esac
-        done
-
         echo "::group::${runner[*]} ${args[*]}"
         set +e
         "${runner[@]}" "${args[@]}"
         code=$?
         set -e
-        # Older gems can pass a broken baseline run without reporting whether
-        # it was complete. Do not interpret the missing field as success.
+        # A report that does not say if the baseline run was complete is not a
+        # pass. Do not interpret the missing field as success.
         # Ruby is present even on self-hosted runners without jq.
         if [ "$FORMAT" = "json" ] && report_ok && ruby -rjson -e '
           doc = JSON.parse(File.read(ARGV[0]))
           baseline = doc["baseline"]
           exit(baseline.is_a?(Hash) && ![true, false].include?(baseline["incomplete"]) ? 0 : 1)
         ' "$TMP_REPORT"; then
-          echo "::error::mutineer: this gem did not report a boolean baseline.incomplete, so the action cannot verify the baseline completeness gate. Upgrade the Gemfile pin or the version input. The report is preserved."
+          echo "::error::mutineer: this gem did not report a boolean baseline.incomplete, so the action cannot verify the baseline completeness gate. The report is preserved."
           code=2
         fi
         # Deliver the caller's requested output file only from a written report,
@@ -669,8 +508,6 @@ runs:
             # full-run baseline, so the baseline line must not juxtapose the two
             # scores as if comparable; the report itself says so (summary.scoped).
             # The Unpaired line (#481) gives the facts of the human Unpaired line.
-            # A report from a CLI older than 1.9.0 has no unpaired_sources key, so
-            # it gets no line.
             # The Tests line (#553) says the run used only the paired tests. A
             # report with no tests_narrowed key gets no line.
             jq -r --arg code "$code" '
@@ -692,7 +529,7 @@ runs:
                  "",
                  ("Ran at load after tests: \(.summary.ran_at_load_tested) mutant(s) survived their tests before a load rule moved them to `ran_at_load`. They are not in the score, and each can hide a test gap. The JSON report marks them `tested: true` under `ran_at_load`. To get a verdict, run the method again with `--test-command` and `--only Class#method`. `--test-command` refuses a boot file (the `rails: true` input, `--rails`, `--boot`, or a `rails:` or `boot:` key in `.mutineer.yml`) and the redefine strategy (the `strategy: redefine` input or `--strategy redefine`), so leave those out of that run.")
                else empty end),
-              (if (.summary.unpaired_sources // 0) > 0 then
+              (if .summary.unpaired_sources > 0 then
                  "",
                  ("Unpaired: \(.summary.unpaired_mutants // 0) mutant(s)"
                   + (if (.summary.scoped // false) then " on changed lines" else "" end)
@@ -719,7 +556,7 @@ runs:
                            "; \((.baseline.unverified_survivors // []) | length) unverified survivor(s) (see baseline.unverified_survivors in the report)"
                          else "" end)
                        + (if (.baseline.incomplete | type) != "boolean" then
-                            "; completeness unavailable (upgrade the gem)"
+                            "; completeness unavailable"
                           else "" end)
                       + (if .baseline.regressed then
                            (if (.baseline.incomplete // false) then "; incomplete run (read no_verdict[] first)" else "" end) + ": REGRESSED."
