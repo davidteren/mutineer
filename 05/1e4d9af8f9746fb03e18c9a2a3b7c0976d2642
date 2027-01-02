@@ -1,0 +1,21 @@
+lib/mutineer/reload_guards.rb
+  s_bc809fe0bb4043::t_677947cbff7116 289-291
+test/call_superclass_reload_test.rb
+  s_bc809fe0bb4043::t_a34ba69f5a314c 1028-1036
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "051e4d9af8f9746fb03e18c9a2a3b7c0976d2642",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

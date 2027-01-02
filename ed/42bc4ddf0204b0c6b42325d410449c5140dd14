@@ -1,0 +1,257 @@
+.expectation-fit/decisions/coverage-and-test-selection.md
+  s_bc809fe0bb4043::t_bc96c0312b6c37 27-28
+.expectation-fit/decisions/pairing-of-sources-and-tests.md
+  s_bc809fe0bb4043::t_955cdf7ca076e3 15
+.expectation-fit/decisions/release-and-process.md
+  s_bc809fe0bb4043::t_d792b90fadcfa5 7
+.expectation-fit/decisions/reload-and-redefine-strategies.md
+  s_bc809fe0bb4043::t_347385f52ef4ac 21,30-32
+.expectation-fit/ways-of-working.yaml
+  s_bc809fe0bb4043::t_a795d7f6ee6882 16-35
+.github/rulesets/main-merge-gate.json
+  s_bc809fe0bb4043::t_c44d04905fabde 49-52
+.github/workflows/ci.yml
+  s_bc809fe0bb4043::t_5e38086f6a0485 42,44-45,51-52,89,131
+AGENTS.md
+  s_bc809fe0bb4043::t_a7e5e18f6fd109 8-12,48,61,75,103,218-223,227-249
+CHANGELOG.md
+  s_bc809fe0bb4043::t_7561c854be0a93 622-670,3768
+CONTRIBUTING.md
+  s_bc809fe0bb4043::t_6c5e5ae7d0d9f6 12,57-58
+Gemfile
+  s_bc809fe0bb4043::t_d7c4776ce0d336 7-11
+README.md
+  s_bc809fe0bb4043::t_bb0a2007f31150 18,60,193,196,205-206,224,267
+Rakefile
+  s_bc809fe0bb4043::t_fd9d4100e7aa39 17
+STABILITY.md
+  s_bc809fe0bb4043::t_031936d0328e4a 17,79,94-95,98-106,204
+STATUS.md
+  s_bc809fe0bb4043::t_b09d09b7475824 3-4,7-24
+docs/ci.md
+  s_bc809fe0bb4043::t_968341725f4d3b 88,250-320
+docs/cli.md
+  s_bc809fe0bb4043::t_f7c516c0277f16 29,119,127-132,209-212,220,227-231,246-248,262-263,292-293,318,322-326
+docs/comparison.md
+  s_bc809fe0bb4043::t_50e2482f330b49 30,41,52
+docs/getting-started.md
+  s_bc809fe0bb4043::t_1c48d567dda227 79
+docs/index.html
+  s_bc809fe0bb4043::t_278713c3fae971 79,213,279,285
+docs/index.md
+  s_bc809fe0bb4043::t_47e877dc7dfaec 135,141
+docs/json-schema.md
+  s_bc809fe0bb4043::t_6f225dad98e20b 65,85,87,99,104,153,199,204,221-223,236-237,244-245,342-345,355-356,359-368,370-371,386,480-482,567,624,704
+docs/llms.txt
+  s_bc809fe0bb4043::t_bed7be4119714b 13
+docs/plans/2026-11-22-355-merge-gate-ruleset.md
+  s_bc809fe0bb4043::t_8f17151915e0f4 40,83
+docs/plans/2026-12-09-558-feat-reuse-main-coverage-map-plan.md
+  s_bc809fe0bb4043::t_d1f6f8ab4b2d4d 1-162
+docs/rails-setup.md
+  s_bc809fe0bb4043::t_998409b76374bf 172,399
+gemfiles/prism2.gemfile
+  s_bc809fe0bb4043::t_9a7de825ee7bf1 3-5
+lib/mutineer/cli.rb
+  s_bc809fe0bb4043::t_d98f8723585db9 132-133,227,310-311,528-530,634-644,1328-1420,1428-1429,1432-1433,1486
+lib/mutineer/concern_blocks.rb
+  s_bc809fe0bb4043::t_e05c4fff67221f 59-61,90,335-348
+lib/mutineer/config.rb
+  s_bc809fe0bb4043::t_798790ca757a2d 77-79,126,156
+lib/mutineer/coverage_map.rb
+  s_bc809fe0bb4043::t_5400a48b76b475 44-53,95-100,130-135,155,180-188,247,252,254,332-333,371-373,378-379
+lib/mutineer/coverage_map/cache.rb
+  s_bc809fe0bb4043::t_63cc04aa729e3c 13-34,57-58,60-66,68-69,72,74,131-135,139-141,143,148-153,156-170,172-179,184-185,187-192,196-199,203,215-217,222-246
+lib/mutineer/coverage_map/capture_reuse.rb
+  s_bc809fe0bb4043::t_bbc958b4de447b 39-44,79-84,86-88,164,177
+lib/mutineer/coverage_map/clean_check.rb
+  s_bc809fe0bb4043::t_7ca3fe0ccf38a4 158,184,187-188
+lib/mutineer/coverage_map/recording.rb
+  s_bc809fe0bb4043::t_95481785ec17d6 255-261,274-277,283-298,302-304,308,310,313,390,405
+lib/mutineer/coverage_map/skeleton_digest.rb
+  s_bc809fe0bb4043::t_a72d566d51c56b 18-19,36-37,164,174
+lib/mutineer/coverage_map/work_tree_check.rb
+  s_bc809fe0bb4043::t_33b6abbf5640f1 240-243,249-250,257-258
+lib/mutineer/daemon_backend.rb
+  s_bc809fe0bb4043::t_70a50452bc1d81 3,57-58,105-108,112-113,115-116,200-202,219,225,247-250,253,406-409,411-412,440-444,447,478-482,487-489,493-494,504-505,511-512,612-650,657-659,661-665,688-709,725,728,742,775-776,779,805,923,930-932,934,967-969,972,1085
+lib/mutineer/daemon_server.rb
+  s_bc809fe0bb4043::t_d94ec87f06ea21 28-31,108-111,472-473,499-501,560,589-590,596,609-611,626,635-637,701,706,717
+lib/mutineer/isolation.rb
+  s_bc809fe0bb4043::t_70e6f50f3209f7 271-276,297,435-437,446-447,454-547,668-669
+lib/mutineer/job_plan.rb
+  s_bc809fe0bb4043::t_fea33474cefbaa 4,6,385-388,391,500,508,511,523-646,651-663,672,676-694,722,1068-1069
+lib/mutineer/minitest_integration.rb
+  s_bc809fe0bb4043::t_0a62a754c6c2ea 88-89
+lib/mutineer/pairing.rb
+  s_bc809fe0bb4043::t_f33659285a444b 159-160
+lib/mutineer/parser.rb
+  s_bc809fe0bb4043::t_fb7d859072bd2a 54-55
+lib/mutineer/project.rb
+  s_bc809fe0bb4043::t_c894fb5ccffb15 598-599,604-607,640-644,653-655,705-710,713-714,719,1120-1122,1131-1150,1286-1293,1302-1304,1320,1327,1333-1367
+lib/mutineer/rails_worker_db.rb
+  s_bc809fe0bb4043::t_556d3d7939a4af 16,1139
+lib/mutineer/reload_guards.rb
+  s_bc809fe0bb4043::t_a126aa12285c3c 260-275,279-282,289-291,346-378
+lib/mutineer/reporter.rb
+  s_bc809fe0bb4043::t_0d99b1c821105d 30-31,118-122,127,132,160,199-216,240,374-376
+lib/mutineer/result.rb
+  s_bc809fe0bb4043::t_84114f7f3bbcb9 17-18,25-26,44-47,76-80,97-98,101-104,110,124,126,277-278,287-291
+lib/mutineer/runner.rb
+  s_bc809fe0bb4043::t_4be8bde74ec938 3,74-76,123-126,169-170,314-317,358,520-528,532,536-559,564-578,629-646,679-682,685
+lib/mutineer/subject.rb
+  s_bc809fe0bb4043::t_4fdd07f3bf68a0 41-43,118-119
+lib/mutineer/version.rb
+  s_bc809fe0bb4043::t_c8495651e6dfbf 5
+mutineer.gemspec
+  s_bc809fe0bb4043::t_53f6b951fd154f 13,39-42
+rake/fizzy_sample.rb
+  s_bc809fe0bb4043::t_98aba1ae261cb2 17
+skills/mutineer/SKILL.md
+  s_bc809fe0bb4043::t_e197696c3fc3b4 3
+test/boot_mode_test.rb
+  s_bc809fe0bb4043::t_bfd9cbf0e395e6 6,29-406
+test/call_superclass_reload_test.rb
+  s_bc809fe0bb4043::t_e02c4d5a1b4d8a 574-575,586-589,601-629,932-955,969,980,982,984,986,988,990,992,994,1000,1006-1041,1048,1075,1181-1188
+test/cli_daemon_test.rb
+  s_bc809fe0bb4043::t_0428d6aa3ff28a 15
+test/cli_test.rb
+  s_bc809fe0bb4043::t_6694b780bec672 345-633,2044-2050,5004-5036
+test/concern_blocks_test.rb
+  s_bc809fe0bb4043::t_6098e60bdca97d 466-526
+test/continuation_survivor_test.rb
+  s_bc809fe0bb4043::t_7f5f1d7886808a 113-175
+test/coverage_map_test.rb
+  s_bc809fe0bb4043::t_9395c991b17a59 1214-1215,1400-1414,1420-1421,1430-1448,2183-2295,2847-2901,3031-3032,3034-3035
+test/coverage_map_work_tree_test.rb
+  s_bc809fe0bb4043::t_6d59b1f4926a5b 224-226,257,367,443,590-591,601-602,617-619,626-629,649,924-966
+test/daemon_backend_contract_test.rb
+  s_bc809fe0bb4043::t_b7f3dc9f73a10d 18,38-60,77-104,110,115,491-493,532,694-804,1155-1212,1317,1328-1329,2053-2126,2259-2261
+test/daemon_server_hook_def_test.rb
+  s_bc809fe0bb4043::t_fd6c618a734426 5,158-174
+test/fixtures/boot_module_function/boot.rb
+  s_bc809fe0bb4043::t_d44ec9d96ae105 1-4
+test/fixtures/boot_module_function/mf_greeter.rb
+  s_bc809fe0bb4043::t_2f6b7883baf5da 1-11
+test/fixtures/boot_module_function/mf_greeter_test.rb
+  s_bc809fe0bb4043::t_19f0ff7434b650 1-14
+test/fixtures/boot_module_function/mf_mixed.rb
+  s_bc809fe0bb4043::t_50dbece38ba51f 1-13
+test/fixtures/boot_module_function/mf_mixed_test.rb
+  s_bc809fe0bb4043::t_882fcb1e91e415 1-11
+test/fixtures/boot_require/lib/boot_load.rb
+  s_bc809fe0bb4043::t_d131b231da99a8 1-4
+test/fixtures/boot_require/lib/boot_require.rb
+  s_bc809fe0bb4043::t_b2fcca4baa7031 1-8
+test/fixtures/boot_require/lib/boot_require/calc.rb
+  s_bc809fe0bb4043::t_80804b76097be8 1-11
+test/fixtures/boot_require/lib/boot_require/extra.rb
+  s_bc809fe0bb4043::t_1f0ee0292760fc 1-9
+test/fixtures/boot_require/lib/boot_require/loaded.rb
+  s_bc809fe0bb4043::t_a44840ca4a1d42 1-11
+test/fixtures/boot_require/lib/boot_require/rated.rb
+  s_bc809fe0bb4043::t_774cfe4cf6f31f 1-11
+test/fixtures/boot_require/test/calc_relative_test.rb
+  s_bc809fe0bb4043::t_b4e767eb757d58 1-14
+test/fixtures/boot_require/test/calc_test.rb
+  s_bc809fe0bb4043::t_d7254293ffd90e 1-14
+test/fixtures/boot_require/test/extra_test.rb
+  s_bc809fe0bb4043::t_dc54462255de6c 1-14
+test/fixtures/boot_require/test/loaded_test.rb
+  s_bc809fe0bb4043::t_f4557678b11309 1-14
+test/fixtures/boot_require/test/rated_test.rb
+  s_bc809fe0bb4043::t_2e6f095185dc37 1-11
+test/fixtures/guard_return_begin.rb
+  s_bc809fe0bb4043::t_e7b35f8ff743cf 1-14
+test/fixtures/guard_return_begin_test.rb
+  s_bc809fe0bb4043::t_3fdb490dc31810 1-11
+test/fixtures/guard_return_own_else.rb
+  s_bc809fe0bb4043::t_160c4d5903207b 1-13
+test/fixtures/guard_return_own_else_test.rb
+  s_bc809fe0bb4043::t_452f0027fa77ab 1-11
+test/fixtures/lambda_or_nested.rb
+  s_bc809fe0bb4043::t_0ec21d89df87db 1-8
+test/fixtures/lambda_or_nested_caller.rb
+  s_bc809fe0bb4043::t_de24154b0c620c 1-5
+test/fixtures/lambda_or_nested_test.rb
+  s_bc809fe0bb4043::t_d33721b20bcc7c 1-11
+test/fixtures/lambda_or_nil.rb
+  s_107aa5de8811ec::t_024146fa883373 1-9
+test/fixtures/lambda_or_nil_test.rb
+  s_bc809fe0bb4043::t_ba991697b4da86 1-16
+test/fixtures/placement_guards.rb
+  s_bc809fe0bb4043::t_b3175f65d35b5c 1-73
+test/fixtures/placement_guards_dep.rb
+  s_bc809fe0bb4043::t_de400b7973ff1f 1-5
+test/fixtures/placement_guards_registry.rb
+  s_bc809fe0bb4043::t_0333995b650cf9 1-12
+test/fixtures/placement_guards_test.rb
+  s_bc809fe0bb4043::t_e2664d5d3cc8b5 1-20
+test/fixtures/placement_return_guard.rb
+  s_bc809fe0bb4043::t_0d5f07f4f75d3d 1-10
+test/fixtures/placement_return_guard_test.rb
+  s_bc809fe0bb4043::t_b7035d05754d64 1-12
+test/fixtures/rails_app/Gemfile
+  s_bc809fe0bb4043::t_5d727b278c613d 4-5,16,22
+test/fixtures/rails_app/README.md
+  s_bc809fe0bb4043::t_879bad77aea1cc 9
+test/gemspec_test.rb
+  s_bc809fe0bb4043::t_f09890cc223490 15-24
+test/isolation_test.rb
+  s_bc809fe0bb4043::t_a6bc9c6998647f 592-704
+test/json_reporter_test.rb
+  s_bc809fe0bb4043::t_7f91678bcf30c7 700-711
+test/load_time_test.rb
+  s_bc809fe0bb4043::t_4103035c741cc1 65-67,74-75,165
+test/mutation_test.rb
+  s_bc809fe0bb4043::t_ab458c63895358 31-33,38
+test/pairing_test.rb
+  s_bc809fe0bb4043::t_2cd62e39e338f2 1224-1227
+test/parse_error_metamorphic_test.rb
+  s_bc809fe0bb4043::t_ffda762f2419db 9-10,17,25,43,51,53,56,65-66,72-74,87
+test/parser_test.rb
+  s_bc809fe0bb4043::t_879ab6a48f65a0 40-45,60-63,81-83
+test/path_anchor_test.rb
+  s_bc809fe0bb4043::t_8675d02afb0798 37-38,187,276
+test/placement_probe_test.rb
+  s_bc809fe0bb4043::t_7d32b155163c98 1-269
+test/prism_errors_test.rb
+  s_bc809fe0bb4043::t_b35b2f0add40cc 12,52,66-68,72,88-99,101-109,127
+test/project_test.rb
+  s_bc809fe0bb4043::t_1b324647f63af7 1700-1723,1786-1787,1800-1802,2006-2017,2254-2256
+test/rails_callback_restore_test.rb
+  s_bc809fe0bb4043::t_e2e1916597fe18 7
+test/rails_worker_db_test.rb
+  s_bc809fe0bb4043::t_c46493cd2c53c6 9,128
+test/reporter_test.rb
+  s_bc809fe0bb4043::t_01e4cf44a51d42 691-704,707,755-756,784,787
+test/runner_daemon_test.rb
+  s_bc809fe0bb4043::t_cba56a62fff452 91-136
+test/runner_test.rb
+  s_bc809fe0bb4043::t_c728f2d62a1095 285,292
+test/test_helper.rb
+  s_bc809fe0bb4043::t_e58113ba3752fb 8-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ed42bc4ddf0204b0c6b42325d410449c5140dd14",
+  "prompts": {},
+  "sessions": {
+    "s_107aa5de8811ec": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b1b3f7a7-b853-4ada-9613-6249075149dd",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    },
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

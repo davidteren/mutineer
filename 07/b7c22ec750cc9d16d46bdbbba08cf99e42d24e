@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_bc809fe0bb4043::t_803139a7681911 13-15,40,297,477
+STABILITY.md
+  s_bc809fe0bb4043::t_5aa30f2f2cf270 105,254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07b7c22ec750cc9d16d46bdbbba08cf99e42d24e",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

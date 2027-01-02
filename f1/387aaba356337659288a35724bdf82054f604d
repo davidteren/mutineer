@@ -1,0 +1,47 @@
+.expectation-fit/decisions/cli-contract-and-exit-codes.md
+  s_bc809fe0bb4043::t_b5834280a8ba44 4
+CHANGELOG.md
+  s_bc809fe0bb4043::t_ed4a4f5b1397ab 322,325-327
+README.md
+  s_bc809fe0bb4043::t_a213ff010c43ef 277-278
+STABILITY.md
+  s_bc809fe0bb4043::t_436b708f49c01b 55-56
+action.yml
+  s_bc809fe0bb4043::t_7eb3890f8b4e0d 153
+docs/agentic-coding.html
+  s_bc809fe0bb4043::t_ffd4b4139b94bb 170-171
+docs/agentic-coding.md
+  s_bc809fe0bb4043::t_d3230ad5375f2f 221-222
+docs/fragments/contract.yml
+  s_bc809fe0bb4043::t_862312c09b68ed 20,35-36,49
+docs/index.md
+  s_bc809fe0bb4043::t_5e69990aaeb4e9 105-106
+docs/json-schema.md
+  s_bc809fe0bb4043::t_ce7be2c20c75f9 698-699
+lib/mutineer/cli.rb
+  s_bc809fe0bb4043::t_32b93443f5e1f2 40-41,553-557,1083,1387-1388,1491-1492,1495
+lib/mutineer/runner.rb
+  s_bc809fe0bb4043::t_2581cf95a73fe0 28-33,152,184,795,801,807-808,812,818,897
+skills/mutineer/SKILL.md
+  s_bc809fe0bb4043::t_74d981c1733670 88-89
+test/cli_daemon_test.rb
+  s_bc809fe0bb4043::t_9d2eade62b113e 199-202
+test/cli_test.rb
+  s_bc809fe0bb4043::t_70dafb3573c74b 1258-1274,2429-2443
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1387aaba356337659288a35724bdf82054f604d",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

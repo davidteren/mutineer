@@ -1,0 +1,31 @@
+lib/mutineer/cli.rb
+  s_bc809fe0bb4043::t_ffd70f96602cda 40-42,542,551-561,592,610-640,661-662,723,785-786,1054-1077,1344-1345,1363-1370,1467-1470
+lib/mutineer/daemon_client.rb
+  s_bc809fe0bb4043::t_1aa1f9da125dae 509-510
+lib/mutineer/runner.rb
+  s_bc809fe0bb4043::t_98cb0fea43bad9 145-146,176-178,801-804,809,897-898
+test/cli_daemon_test.rb
+  s_bc809fe0bb4043::t_bc8bce1c828ca3 167-216
+test/cli_test.rb
+  s_bc809fe0bb4043::t_a9bc8182eceab5 16-17,581-588,1132-1256,2105-2121,2311-2322
+test/daemon_backend_contract_test.rb
+  s_bc809fe0bb4043::t_1fe1ad7ef798c1 1603-1604
+test/redaction_test.rb
+  s_bc809fe0bb4043::t_c2c98e30175e0b 414,421-430,434-437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ea246c7532288c99c24982d70349ed85cab38a9a",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

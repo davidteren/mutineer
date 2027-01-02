@@ -1,0 +1,67 @@
+.expectation-fit/decisions/json-schema-and-baseline.md
+  s_bc809fe0bb4043::t_f1985b89a0d684 14
+CHANGELOG.md
+  s_bc809fe0bb4043::t_774008375ea291 84-85,242-243,246-247
+README.md
+  s_bc809fe0bb4043::t_d654a11496cbd3 261,276
+STABILITY.md
+  s_bc809fe0bb4043::t_d7053034394536 54,234,237
+action.yml
+  s_bc809fe0bb4043::t_34533abaec1acd 58-59
+docs/agentic-coding.html
+  s_bc809fe0bb4043::t_6689e7c534560f 105,160,169
+docs/agentic-coding.md
+  s_bc809fe0bb4043::t_85ec23de760933 107,205,220
+docs/ci.md
+  s_bc809fe0bb4043::t_d31b3f99249f0c 63-64,73
+docs/cli.md
+  s_bc809fe0bb4043::t_107ff7f4448dfb 16
+docs/fragments/contract.yml
+  s_bc809fe0bb4043::t_9648828a7995c2 29
+docs/index.md
+  s_bc809fe0bb4043::t_3f0a8b2886fcd8 74,104
+docs/json-schema.md
+  s_bc809fe0bb4043::t_6888705092328b 678,683-684,697
+docs/rails.html
+  s_bc809fe0bb4043::t_0bcc83278f0bb6 86
+docs/rails.md
+  s_bc809fe0bb4043::t_e29da632e55656 42
+lib/mutineer/baseline.rb
+  s_bc809fe0bb4043::t_3f99ae8cf7e2da 75-80,114,118,213-214,222-223,264-265,281-287,289-290,294,303,306
+lib/mutineer/triage.rb
+  s_bc809fe0bb4043::t_a00f9f0b516a5a 150-151
+skills/mutineer/SKILL.md
+  s_bc809fe0bb4043::t_461e779db5a0f5 74,87
+test/baseline_test.rb
+  s_bc809fe0bb4043::t_3eb42d42aae74c 281-282,532-535
+test/cli_test.rb
+  s_bc809fe0bb4043::t_d905b8f924d76d 4114-4115,4118-4125,4131-4133,4145,4149-4151,4195
+test/triage_test.rb
+  s_bc809fe0bb4043::t_f6e5c1a7e44011 100-101
+lib/mutineer/cli.rb
+  s_041970c4c315d4::t_ba84437714fc52 94-95,1474-1475,1488
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e79b6772fb4e8d4a22e23a6f6afccd67ac70915",
+  "prompts": {},
+  "sessions": {
+    "s_041970c4c315d4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ae33f16be1ce28a87",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    },
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

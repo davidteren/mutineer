@@ -1,0 +1,23 @@
+docs/equivalent-skips.html
+  s_bc809fe0bb4043::t_2b908d379628c2 54
+docs/equivalent-skips.md
+  s_bc809fe0bb4043::t_b7e53ac36de9f1 17
+skills/mutineer/SKILL.md
+  s_bc809fe0bb4043::t_d3685ee42c96b1 58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dac98989fff1be630096a88b9a6ea45d9c7dc9a0",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

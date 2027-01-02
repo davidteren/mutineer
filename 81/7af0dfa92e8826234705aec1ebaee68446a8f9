@@ -1,0 +1,21 @@
+test/daemon_backend_contract_test.rb
+  s_bc809fe0bb4043::t_39be987a5f9633 505,767,774,776-777,784,2349
+test/rails_dogfood_daemon_test.rb
+  s_bc809fe0bb4043::t_1ad58a540c0a2d 63-64,70,73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "817af0dfa92e8826234705aec1ebaee68446a8f9",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}

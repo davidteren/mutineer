@@ -1,0 +1,33 @@
+README.md
+  s_bc809fe0bb4043::t_22be440db4f364 17
+docs/ci.md
+  s_bc809fe0bb4043::t_f192fe66e7cb9f 8,65
+docs/cli.md
+  s_bc809fe0bb4043::t_ab0b559a9a5f91 16,112
+docs/comparison.md
+  s_bc809fe0bb4043::t_a0f4f1c1cb06ae 53
+docs/getting-started.md
+  s_bc809fe0bb4043::t_3d1fb1b329acbe 170
+docs/index.html
+  s_bc809fe0bb4043::t_1177846a025f84 187
+lib/mutineer/baseline.rb
+  s_bc809fe0bb4043::t_398e4011e4a961 6,305-306,315-327,360
+test/baseline_test.rb
+  s_bc809fe0bb4043::t_52b6c4e190008e 275-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8932a00782f0fa0630b29fd7688326ca64cb85d7",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
