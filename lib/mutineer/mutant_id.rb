@@ -12,7 +12,9 @@ module Mutineer
   # qualified_name (a method, not a byte position) + operator + the normalized
   # mutated token + an occurrence ordinal among same-(operator, token) twins
   # WITHIN the subject + (only when positive) the subject's ordinal among
-  # same-named subjects in its file. Unrelated edits that only shift byte offsets
+  # same-named subjects in its file. A macro subject has no ordinal: its
+  # occurrences are counted over all same-named macro calls in the file (#661).
+  # Unrelated edits that only shift byte offsets
   # can preserve the id. File moves, renames, project-root changes, and changes to
   # repeated-name or repeated-mutation order can change it.
   #
@@ -57,12 +59,13 @@ module Mutineer
     # @param source [String] the full, unmutated source the mutation indexes into.
     # @param occurrence [Integer] 0-based ordinal among twins sharing the same
     #   (operator, token) within the subject, disambiguating otherwise-identical mutants.
+    #   For a macro mutant, within all same-named macro calls of the file (#661).
     # @param path [String] the subject's file, normalized with {ProjectPath.relative}
     #   against the project root (an absolute real path when outside the root).
     # @param subject_ordinal [Integer] 0-based ordinal among subjects in the same
     #   file sharing this qualified name (two owner-less `def index` in two DSL
     #   blocks). Hashed only when positive, so a subject whose name is unique in
-    #   its file keeps the id it had without it.
+    #   its file keeps the id it had without it. A macro mutant leaves it at 0 (#661).
     # @return [String] a 12-character hex id, stable while its keyed identity and
     #   occurrence order stay unchanged.
     def for(subject, mutation, source, occurrence = 0, path:, subject_ordinal: 0)
@@ -85,10 +88,11 @@ module Mutineer
     #   subjects in its file (see {.for}).
     # @param candidates [Array<Mutineer::Mutation>] the visit order to number,
     #   declined candidates included. Defaults to `mutations`.
+    # @param seen [Hash] the occurrence counter (see {.with_occurrences}).
     # @return [Array<String>] one 12-character id per mutation, in `mutations` order.
-    def for_subject(subject, source, mutations, path:, subject_ordinal: 0, candidates: mutations)
+    def for_subject(subject, source, mutations, path:, subject_ordinal: 0, candidates: mutations, seen: Hash.new(0))
       by_mutation = {}.compare_by_identity
-      with_occurrences(mutations, source, candidates: candidates) do |mutation, occurrence|
+      with_occurrences(mutations, source, candidates: candidates, seen: seen) do |mutation, occurrence|
         (by_mutation[mutation] ||= []) << self.for(subject, mutation, source, occurrence,
                                                    path: path, subject_ordinal: subject_ordinal)
       end
@@ -144,14 +148,16 @@ module Mutineer
     # @param candidates [Array<Mutineer::Mutation>] the visit order to number.
     #   Defaults to `mutations`.
     # @param legacy [Boolean] compare tokens in their 1.x form ({.legacy_token}).
+    # @param seen [Hash{Array => Integer}] the count so far of each
+    #   (operator, token), 0 by default. This method adds to it. Pass one hash
+    #   to several calls to number across subjects (#661).
     # @yieldparam mutation [Mutineer::Mutation] the current mutation.
     # @yieldparam occurrence [Integer] its ordinal among same-(operator, token) twins.
     # @return [Array] the block's results, in `candidates` order.
     # @raise [ArgumentError] when a mutation is missing from its candidates.
-    def with_occurrences(mutations, source, candidates: mutations, legacy: false)
+    def with_occurrences(mutations, source, candidates: mutations, legacy: false, seen: Hash.new(0))
       live = {}.compare_by_identity
       mutations.each { |mutation| live[mutation] = true }
-      seen = Hash.new(0)
       results = candidates.each_with_object([]) do |mutation, out|
         key = [mutation.operator, legacy ? legacy_token(mutation, source) : normalized_token(mutation, source)]
         occurrence = seen[key]

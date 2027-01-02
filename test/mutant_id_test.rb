@@ -307,11 +307,66 @@ class MutantIdTest < Minitest::Test
       assert_equal 2, jobs.size
       assert_equal ["Card.validates(:name)"], jobs.map { |job| job[0].qualified_name }.uniq
       relative = Mutineer::ProjectPath.relative(path, root)
-      jobs.each_with_index do |(subject, mutation, id), ordinal|
-        assert_equal ID.for(subject, mutation, source, path: relative, subject_ordinal: ordinal), id
+      jobs.each_with_index do |(subject, mutation, id), occurrence|
+        assert_equal ID.for(subject, mutation, source, occurrence, path: relative), id
       end
       refute_equal jobs[0][2], jobs[1][2]
     end
+  end
+
+  MACRO_PAIR = "  validates :name, presence: true, if: :live?\n" \
+               "  validates :name, length: { maximum: 9 }, if: :live?\n"
+
+  # [call, operator, mutated text, id] per macro mutant of a Card with this body.
+  def macro_rows(body, *spellings)
+    Dir.mktmpdir do |root|
+      write(root, "card.rb", "class Card\n#{body}end\n")
+      spellings = ["card.rb"] if spellings.empty?
+      config = Mutineer::Config.new(sources: spellings.map { |path| File.join(root, path) }, project_root: root)
+      jobs, _ignored, source_map = Mutineer::JobPlan.collect_jobs(
+        config, Mutineer::MutatorRegistry.resolve(%w[macro_removal macro_option_removal])
+      )
+      jobs.map do |subject, mutation, id|
+        text = source_map.fetch(subject.file).byteslice(mutation.start_offset...mutation.end_offset)
+        [subject.node.location.slice, mutation.operator, text, id]
+      end
+    end
+  end
+
+  # #661: ids of the macro calls do not hold the number of the call.
+  def test_a_new_macro_call_above_keeps_the_ids_of_the_later_calls
+    before = macro_rows(MACRO_PAIR)
+    after = macro_rows("  validates :name, format: /x/\n#{MACRO_PAIR}")
+    refute_empty before
+    assert_empty before - after
+    assert_equal after.size, after.map(&:last).uniq.size
+  end
+
+  # The limit of #661 (#833): equal text takes its number in source order.
+  def test_an_identical_macro_call_above_takes_the_first_occurrence
+    call = "  validates :name, presence: true\n"
+    one = macro_rows(call)
+    two = macro_rows(call * 2)
+    assert_equal 1, one.size
+    assert_equal one.first, two.first
+    assert_equal 2, two.map(&:last).uniq.size
+  end
+
+  # #833: the same limit for one option that two different calls share.
+  def test_a_new_macro_call_with_a_shared_option_above_moves_that_option_id
+    before = macro_rows(MACRO_PAIR)
+    after = macro_rows("  validates :name, format: /x/, if: :live?\n#{MACRO_PAIR}")
+    whole = ->(rows) { rows.select { |row| row[1] == :macro_removal } }
+    option = ->(rows) { rows.select { |row| row[1] == :macro_option_removal && row[2].include?("if: :live?") } }
+    assert_empty whole.(before) - whole.(after)
+    assert_equal [2, 3], [option.(before).size, option.(after).size]
+    assert_equal option.(before).map(&:last), option.(after).map(&:last).first(2)
+    assert_includes option.(after).first.first, "format: /x/"
+  end
+
+  def test_a_macro_file_given_under_two_path_spellings_gets_one_id_set
+    once = macro_rows(MACRO_PAIR).map(&:last)
+    assert_equal once, macro_rows(MACRO_PAIR, "card.rb", "./card.rb").map(&:last).uniq
   end
 
   def test_existing_ids_do_not_change_with_macro_operators

@@ -164,7 +164,9 @@ All notable changes to this project are documented here. The format is based on
   `raise: false` does not count. A macro subject is named with its call,
   such as `Card.has_many(:entropies)` or `Card.before_save()`, in the JSON
   `subject` field and in `--only`; it is not a method name, so do not split
-  it as `Class.method`. Only the test files of the run judge a macro mutant,
+  it as `Class.method`. A new macro call does not change the ids of the later
+  calls with the same name, unless it is the same call or holds the same
+  option (#833). Only the test files of the run judge a macro mutant,
   so pass a wide `--test`. On the daemon, that run drops a failed capture and
   a test that reached the source through a class from before the reload.
   `--test-command` keeps `BUNDLE_WITH` so optional
@@ -173,8 +175,8 @@ All notable changes to this project are documented here. The format is based on
   Mutineer avoids it, so update to a release with its fix. Limits: #656
   (scope and callback bodies), #657 (macros not on the list), #658
   (`with_options`, conditions, `class << self`), #659 (share of load-error
-  mutants), #660 (no flag turns `rails` off), #661 (ids of calls that share
-  a name).
+  mutants), #660 (no flag turns `rails` off), #833 (calls with one name
+  that hold the same call or the same option share one count).
 
 - **Macro mutants on the full-reload daemon (#397).** `--daemon --strategy full_reload`
   (Minitest) accepts `macro_removal` and `macro_option_removal`. Each macro mutant runs

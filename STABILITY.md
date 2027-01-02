@@ -142,7 +142,7 @@ In 2.0 the Action passes each word of `sources`, `test` and `extra-args` to the 
 ### Macro subject names
 
 A class-body macro is named with its class, a dot, the macro and its first argument only when that argument is a symbol literal: `validates :name, :email, presence: true` is `Card.validates(:name)` (#397). A non-symbol first argument is omitted, so `scope "active", -> { ... }` is named `Card.scope()`.
-Two calls with one name in one file get ordinals in source order, so a new call above another changes the ids of the later call (#661).
+Two calls with one name in one file share one count of occurrences, in source order. A new call above another changes the id of a later mutant only when the two calls share mutated text: the same whole call for `macro_removal`, one same option for `macro_option_removal` (#833).
 The id of a `macro_removal` mutant holds the text of the whole call, with its block. An edit inside a scope lambda or a callback block changes that id.
 Which backends run the macro operators is not frozen in 2.0: in 2.0 `--test-command` and `--daemon --strategy full_reload` (Minitest) run them, and a minor release can let more backends run them.
 Known limit (#683): under `full_reload`, a test that holds the class from before the reload runs the original macros. When that test calls no method the source defines, the stale-reach map does not drop it, and the macro mutant can survive with no warning. The limit is accepted for 2.0.
