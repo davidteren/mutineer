@@ -5,7 +5,6 @@ All notable changes to this project are documented here. The format is based on
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-
 ### Upgrade from 1.x
 
 1. On the last 1.x release, make each run free of the warnings that say
@@ -527,6 +526,9 @@ All notable changes to this project are documented here. The format is based on
   `--coverage-from` refuses a capture from an earlier version (exit 2, `it records no git state`), and refuses every capture while the project holds a path that cannot be fingerprinted.
 
 ### Fixed
+
+- **The GitHub Action loads again.**
+  A comment in the Action's run script named the workspace with a template expression. GitHub read the whole script as an expression and rejected `action.yml` with "Exceeded max expression length 21000", so every workflow that used the Action failed before Mutineer ran. The comment now names `GITHUB_WORKSPACE` without the expression.
 
 - **A string of only whitespace and an empty string no longer share a mutant id (#688).**
   `string_literal` empties `" "` and fills `""`. Both edits had the same id, so a `--baseline` run could
