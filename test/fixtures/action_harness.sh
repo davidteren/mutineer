@@ -38,7 +38,7 @@ if [ "\$pin" != "none" ] && [ -z "\${STUB_IGNORE_PIN:-}" ]; then
   STUB_VERSION="\${pin//_/}"
 fi
 # The Action's 2.x check asks for --version before running.
-if [ "\${1:-}" = "--version" ]; then [ -n "\${STUB_VERSION_FAIL:-}" ] && { echo "stub: --version failed" >&2; exit 1; }; echo "\${STUB_VERSION:-2.0.0}"; exit 0; fi
+if [ "\${1:-}" = "--version" ]; then [ -n "\${STUB_VERSION_FAIL:-}" ] && { [ "\$STUB_VERSION_FAIL" = after-version ] && echo 2.0.0; echo "stub: --version failed" >&2; exit 1; }; echo "\${STUB_VERSION:-2.0.0}"; exit 0; fi
 echo "STUB-PIN: \$pin" >> "$SCRATCH/stub-pin.txt"
 if [ "\$pin" != "none" ] && [ -n "\${STUB_IGNORE_PIN:-}" ]; then echo "mutineer: unknown command '\$pin'" >&2; exit 2; fi
 # The action asks \`mutineer config KEY\` for resolved settings (#394).
@@ -362,6 +362,12 @@ run_step case18g STUB_EXIT=0 OUTPUT="zcache/pr.json" STUB_CONFIG="zcache"
 echo; echo "== 18h: mutineer config fails for the cache dir (expects exit 2, #568) =="
 run_step case18h STUB_EXIT=0 OUTPUT="ocache/pr.json" STUB_CONFIG="fail"
 needs_stop case18h "'mutineer config cache_dir' failed" "mutineer: stub config error"
+
+echo; echo "== 18j: the operators input replaces an unknown operator in .mutineer.yml, as in the run (#568) =="
+echo "operators: [old_name]" > .mutineer.yml
+run_step case18j STUB_EXIT=0 OPERATORS=arithmetic OUTPUT="jcache/pr.json" EXTRA_ARGS="--cache-dir jcache"
+[ -s jcache/pr.json ] && echo "  OK: case18j reaches the run" || echo "  FAIL: case18j stopped: $(cat "$SCRATCH/case18j/stdout.txt" "$SCRATCH/case18j/stderr.txt")"
+rm -f .mutineer.yml
 
 echo; echo "== 13b: the CLI names the baseline, output is that file (#394) =="
 mkdir -p "$SCRATCH/case13b"
@@ -720,6 +726,9 @@ grep -q 'exit=0$' "$SCRATCH/g33.out" && echo "  OK: a ~/ test file with a bracke
 run_step case33c STUB_EXIT=0 STUB_VERSION_FAIL=1
 needs_stop case33c "'mutineer --version' failed or printed no version" "stub: --version failed"
 grep '::error::' "$SCRATCH/case33c/stdout.txt" | grep -q "the 'version' input" && echo "  FAIL: case33c tells the user to set the version input" || echo "  OK: case33c does not blame the version input"
+# A version on stdout does not count when the command then fails.
+run_step case33e STUB_EXIT=0 STUB_VERSION_FAIL=after-version
+needs_stop case33e "'mutineer --version' failed or printed no version" "stub: --version failed"
 run_step case33d STUB_EXIT=0 STUB_VERSION_FAIL=1 USE_BUNDLER=true PATH="$SCRATCH/bundlebin:$PATH"
 needs_stop case33d "'bundle exec mutineer --version' failed or printed no version" "stub: --version failed"
 rm -rf glob33

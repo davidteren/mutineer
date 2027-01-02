@@ -267,10 +267,19 @@ module Mutineer
           Pairing.test_given_as_source?(arg, project_root: config.project_root, tests: config.tests)
         end
         if config.explicit?(:tests) && tests_as_sources.any?
-          warn "mutineer: #{tests_as_sources.join(', ')} looks like a test file, not a source. " \
-               "A shell expands an unquoted glob into many files. " \
-               "Quote the glob (--test 'test/**/*_test.rb'), pass the directory (--test test), " \
-               "or repeat --test for each file"
+          patterns, files = tests_as_sources.partition do |arg|
+            arg.match?(Pairing::TEST_GLOB_MARK) && !File.exist?(File.expand_path(arg, config.project_root))
+          end
+          patterns.each do |pattern|
+            warn "mutineer: source pattern #{pattern} names test files, not sources. " \
+                 "Put --test before it (--test '#{pattern}'), or pass a source pattern such as 'lib/**/*.rb'"
+          end
+          if files.any?
+            warn "mutineer: #{files.join(', ')} looks like a test file, not a source. " \
+                 "A shell expands an unquoted glob into many files. " \
+                 "Quote the glob (--test 'test/**/*_test.rb'), pass the directory (--test test), " \
+                 "or repeat --test for each file"
+          end
           exit 2
         end
         # A directory source expands to its **/*.rb files; a file inside the

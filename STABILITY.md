@@ -275,7 +275,8 @@ Issue #284 is the gate for the 2.0 release.
 - **The Action passes a glob in `sources`, `test` and `extra-args` to the CLI.** Documented only.
   In 1.x bash expands it, and `**` matches one directory level.
   In 2.0 the CLI expands a `--test` pattern at every level and keeps files only, so a run can select more or fewer test files.
-  It expands a source pattern at every level too and keeps `.rb` files only, so a run can have more mutants (#644). A source pattern that matches no `.rb` file exits 2.
+  It expands a source pattern at every level too and keeps `.rb` files only, so a run can have more mutants (#644). `**` does not enter a symlinked directory, so a run can also have fewer.
+  A source pattern that matches no `.rb` file exits 2. In the 1.x CLI, `run` skips such a pattern beside a good source and goes on.
   A `--test` pattern that matches a directory prints a warning that names up to three such directories (#648).
   Each word of `extra-args` reaches the CLI as typed. Built on `integration/v2.0`.
 - **`since_paired_tests` is on by default.** 1.15.0 warns.

@@ -3675,7 +3675,9 @@ class CliTest < Minitest::Test
     with_pattern_project do |proj|
       _out, err, status = mutineer("run", "test/**/*_test.rb", "--test", "test", chdir: proj)
       assert_equal 2, status.exitstatus, err
-      assert_includes err, "looks like a test file, not a source"
+      assert_includes err, "source pattern test/**/*_test.rb names test files, not sources"
+      assert_includes err, "--test 'test/**/*_test.rb'"
+      refute_includes err, "Quote the glob"
     end
   end
 

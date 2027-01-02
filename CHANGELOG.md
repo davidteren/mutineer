@@ -67,7 +67,9 @@ All notable changes to this project are documented here. The format is based on
     matches every directory level. A relative pattern is read from
     `working-directory`.
     For `sources`, `lib/*.rb` selects the same files as before, except that
-    the run leaves out a file of the `test` list. `lib/**/*.rb` now matches every level. The run can then have more mutants,
+    the run leaves out a file of the `test` list. `lib/**/*.rb` now matches every level, but does
+    not enter a symlinked directory: pass that directory as its own source.
+    The run can then have more or fewer mutants,
     and a `threshold` or `baseline` check can change. A pattern that matches
     no `.rb` file stops the run with exit 2. Test files below the pattern can
     be left out: the run counts them on a `folder sources: left out` line.
@@ -104,7 +106,8 @@ All notable changes to this project are documented here. The format is based on
   as `'lib/**/*.rb'`. `**` matches every directory level. A pattern keeps only
   `.rb` files, and in `run` it follows the folder source rules for test files.
   Stderr prints how many files each pattern matched. A pattern that matches no
-  `.rb` file exits 2. Before, every source pattern exited 2. (#644)
+  `.rb` file exits 2. Before, `run` exited 2 for a pattern alone, and skipped a
+  pattern beside a good source with a `skipping` line. `migrate` exited 3. (#644)
 - **`--strategy full_reload` for a Rails daemon run (#389, #479).** Opt-in.
   The default stays `reload`. It needs `--daemon` and Minitest, and an app
   on MRI Ruby 3.2 or later that can reload. Each daemon boots with class
@@ -288,8 +291,9 @@ All notable changes to this project are documented here. The format is based on
   Bash no longer expands it at one level. The CLI expands it, so `**` matches
   every directory level, and keeps only `.rb` files. A source pattern in
   `extra-args` follows the same rules. `lib/*.rb` selects the same files as
-  before, except that the run leaves out a file of the `test` list. `lib/**/*.rb` can select more, so a run can have more mutants and
-  another score. A pattern that matches no `.rb` file exits 2.
+  before, except that the run leaves out a file of the `test` list. `lib/**/*.rb` can select more files. It can also select
+  fewer, because `**` does not enter a symlinked directory. So a run can have
+  more or fewer mutants and another score. A pattern that matches no `.rb` file exits 2.
 - **Breaking: `since_paired_tests` is on by default for a `--since` run with no `--threshold` above 0 and no `--baseline` (#553).**
   Not set, such a run uses only the tests paired with the sources that
   have a mutant on a changed line, and prints the narrowing line. A run

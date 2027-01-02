@@ -166,7 +166,8 @@ module Mutineer
       head = parts.take_while { |part| !part.match?(TEST_GLOB_MARK) }
       # The empty last part keeps `/` for a pattern such as `/*.rb`.
       dir = File.expand_path(File.join(*head, ""), root)
-      files = fs_glob(parts.drop(head.size).join("/"), base: dir).flat_map do |match|
+      # The head is part of the glob, not `base:`. `Dir.glob("**/", base: dir)` also returns "/", the whole disk.
+      files = fs_glob(File.join(glob_literal(dir), parts.drop(head.size).join("/"))).flat_map do |match|
         full = File.absolute_path(match, dir)
         next [full] unless File.directory?(full)
 

@@ -73,7 +73,8 @@ class ActionHarnessTest < Minitest::Test
     assert_includes out, "OK: extra-args = cache dir created"
     assert_includes out, "OK: short-form cache dir created"
     assert_includes out, "OK: CLI-named cache dir created"
-    %w[case18h case14c case33c case33d].each { |c| assert_includes out, "OK: #{c} stops and shows why" } # #568
+    %w[case18h case14c case33c case33d case33e].each { |c| assert_includes out, "OK: #{c} stops and shows why" } # #568
+    assert_includes out, "OK: case18j reaches the run"
     assert_includes out, "OK: CLI-named baseline kept"
     assert_includes out, "OK: CLI-named baseline rejected before running"
     assert_includes out, "OK: scoped to base.sha"
@@ -145,7 +146,7 @@ class ActionHarnessTest < Minitest::Test
                     "nil-score incomplete marker missing"
     assert_includes out, "OK: old baseline report needs an upgrade"
     assert_includes out, "OK: old baseline report delivered"
-    assert_includes out[/case23 baseline line: .*/].to_s, "completeness unavailable (upgrade the gem)",
+    assert_includes out[/case23 baseline line: .*/].to_s, "completeness unavailable",
                     "an old report must not imply that completeness passed"
     refute_includes out[/case3 baseline line: .*/].to_s, "unverified", "no empty unverified count should appear"
     hidden = "(less than the rounding shows; the check uses the exact counts)"

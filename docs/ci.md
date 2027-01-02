@@ -254,6 +254,7 @@ When that command fails, the step shows its error and stops with exit 2.
 The Action passes each word of `sources`, `test` and `extra-args` to the CLI as typed (2.0, #406, #644).
 The CLI expands a glob in a source or in a `--test` value, and `**` matches every directory level.
 In 1.x, bash expanded it and `**` matched one level, so a 2.0 run can select more source files, and more or fewer test files.
+In 2.0, `**` does not enter a symlinked directory, so a run can also select fewer source files: pass that directory as its own source.
 More source files can give more mutants and another score, so check a `threshold` and a `baseline` after the move.
 A relative pattern is read from `working-directory`. A source pattern that matches no `.rb` file exits 2.
 A test pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns, names up to three such directories and counts the rest (issue #648): pass the directory or use `test/**/*_test.rb`.

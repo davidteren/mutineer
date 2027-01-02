@@ -1088,7 +1088,9 @@ class PairingTest < Minitest::Test
         # A matched folder gives its .rb files; lib/data.yml is not one.
         "lib/*" => %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb],
         # A folder and the files in it match, and each file counts once.
-        "lib/**/*" => %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb]
+        "lib/**/*" => %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb],
+        # `Dir.glob("**/", base: dir)` also returns "/", which is outside the head.
+        "lib/**/" => %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb]
       }.each do |pattern, files|
         assert_equal [files, [], { pattern => files.size }], expand_patterns(root, pattern), pattern
       end
@@ -1096,6 +1098,7 @@ class PairingTest < Minitest::Test
       assert_equal [%w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb], [], { absolute => 3 }],
                    expand_patterns(root, absolute)
       assert_equal %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb], expand_patterns(root, "lib", "lib/**/*.rb").first
+      assert_equal 6, expand_patterns(root, "**/").last["**/"]
     end
   end
 
@@ -1130,6 +1133,11 @@ class PairingTest < Minitest::Test
       got, out, = expand_patterns(root, "**/*.rb", "test/calc_test.rb")
       assert_includes got, "test/calc_test.rb"
       assert_equal ["test/deep/more_test.rb"], out
+    end
+    # A folder of the --test list is a test folder for a pattern too (#599).
+    with_tree("lib/a.rb", "tests/helper.rb") do |root|
+      assert_equal [["lib/a.rb"], ["tests/helper.rb"], { "**/*.rb" => 2 }],
+                   expand_patterns(root, "**/*.rb", tests: ["tests"])
     end
   end
 

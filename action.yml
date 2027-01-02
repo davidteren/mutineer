@@ -56,8 +56,8 @@ inputs:
       this baseline. Fail (exit 3) on an incomplete run.
       If `.mutineer.yml` sets `fail_fast: true`, pass `--no-fail-fast` in
       `extra-args`: mutineer 2.0 exits 2 for a baseline with fail-fast.
-      With JSON output, a gem that omits `baseline.incomplete` is rejected
-      with exit 2; upgrade the selected gem to verify the completeness gate.
+      With JSON output, a report with no true or false
+      `baseline.incomplete` stops the step with exit 2.
     required: false
     default: ""
   baseline-epsilon:
@@ -265,7 +265,7 @@ runs:
         # hide a 1.x gem.
         probe_version() {
           local out
-          out="$("$@" --version 2>/dev/null || echo 0)"
+          out="$("$@" --version 2>/dev/null)" || out=0
           ruby -e 'print(ARGV[0].scan(/\d+(?:\.[0-9A-Za-z]+)+/).last || "0")' -- "$out" 2>/dev/null || echo 0
         }
 
@@ -342,11 +342,13 @@ runs:
         # the trailing "." stops $( ) from dropping newlines that belong to the
         # value (a path can end in one).
         cli_setting() {
+          # The operators input replaces a bad `operators` key in
+          # .mutineer.yml, here as in the run.
+          local operator_args=()
+          [ -n "$OPERATORS" ] && operator_args=(--operators "$OPERATORS")
           # shellcheck disable=SC2086
-          CLI_VALUE="$("${runner[@]}" config "$@" $EXTRA_ARGS 2>/dev/null; status=$?; printf .; exit "$status")" || {
-            # shellcheck disable=SC2086
-            "${runner[@]}" config "$@" $EXTRA_ARGS >/dev/null || true
-            echo "::error::mutineer: 'mutineer config $1' failed, so the Action cannot check the output path. Fix the error that mutineer printed above this line (check extra-args and .mutineer.yml)."
+          CLI_VALUE="$("${runner[@]}" config "$@" "${operator_args[@]}" $EXTRA_ARGS; status=$?; printf .; exit "$status")" || {
+            echo "::error::mutineer: 'mutineer config $1' failed, so the Action cannot check the output path. Fix the error that mutineer printed above this line (check the inputs, extra-args and .mutineer.yml)."
             usage_exit
           }
           CLI_VALUE="${CLI_VALUE%.}"
@@ -465,15 +467,15 @@ runs:
         "${runner[@]}" "${args[@]}"
         code=$?
         set -e
-        # Older gems can pass a broken baseline run without reporting whether
-        # it was complete. Do not interpret the missing field as success.
+        # A report that does not say if the baseline run was complete is not a
+        # pass. Do not interpret the missing field as success.
         # Ruby is present even on self-hosted runners without jq.
         if [ "$FORMAT" = "json" ] && report_ok && ruby -rjson -e '
           doc = JSON.parse(File.read(ARGV[0]))
           baseline = doc["baseline"]
           exit(baseline.is_a?(Hash) && ![true, false].include?(baseline["incomplete"]) ? 0 : 1)
         ' "$TMP_REPORT"; then
-          echo "::error::mutineer: this gem did not report a boolean baseline.incomplete, so the action cannot verify the baseline completeness gate. Upgrade the Gemfile pin or the version input. The report is preserved."
+          echo "::error::mutineer: this gem did not report a boolean baseline.incomplete, so the action cannot verify the baseline completeness gate. The report is preserved."
           code=2
         fi
         # Deliver the caller's requested output file only from a written report,
@@ -506,8 +508,6 @@ runs:
             # full-run baseline, so the baseline line must not juxtapose the two
             # scores as if comparable; the report itself says so (summary.scoped).
             # The Unpaired line (#481) gives the facts of the human Unpaired line.
-            # A report from a CLI older than 1.9.0 has no unpaired_sources key, so
-            # it gets no line.
             # The Tests line (#553) says the run used only the paired tests. A
             # report with no tests_narrowed key gets no line.
             jq -r --arg code "$code" '
@@ -529,7 +529,7 @@ runs:
                  "",
                  ("Ran at load after tests: \(.summary.ran_at_load_tested) mutant(s) survived their tests before a load rule moved them to `ran_at_load`. They are not in the score, and each can hide a test gap. The JSON report marks them `tested: true` under `ran_at_load`. To get a verdict, run the method again with `--test-command` and `--only Class#method`. `--test-command` refuses a boot file (the `rails: true` input, `--rails`, `--boot`, or a `rails:` or `boot:` key in `.mutineer.yml`) and the redefine strategy (the `strategy: redefine` input or `--strategy redefine`), so leave those out of that run.")
                else empty end),
-              (if (.summary.unpaired_sources // 0) > 0 then
+              (if .summary.unpaired_sources > 0 then
                  "",
                  ("Unpaired: \(.summary.unpaired_mutants // 0) mutant(s)"
                   + (if (.summary.scoped // false) then " on changed lines" else "" end)
@@ -556,7 +556,7 @@ runs:
                            "; \((.baseline.unverified_survivors // []) | length) unverified survivor(s) (see baseline.unverified_survivors in the report)"
                          else "" end)
                        + (if (.baseline.incomplete | type) != "boolean" then
-                            "; completeness unavailable (upgrade the gem)"
+                            "; completeness unavailable"
                           else "" end)
                       + (if .baseline.regressed then
                            (if (.baseline.incomplete // false) then "; incomplete run (read no_verdict[] first)" else "" end) + ": REGRESSED."
