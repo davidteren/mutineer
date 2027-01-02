@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **The GitHub Action loads again.**
+  A comment in the Action's run script named the workspace with a template expression. GitHub read the whole script as an expression and rejected `action.yml` with "Exceeded max expression length 21000", so every workflow that used the Action failed before Mutineer ran. The comment now names `GITHUB_WORKSPACE` without the expression.
+
 ### Upgrade from 1.x
 
 1. On the last 1.x release, make each run free of the warnings that say
