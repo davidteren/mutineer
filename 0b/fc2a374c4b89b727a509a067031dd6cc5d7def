@@ -1,0 +1,29 @@
+.expectation-fit/decisions/github-action-and-ci.md
+  s_bc809fe0bb4043::t_9f7ee5d00e8337 6
+CHANGELOG.md
+  s_bc809fe0bb4043::t_c0907448418d90 69-70,105,291
+action.yml
+  s_bc809fe0bb4043::t_859bc9944c435f 339
+docs/cli.md
+  s_bc809fe0bb4043::t_a96f5a4491479d 106
+test/cli_test.rb
+  s_bc809fe0bb4043::t_a46d5acd346542 990,3666-3670
+test/fixtures/action_harness.sh
+  s_bc809fe0bb4043::t_54864a551bbd2a 622,624
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0bfc2a374c4b89b727a509a067031dd6cc5d7def",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
