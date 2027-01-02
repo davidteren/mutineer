@@ -5,7 +5,6 @@ All notable changes to this project are documented here. The format is based on
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-
 ### Upgrade from 1.x
 
 1. On the last 1.x release, make each run free of the warnings that say
@@ -539,6 +538,9 @@ All notable changes to this project are documented here. The format is based on
   a `def` line, as in a one-line method, was `survived`. That mutant is now `no_coverage`, unless another test
   covers its line, and the run names the source file. A class that boot code gave a constant is still not seen.
   The first run after the upgrade captures every test again.
+- **The GitHub Action loads again.**
+  A comment in the Action's run script named the workspace with a template expression. GitHub read the whole script as an expression and rejected `action.yml` with "Exceeded max expression length 21000", so every workflow that used the Action failed before Mutineer ran. The comment now names `GITHUB_WORKSPACE` without the expression.
+
 - **A string of only whitespace and an empty string no longer share a mutant id (#688).**
   `string_literal` empties `" "` and fills `""`. Both edits had the same id, so a `--baseline` run could
   pass with a new survivor, and an `ignore:` entry for one edit could hide the other. The ids now differ.
