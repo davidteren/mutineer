@@ -213,10 +213,10 @@ From [`action.yml`](https://github.com/davidteren/mutineer/blob/main/action.yml)
 | Input | Default | What it does |
 |-------|---------|--------------|
 | `sources` | required | Space-separated files, directories or globs. The CLI expands a glob, so `**` matches every directory level |
-| `test` | `""` | Test files, directories or globs. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml` with Mutineer 1.9.0 or later. A directory or a glob also needs mutineer 1.9.0 or later. The CLI expands a glob, so `**` matches every directory level |
+| `test` | `""` | Test files, directories or globs. Empty pairs by convention and applies any `tests:` map in `.mutineer.yml`. The CLI expands a glob, so `**` matches every directory level |
 | `since` | `""` | Git ref; PR base on `pull_request`; `none` scans all |
 | `threshold` | `""` | Fail below this score |
-| `baseline` | `""` | Saved `--format json` report. With a `format` other than `json`, the gem must be 2.0.0 or later (a 2.0.0 prerelease also passes); the action exits 2 for an older gem |
+| `baseline` | `""` | Saved `--format json` report |
 | `baseline-epsilon` | `""` | Allowed score drop; CLI default 0 |
 | `operators` | `""` | Comma-separated operators; empty uses Tier-1 (default set) |
 | `framework` | `""` | `minitest` or `rspec`; empty auto-detects |
@@ -237,21 +237,19 @@ with:
   sources: '**/*.rb'
 ```
 
-The `test` input accepts files and directories.
-A directory needs mutineer 1.9.0 or later.
-An older gem rejects a directory.
+The `@v2` Action runs only mutineer 2.x: 2.0.0 or later, and below 3.0.
 Without Bundler, the `version` input sets the gem version.
 With `use-bundler: "true"`, `Gemfile.lock` sets it.
-If a directory is rejected, check that version.
-
-The `@v2` Action runs only mutineer 2.x.
 An empty `version` installs the newest 2.x gem.
 A 1.x gem, from `version` or from the Gemfile, stops the step with exit 2, and the error names `davidteren/mutineer@v1`.
+A gem from 3.0 also stops the step with exit 2 (issue #568).
+A prerelease counts as its release: 2.0.0.rc1 runs and 3.0.0.rc1 stops.
 On a self-hosted runner, the Action pins the newest installed 2.x gem that fits `version` (issue #693).
-When it cannot pin, the plain command runs the newest installed gem, which can be a newer gem than `version` names.
-If that gem is a 1.x gem, the step stops: uninstall it from the runner, or set `use-bundler: "true"` with a Gemfile that pins a 2.x gem.
-When the Action cannot read the gem version, it warns and the step runs.
-One case stops instead: a run with a baseline and a `format` other than `json` exits 2, because that check needs a version it can read.
+When it cannot pin, the plain command runs the newest installed gem, and the same check applies to that gem.
+If that gem is outside 2.x, the step stops: uninstall it from the runner, or set `use-bundler: "true"` with a Gemfile that pins a 2.x gem.
+When the Action cannot read the gem version, the step shows the error of `mutineer --version` and stops with exit 2.
+With an `output`, the Action asks `mutineer config` for the baseline path, and for the cache directory when the folder of `output` does not exist.
+When that command fails, the step shows its error and stops with exit 2.
 
 The Action passes each word of `sources`, `test` and `extra-args` to the CLI as typed (2.0, #406, #644).
 The CLI expands a glob in a source or in a `--test` value, and `**` matches every directory level.
@@ -261,7 +259,6 @@ A relative pattern is read from `working-directory`. A source pattern that match
 A test pattern that matches a directory (`test/*`, `test/*/`) no longer runs the tests in that directory, because the CLI's glob keeps files only. The run warns, names up to three such directories and counts the rest (issue #648): pass the directory or use `test/**/*_test.rb`.
 No input brings the bash expansion back: write a narrower pattern when the count on stderr (`source pattern <glob>: N .rb files` or `--test <glob>: N test files`) is too high.
 A source pattern in `extra-args` follows the same rules. Another word with a pattern character, such as an `--only` value, reaches the CLI as written.
-A gem older than 1.9.0 has no glob for `--test` and exits 2 with `no such file` (issue #646).
 
 ## Reuse main's coverage map on pull requests
 

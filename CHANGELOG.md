@@ -94,6 +94,9 @@ All notable changes to this project are documented here. The format is based on
     the baseline run, or make a baseline for the job's own selection.
 14. A job that runs `mutineer matrix merge` must make each report with
     Mutineer 2.x. `matrix merge` refuses a report from 1.x with exit 2.
+15. A workflow on `@v2` stops with exit 2 when its gem is from 3.0. Keep the
+    `version` input empty or on 2.x. With `use-bundler: true`, pin a 2.x gem in
+    the Gemfile.
 
 ### Added
 
@@ -210,16 +213,19 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
-- **Breaking (Action): the v2 GitHub Action runs only mutineer 2.x (#633, #568).**
+- **Breaking (Action): the v2 GitHub Action runs only mutineer 2.x (#633, #568, #811).**
   Without `use-bundler`, a blank `version` installs the newest 2.x gem
   (`~> 2.0`). A gem below 2.0.0, from the `version` input or from the Gemfile
   (with `use-bundler: true`), stops the step with exit 2 and an error that
-  names `davidteren/mutineer@v1`. A 2.0 prerelease runs. On a self-hosted
+  names `davidteren/mutineer@v1`. A gem from 3.0 stops with exit 2 too. A 2.0
+  prerelease runs, and a 3.0 prerelease stops. On a self-hosted
   runner, the Action pins the newest installed 2.x gem that fits `version`
   (#693). When it cannot pin, the plain command runs the newest installed gem,
-  which can be a newer gem than `version` names. If that gem is a 1.x gem, the
+  and the same check applies to that gem. If that gem is outside 2.x, the
   step stops: uninstall it from the runner, or set `use-bundler: true` with a
-  Gemfile that pins a 2.x gem.
+  Gemfile that pins a 2.x gem. The step also stops with exit 2 when the Action
+  cannot read the gem version, or when `mutineer config` fails for a run with
+  an `output`. It shows the error that mutineer printed.
 - **Breaking: `mutineer matrix merge` reads 2.x reports only (#690).**
   A 1.x report exits 2, because its mutant ids have another format. The message says to run that job again
   with Mutineer 2.x. `mutineer matrix merge --version` now prints the version and exits 0. It exited 1.
