@@ -178,7 +178,7 @@ module Mutineer
       # @return [String, nil]
       def permanent_name(mod)
         name = Module.instance_method(:name).bind_call(mod)
-        name if name&.match?(/\A[[:upper:]][[:word:][:^ascii:]]*(::[[:upper:]][[:word:][:^ascii:]]*)*\z/)
+        name if name&.match?(/\A[[:upper:]][\w[:^ascii:]]*(::[[:upper:]][\w[:^ascii:]]*)*\z/)
       end
 
       # True when `path` is the source `real` names. Equal strings match
