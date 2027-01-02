@@ -844,8 +844,8 @@ module Mutineer
       threads = []
       boot_started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       begin
-        worker_count.times do
-          clients << DaemonClient.new(boot: boot_config(config, abs_tests, parallel: true),
+        worker_count.times do |n|
+          clients << DaemonClient.new(boot: boot_config(config, abs_tests, parallel: true, worker: n),
                                       app_root: config.project_root)
           clients.last.start
         end
@@ -1049,9 +1049,10 @@ module Mutineer
     #   enough: `--only` can select a method and leave no macro job.
     # @param mutant_sources [Array<String>, nil] the sources that hold a mutant
     #   of this run, under --since only (#594); nil when not known.
+    # @param worker [Integer] the daemon's 0-based worker number, for MUTINEER_WORKER (#616).
     # @return [Hash] the boot config shipped to the daemon.
     def self.boot_config(config, abs_tests, coverage: false, db_role: nil, parallel: false, macros: false,
-                         mutant_sources: nil)
+                         mutant_sources: nil, worker: 0)
       extra_dirs = JobPlan.extra_load_dirs(config)
       {
         project_root: config.project_root,
@@ -1078,6 +1079,7 @@ module Mutineer
         shared_databases: parallel ? config.shared_databases : [],
         # A parallel worker checks the databases its tests used (#337).
         parallel: parallel,
+        worker: worker,
         # Coverage narrowing. Only the map-building daemon starts Coverage
         # (before boot); worker daemons boot with it OFF (no wasted
         # instrumentation/memory across every mutant fork). `sources`/`tests` are the

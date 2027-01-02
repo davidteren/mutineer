@@ -53,6 +53,32 @@ class RunnerDaemonParallelTest < Minitest::Test
     assert_rspec_workers(4.times.map { |slot| "test-#{slot}.sqlite3" })
   end
 
+  # #616: each worker daemon knows its number before the app boots, and its
+  # tests see that number and the worker database that carries it.
+  def test_each_worker_daemon_and_its_tests_see_its_worker_number
+    skip "SQLite only" unless ENV["DB"].to_s.empty?
+
+    Dir.mktmpdir("mutineer-worker") do |dir|
+      log = File.join(dir, "worker.log")
+      at_boot = File.join(dir, "at_boot.rb")
+      File.write(at_boot, %(File.write(ENV.fetch("MUTINEER_WORKER_LOG"), "boot \#{Process.pid} \#{ENV['MUTINEER_WORKER']}\\n", mode: "a")\n))
+      config = config_for("route_probe_test.rb", 2)
+      config.require_paths = [at_boot]
+      capture_io do
+        with_env("MUTINEER_WORKER_LOG" => log, "MUTINEER_ROUTE_LOG" => File.join(dir, "route.log")) do
+          Mutineer::Runner.execute(config)
+        end
+      end
+      boots, tests = File.readlines(log).map(&:split).partition { |line| line.first == "boot" }
+      number = boots.to_h { |_, pid, worker| [pid, worker] }
+      # The database name tells a mutant fork from a coverage capture, which runs on the base database.
+      mutants = tests.select { |line| line.last.match?(/\Atest-\d+\.sqlite3\z/) }
+      assert_equal %w[0 1], mutants.map { |line| number.fetch(line[1]) }.uniq.sort
+      tests.each { |_, pid, worker, _| assert_equal number.fetch(pid), worker }
+      mutants.each { |_, _, worker, name| assert_equal "test-#{worker}.sqlite3", name }
+    end
+  end
+
   def test_strong_suite_jobs2_equals_jobs1_and_scores_100
     serial, parallel = assert_parallel_matches_serial("order_test.rb")
     assert_equal 100.0, parallel.mutation_score

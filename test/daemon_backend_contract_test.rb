@@ -248,6 +248,13 @@ class DaemonBackendContractTest < Minitest::Test
     assert_equal false, Mutineer::DaemonBackend.boot_config(config, [], coverage: true)[:parallel]
   end
 
+  def test_boot_config_carries_the_worker_number
+    config = Mutineer::Config.new(sources: [], tests: [], project_root: Dir.pwd, framework: "minitest")
+
+    assert_equal 0, Mutineer::DaemonBackend.boot_config(config, [])[:worker]
+    assert_equal 2, Mutineer::DaemonBackend.boot_config(config, [], worker: 2)[:worker]
+  end
+
   # #595: the report and the baseline reach the daemon's coverage map, so its
   # cache does not count them as changed project files. Both resolve against
   # the working directory, as Reporter and Baseline read them.

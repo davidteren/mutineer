@@ -3,6 +3,7 @@
 require_relative "result"
 require_relative "redaction"
 require_relative "isolation"
+require_relative "worker_env"
 
 module Mutineer
   # Fixed-size fork pool. `run` forks up to `size` children at once; each child
@@ -54,7 +55,7 @@ module Mutineer
     def run(items, stop_when: nil, on_result: nil, deadline: nil, label: nil)
       results  = Array.new(items.size)
       queue    = (0...items.size).to_a
-      running  = {} # pid => [index, read_io, buffer, start time]
+      running  = {} # pid => [index, read_io, buffer, start time, worker number]
       stopping = false
 
       until queue.empty? && running.empty?
@@ -86,8 +87,10 @@ module Mutineer
         rd, wr = IO.pipe
         rd.binmode # Marshal output is binary: keep the pipe byte-exact
         wr.binmode
+        slot = ((0...@size).to_a - running.values.map(&:last)).first
         begin
           pid = fork do
+            WorkerEnv.set(slot)
             payload =
               begin
                 rd.close
@@ -112,7 +115,7 @@ module Mutineer
           return
         end
         wr.close
-        running[pid] = [idx, rd, +"", now]
+        running[pid] = [idx, rd, +"", now, slot]
       end
     end
 

@@ -12,6 +12,7 @@ require_relative "output_filter"
 require_relative "child_cause"
 require_relative "source_bytes"
 require_relative "full_reload"
+require_relative "worker_env"
 
 module Mutineer
   # App-side daemon (persistent worker).
@@ -34,7 +35,8 @@ module Mutineer
   # Protocol (one JSON object per line, both directions):
   #   boot in  : {"cmd":"boot","project_root":"...","boot":"config/environment","require_paths":[...],
   #               "load_paths":["test"],"framework":"minitest","rails":true,"verbose":false,"db_role":"worker",
-  #               "parallel":true}
+  #               "parallel":true,"worker":1}
+  #              ("worker" is the daemon's 0-based number, for MUTINEER_WORKER, #616)
   #              ("parallel" is true for each worker daemon of a run with more than
   #               one worker: its mutant forks check the databases their tests used, #337)
   #              (db_role: "prepare" copies databases on the provision command, "worker"
@@ -234,6 +236,7 @@ module Mutineer
           $stdout = STDOUT
         end
         ENV["RAILS_ENV"] ||= "test" if cfg["rails"]
+        WorkerEnv.set(cfg.fetch("worker", 0))
         Array(cfg["load_paths"]).each { |d| $LOAD_PATH.unshift(File.expand_path(d)) }
         # Start Coverage BEFORE the app loads, so booted source lines are
         # instrumented. The map build (build_via_fork) forks this booted parent.
@@ -566,6 +569,7 @@ module Mutineer
         cause_rd, cause_wr = IO.pipe
         cause_wr.sync = true
         pid = fork do
+          WorkerEnv.set(worker)
           child = Process.pid
           cause_rd.close
           ChildCause.arm!(cause_wr, child)

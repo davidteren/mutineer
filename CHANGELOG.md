@@ -63,6 +63,8 @@ All notable changes to this project are documented here. The format is based on
    databases still gets a working run: one daemon worker on the test database
    itself, with a warning that names the grant (for PostgreSQL,
    `ALTER ROLE <role> CREATEDB`) that gives each worker its own copy.
+   Parallel workers share Redis, a search server and files. Mutineer does not
+   check them (#616): use `MUTINEER_WORKER` to separate the workers.
 9. With `--test-command`, each `load_path` entry must be a directory with no
    `:` in its path, or the run exits 2. Fix a mistyped path, or pass `-I`
    inside the test command for a path `RUBYLIB` cannot hold.
@@ -116,6 +118,9 @@ All notable changes to this project are documented here. The format is based on
   Stderr prints how many files each pattern matched. A pattern that matches no
   `.rb` file exits 2. Before, `run` exited 2 for a pattern alone, and skipped a
   pattern beside a good source with a `skipping` line. `migrate` exited 3. (#644)
+- **`MUTINEER_WORKER` (#616).** Each process that runs tests has its worker
+  number in this environment variable, from 0. Use it to give each parallel
+  worker its own Redis namespace or folder. See `docs/rails-setup.md`.
 - **`--strategy full_reload` for a Rails daemon run (#389, #479).** Opt-in.
   The default stays `reload`. It needs `--daemon` and Minitest, and an app
   on MRI Ruby 3.2 or later that can reload. Each daemon boots with class

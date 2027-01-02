@@ -86,6 +86,7 @@ Continue from the first report to a CI gate with the
 | `PARALLEL_WORKERS=1` | Set for every run. Overrides existing values with a message. Each mutant's Rails tests run in one process. |
 | `parallelize(workers:)` | Keep it in `test_helper.rb`. It does not start Rails workers during mutation runs. |
 | `parallelize_setup` | Hooks do not run. Rails' database hook shares this list and would select `<base>-<n>` instead of Mutineer's database. |
+| `MUTINEER_WORKER` | Set by Mutineer in each process that runs tests: `0` to one less than the number of workers. When the run has worker databases, it is the number in the worker database name. |
 | `DISABLE_SPRING=1` | Set for `--test-command`, preventing Spring from starting. |
 | Spring with `--daemon` | Does not start because Mutineer loads `config/environment` directly. |
 | Wrapper overrides | A wrapper can reset these variables. Its values win. |
@@ -96,6 +97,25 @@ Remove wrapper assignments to `PARALLEL_WORKERS`, or use `PARALLEL_WORKERS=${PAR
 # in a wrapper script your --test-command runs
 export PARALLEL_WORKERS="${PARALLEL_WORKERS:-4}"
 ```
+
+Parallel workers share every store that is not an Active Record database: Redis, a search server, files.
+Mutineer does not check them ([#616](https://github.com/davidteren/mutineer/issues/616)).
+Use `MUTINEER_WORKER` to give each worker its own key prefix or folder. Read it when a test runs, for example in a `setup` block:
+
+```ruby
+# test/test_helper.rb
+class ActiveSupport::TestCase
+  setup do
+    worker = ENV["MUTINEER_WORKER"]
+    MyApp.redis_namespace = "test-#{worker}" if worker # your app's own setting
+  end
+end
+```
+
+- Only Mutineer sets the variable. Under a plain `rails test` it is not set, so keep your `parallelize_setup` number for that case: Mutineer does not run those hooks.
+- On the daemon each worker boots its own app, so code that runs at boot sees the number of its worker.
+- A `--rails` run that stays in process has one worker, so the value is `0` there.
+- An in-process run with `--boot FILE` and no `--rails` can run parallel workers (`--jobs N`). It boots the app once, so code that runs at boot sees `0` in every worker there ([#616](https://github.com/davidteren/mutineer/issues/616)).
 
 Bootsnap checks file paths, sizes, and modification times in whole seconds, without reading matching files.
 In-process and `--daemon` runs use a new file per mutant, preventing cache collisions.
@@ -284,7 +304,7 @@ A database with `database_tasks: false` counts too. A replica does not.
 | `connects_to` in `ApplicationRecord` (the primary class) that names the config entry `ActiveRecord::Base` already uses (by default the first one under `test:` in `config/database.yml`) | Each worker keeps its own copy, also when a test loads the class first, and for a mutant of that file. |
 | On PostgreSQL and MySQL: `connects_to` in `ApplicationRecord` that names another config entry than that one (also another entry on the same database), first loaded in a test of a parallel run. On a SQLite primary with Rails 7.1 or later, a SQLite file entry that `shared_databases` does not list has its own worker copy, so it gets a verdict | The mutant scores `error`, and the cause says that `ActiveRecord::Base` left its worker database. Turn on eager load (#627). |
 | An inline SQLite connection in memory (`database: ":memory:"`) | Private to each process. Not counted. On Rails 7.0 with a SQLite primary, a memory URI (`file::memory:`) is refused like any `file:` name. A `:memory:` config in `config/database.yml` counts as a second database that no worker copies, so the run uses one worker. |
-| A database reached without Active Record | Not seen (#616). |
+| A database reached without Active Record | Not seen (#616). Use `MUTINEER_WORKER` to separate the workers ([see above](#rails-parallel-tests-spring-bootsnap-and-redis)). |
 
 In a worker, the entry of the primary database in `ActiveRecord::Base.configurations` names the worker's copy, as it does under Rails' own parallel tests.
 A second class that uses the same config with `connects_to` reads the copy too.
@@ -310,6 +330,7 @@ A connected pool counts even when a test did not open it, for example a pool con
 A replica of a shared database counts as that database.
 An `error` is never a false kill or survive, and it leaves the score.
 The check does not see a database reached without Active Record, such as a raw driver connection (#616).
+Use `MUTINEER_WORKER` to separate the workers ([see above](#rails-parallel-tests-spring-bootsnap-and-redis)).
 One worker shares nothing, so it skips the check.
 
 A parallel worker also checks, after each mutant, every connection pool its tests used.

@@ -18,6 +18,7 @@ The latest published version is on [RubyGems](https://rubygems.org/gems/mutineer
 | Mutant ids | `summary.id_format` `3` (published 1.8.0 reports `2`) | the same id for the same mutant |
 | Config keys | the `.mutineer.yml` keys below | the key and what a value means |
 | Action inputs | the `action.yml` inputs below | the input and its meaning |
+| Environment variable for tests | `MUTINEER_WORKER` | the name, and a value, read when a test runs, that is a number from 0 and is different for each worker that runs at the same time |
 
 A minor release may add a command, a flag, a key, an input, or a JSON key.
 It does not remove one or change what an existing one means.
