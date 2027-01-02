@@ -109,6 +109,7 @@ A mutant id contains 12 hex characters. Its hash uses:
 | Method | Qualified name |
 | Mutation | Operator, mutated code, and position among identical candidates in the method. A declined candidate keeps its position |
 | Duplicate method | Second and later same-named methods also include their position among same-named methods in the file; the first method's id stays unchanged. |
+| Macro call | Calls with the same name in one file share one count of identical candidates, and hold no position among same-named calls |
 
 Duplicate names can occur with two top-level `def index` definitions in separate DSL blocks.
 
@@ -121,6 +122,7 @@ A string of only whitespace and an empty string have different ids (#688).
 | Rename the method or its class | Ids change |
 | Add an identical mutant earlier in the method | Later identical mutants' ids change |
 | Add a same-named method earlier in the file | Affected methods' ids change |
+| Add a same-named macro call earlier in the file | Ids change only for the same whole call or the same option ([#833](https://github.com/davidteren/mutineer/issues/833)) |
 | Upgrade to a version where an operator starts or stops declining a swap | None from 2.0 |
 | Change the run directory | Relative paths can change ids |
 | Use sources outside the project root | Absolute paths make ids differ between machines |

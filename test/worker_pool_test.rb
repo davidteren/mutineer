@@ -99,9 +99,10 @@ class WorkerPoolTest < Minitest::Test
 
   # A store named after the number is private only when no two live children share it (#616).
   def test_children_alive_at_the_same_time_hold_different_numbers
-    results = Mutineer::WorkerPool.new(3).run(Array.new(3) { [] }) do
+    # One slow child, so the others reuse numbers while it lives.
+    results = Mutineer::WorkerPool.new(3).run([[0.6], *Array.new(5) { [0.1] }]) do |seconds|
       a = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      sleep 0.2
+      sleep seconds
       b = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       Mutineer::Result.skipped("#{ENV['MUTINEER_WORKER']} #{a} #{b}")
     end

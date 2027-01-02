@@ -86,7 +86,7 @@ Continue from the first report to a CI gate with the
 | `PARALLEL_WORKERS=1` | Set for every run. Overrides existing values with a message. Each mutant's Rails tests run in one process. |
 | `parallelize(workers:)` | Keep it in `test_helper.rb`. It does not start Rails workers during mutation runs. |
 | `parallelize_setup` | Hooks do not run. Rails' database hook shares this list and would select `<base>-<n>` instead of Mutineer's database. |
-| `MUTINEER_WORKER` | Set by Mutineer in each process that runs tests: `0` to one less than the number of workers. When the run has worker databases, it is the number in the worker database name. |
+| `MUTINEER_WORKER` | Set by Mutineer in each process that runs tests: `0` to one less than the number of workers. When the run has worker databases, it is the number in the worker database name. Two runs at the same time use the same numbers. |
 | `DISABLE_SPRING=1` | Set for `--test-command`, preventing Spring from starting. |
 | Spring with `--daemon` | Does not start because Mutineer loads `config/environment` directly. |
 | Wrapper overrides | A wrapper can reset these variables. Its values win. |

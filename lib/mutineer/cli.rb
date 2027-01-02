@@ -837,7 +837,7 @@ module Mutineer
         exit 2
       end
       floor = DaemonBackend::DEFAULT_TIMEOUT
-      if config.explicit?(:timeout) && !config.capture_only && config.timeout < floor
+      if config.explicit?(:timeout) && !config.capture_only && !config.dry_run && config.timeout < floor
         warn "[mutineer] #{config.origin(:timeout)} is #{config.timeout}, but the daemon uses at least " \
              "#{floor} seconds for each mutant. Set #{floor} or more, or remove it."
       end

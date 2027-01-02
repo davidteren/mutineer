@@ -114,7 +114,14 @@ class CliDaemonTest < Minitest::Test
     refute_includes err, "--timeout"
   end
 
-  # A capture-only run runs no mutant, so the floor does not matter.
+  # A dry run runs no mutant, so the floor does not matter.
+  def test_dry_daemon_run_prints_no_floor_warning
+    _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--dry-run", "--timeout", "10")
+    assert_includes err, "no such file: x.rb", "the run got past the daemon checks"
+    refute_includes err, "the daemon uses at least"
+  end
+
+  # A capture-only run runs no mutant either.
   def test_capture_only_daemon_run_prints_no_floor_warning
     _, err, = mutineer("run", "x.rb", "--test", "t.rb", "--daemon", "--rails", "--capture-only", "--timeout", "10")
     assert_includes err, "--timeout has no effect with --capture-only"
