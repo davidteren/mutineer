@@ -3591,6 +3591,89 @@ class CliTest < Minitest::Test
     end
   end
 
+  # --- #644: a source can be a quoted glob --------------------------------
+
+  def with_pattern_project
+    with_calc_gem("lib", "test/calc_test.rb") do |proj|
+      FileUtils.mkdir_p([File.join(proj, "lib/deep/er"), File.join(proj, "bin")])
+      File.write(File.join(proj, "lib/deep/er/more.rb"), "class More\n  def sub(a, b) = a - b\nend\n")
+      File.write(File.join(proj, "bin/tool"), "#!/bin/sh\n")
+      yield proj
+    end
+  end
+
+  def test_a_quoted_source_glob_selects_files_at_every_depth
+    with_pattern_project do |proj|
+      out, err, status = mutineer("run", "lib/**/*.rb", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes out, "lib/calc.rb"
+      assert_includes out, "lib/deep/er/more.rb"
+      assert_includes err.lines, "[mutineer] source pattern lib/**/*.rb: 2 .rb files\n"
+
+      _out, err, status = mutineer("run", "lib/*.rb", "--dry-run", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err.lines, "[mutineer] source pattern lib/*.rb: 1 .rb file\n"
+    end
+  end
+
+  def test_a_source_glob_with_no_rb_file_exits_2
+    with_pattern_project do |proj|
+      root = File.realpath(proj)
+      no_match = lambda do |pattern|
+        "mutineer: source pattern #{pattern} matched no .rb files. A relative pattern is read from #{root}: " \
+          "check it, or pass the files or the directory\n"
+      end
+      [["nope/*.rb"], ["lib/calc.rb", "nope/*.rb"], ["bin/*", "--dry-run"],
+       ["lib/calc.rb", "nope/*.rb", "app/**/*.rb", "--dry-run"]].each do |args|
+        out, err, status = mutineer("run", *args, chdir: root)
+        assert_equal 2, status.exitstatus, err
+        assert_empty out
+        patterns = args.grep(/\*/)
+        assert_equal patterns.map(&no_match), err.lines.grep(/source pattern/), args.inspect
+      end
+
+      absolute = File.join(root, "nope/*.rb")
+      _out, err, status = mutineer("run", absolute, chdir: root)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err.lines, "mutineer: source pattern #{absolute} matched no .rb files. " \
+                                 "Check it, or pass the files or the directory\n"
+
+      _out, err, status = mutineer("run", "lib/nope.rb", "--dry-run", chdir: root)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "no such file: lib/nope.rb"
+    end
+  end
+
+  def test_migrate_reads_a_source_glob
+    with_pattern_project do |proj|
+      File.write(File.join(proj, ".mutineer.yml"), "operators: [arithmetic]\n")
+      _out, err, status = mutineer("migrate", "--dry-run", "lib/**/*.rb", chdir: proj)
+      assert_equal 0, status.exitstatus, err
+      assert_includes err, "[mutineer] source pattern lib/**/*.rb: 2 .rb files"
+      _out, err, status = mutineer("migrate", "--dry-run", "lib/calc.rb", "nope/*.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "source pattern nope/*.rb matched no .rb files"
+    end
+  end
+
+  def test_a_source_glob_leaves_out_the_test_list
+    with_calc_gem("lib", "lib/calc_test.rb") do |proj|
+      files, err = json_sources("run", "lib/**/*.rb", "--test", "lib/calc_test.rb", chdir: proj)
+      assert_equal ["lib/calc.rb"], files
+      assert_includes err, "source pattern lib/**/*.rb: 2 .rb files"
+      assert_includes err, "[mutineer] folder sources: left out 1 file, such as lib/calc_test.rb"
+
+      _out, err, status = mutineer("run", "lib/*[t].rb", "--test", "lib/calc_test.rb", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_operator err.index("[mutineer] folder sources: left out 1 file"), :<, err.index("run requires at least one source file"), err
+    end
+    with_pattern_project do |proj|
+      _out, err, status = mutineer("run", "test/**/*_test.rb", "--test", "test", chdir: proj)
+      assert_equal 2, status.exitstatus, err
+      assert_includes err, "looks like a test file, not a source"
+    end
+  end
+
   def test_a_typed_file_wins_over_the_same_file_from_a_directory
     with_test_expand_project do |proj|
       config = config_resolved_by_cli(proj, "run", "lib", "--test", "./test/calc_test.rb", "--test", "test")

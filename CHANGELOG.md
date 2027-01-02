@@ -66,8 +66,7 @@ All notable changes to this project are documented here. The format is based on
 10. Action users: the CLI now expands a `test` glob. `**` matches every
     directory level, and a pattern that matches a directory no longer runs
     the tests in it (the run warns and names up to three such directories). Check the test count on stderr (`--test <glob>: N test
-    files`), and pass a directory or a narrower pattern when it is wrong. A
-    source pattern in `extra-args` exits 2: pass the files or the directory.
+    files`), and pass a directory or a narrower pattern when it is wrong.
 11. A `--since` run with no `--threshold` above 0 and no `--baseline` now runs only
     the tests paired with the changed sources. A mutant that only another
     test kills can show as `survived` or `no_coverage`. Pass
@@ -89,6 +88,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- A source of `mutineer run` and `mutineer migrate` can be a quoted glob, such
+  as `'lib/**/*.rb'`. `**` matches every directory level. A pattern keeps only
+  `.rb` files, and in `run` it leaves out test files as a folder source does.
+  Stderr prints how many files each pattern matched. A pattern that matches no
+  `.rb` file exits 2. Before, every source pattern exited 2. (#644)
 - **`--strategy full_reload` for a Rails daemon run (#389, #479).** Opt-in.
   The default stays `reload`. It needs `--daemon` and Minitest, and an app
   on MRI Ruby 3.2 or later that can reload. Each daemon boots with class

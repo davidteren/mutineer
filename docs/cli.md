@@ -94,6 +94,19 @@ Exit codes: [README](https://github.com/davidteren/mutineer#exit-codes).
 Mutineer searches upwards for the nearest `.mutineer.yml`.
 Pass sources as positional arguments and tests with `--test`.
 
+A source of `run` or `migrate` is a file, a directory or a glob pattern. Quote a pattern in a shell, so that Mutineer expands it and not the shell:
+
+```sh
+mutineer run 'lib/**/*.rb'
+```
+
+- `**` matches every directory level. A relative pattern is read from the directory you run `mutineer` in.
+- A path that exists is never a pattern, also when its name holds `[` or `{`.
+- A pattern keeps only files that end in `.rb`. A matched directory gives the `.rb` files below it. A `--test` glob differs: it keeps files only, and it skips a matched directory ([#648](https://github.com/davidteren/mutineer/issues/648)).
+- In `run`, a pattern leaves out test files as a folder source does: a file in a test folder, and a file of the `--test` list. A file that you type is kept. See [CI](ci.md) for the full rule.
+- Stderr prints one line for each pattern, such as `[mutineer] source pattern lib/**/*.rb: 12 .rb files`. The count is before test files are left out and before `--since`.
+- A pattern that matches no `.rb` file exits 2, also beside a valid source and under `--dry-run`.
+
 | Key | Value and purpose |
 |-----|-------------------|
 | `operators` | Operator name or list; defaults to Tier-1 |

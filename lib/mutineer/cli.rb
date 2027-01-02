@@ -51,7 +51,9 @@ module Mutineer
 
       Commands:
         run [options] <source...> [--test <test>...]
-                                                     Mutate, run, and report
+                                                     Mutate, run, and report.
+                                                     A source is a file, a directory
+                                                     or a quoted glob.
         run --dry-run [options] <source...>          Print candidate mutations only
         triage REPORT.json --reason TEXT
             (--id ID ... | --all)                    Print ignore: entries for
@@ -275,9 +277,12 @@ module Mutineer
         # project becomes its root-relative path (#104). Test inference (when --test is omitted) happens in validate!.
         # A test folder below a typed folder, and a file of an explicit --test
         # list, is not a source (#554).
+        # A quoted glob is the folder source of its literal head, narrowed to its matches (#644).
         left_out = []
+        globs = {}
         config.sources = Pairing.expand_sources(argv[1..], project_root: config.project_root,
-                                                          left_out: left_out, tests: given_tests)
+                                                          left_out: left_out, tests: given_tests, globs: globs)
+        report_source_patterns!(globs, config.project_root)
         in_test_folders = left_out.size
         if config.explicit?(:tests)
           # Real paths, so a symlink or another spelling of a test file still matches.
@@ -323,7 +328,9 @@ module Mutineer
           exit 2
         end
         check_typed_paths!(argv[1..], config.project_root)
-        config.sources = Pairing.expand_sources(argv[1..], project_root: config.project_root)
+        globs = {}
+        config.sources = Pairing.expand_sources(argv[1..], project_root: config.project_root, globs: globs)
+        report_source_patterns!(globs, config.project_root)
         migrate(config, file_path)
       when "config"
         print_setting(config, argv[1])
@@ -1122,6 +1129,30 @@ module Mutineer
     rescue ArgumentError => e
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2
+    end
+
+    # Prints how many files each source pattern matched, or exits 2 when one
+    # matched none (#644). {validate_paths!} cannot see that case: an empty
+    # pattern leaves no source behind.
+    #
+    # @api private
+    # @param globs [Hash{String => Integer}] `.rb` files matched, by pattern.
+    # @param project_root [String] the project root.
+    # @return [void]
+    def self.report_source_patterns!(globs, project_root)
+      unmatched = globs.select { |_, count| count.zero? }.keys
+      unmatched.each do |pattern|
+        # `~` resolves to a home folder, as in a typed path.
+        relative = !File.absolute_path?(pattern) && !pattern.start_with?("~")
+        from = " A relative pattern is read from #{File.expand_path(project_root)}: check it," if relative
+        warn "mutineer: source pattern #{pattern} matched no .rb files.#{from || ' Check it,'} " \
+             "or pass the files or the directory"
+      end
+      exit 2 if unmatched.any?
+
+      globs.each do |pattern, count|
+        warn "[mutineer] source pattern #{pattern}: #{count} .rb #{count == 1 ? 'file' : 'files'}"
+      end
     end
 
     # Expand each typed --test value before a run. A blank value exits 2.

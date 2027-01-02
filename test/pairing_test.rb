@@ -1064,6 +1064,84 @@ class PairingTest < Minitest::Test
 
   def packs_fixture = File.expand_path("fixtures/packs_layout", __dir__)
 
+  # --- #644: a source pattern ---------------------------------------------
+
+  PATTERN_TREE = %w[lib/calc.rb lib/calm.rb lib/data.yml lib/deep/er/more.rb app/user.rb
+                    test/calc_test.rb test/deep/more_test.rb].freeze
+
+  # The sources of the patterns, the files left out, and the count by pattern.
+  def expand_patterns(root, *args, **options)
+    out = []
+    globs = {}
+    got = Mutineer::Pairing.expand_sources(args, project_root: root, left_out: out, globs: globs, **options)
+    [got, out, globs]
+  end
+
+  def test_a_source_pattern_matches_every_depth_sorted_and_relative
+    with_tree(*PATTERN_TREE) do |root|
+      {
+        "lib/**/*.rb" => %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb],
+        "./lib/**/*.rb" => %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb],
+        "lib/cal?.rb" => %w[lib/calc.rb lib/calm.rb],
+        "lib/cal[c].rb" => %w[lib/calc.rb],
+        "{lib,app}/**/{more,user}.rb" => %w[app/user.rb lib/deep/er/more.rb],
+        # A matched folder gives its .rb files; lib/data.yml is not one.
+        "lib/*" => %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb],
+        # A folder and the files in it match, and each file counts once.
+        "lib/**/*" => %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb]
+      }.each do |pattern, files|
+        assert_equal [files, [], { pattern => files.size }], expand_patterns(root, pattern), pattern
+      end
+      absolute = File.join(root, "lib/**/*.rb")
+      assert_equal [%w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb], [], { absolute => 3 }],
+                   expand_patterns(root, absolute)
+      assert_equal %w[lib/calc.rb lib/calm.rb lib/deep/er/more.rb], expand_patterns(root, "lib", "lib/**/*.rb").first
+    end
+  end
+
+  def test_a_source_pattern_outside_the_root_gives_the_paths_its_folder_gives
+    with_tree("proj/lib/a.rb", "gem/lib/b.rb", "gem/test/b_test.rb") do |dir|
+      root = File.join(dir, "proj")
+      folder = []
+      files = Mutineer::Pairing.expand_sources(["../gem"], project_root: root, left_out: folder)
+      assert_equal 1, files.size
+      assert_equal [files, folder, { "../gem/**/*.rb" => 2 }], expand_patterns(root, "../gem/**/*.rb")
+    end
+  end
+
+  def test_an_existing_path_with_a_mark_in_its_name_is_not_a_pattern
+    with_tree("lib/a[b].rb", "lib/ab.rb", "lib/c[d]/x.rb", "lib/cd/y.rb") do |root|
+      assert_equal [["lib/a[b].rb"], [], {}], expand_patterns(root, "lib/a[b].rb")
+      assert_equal [["lib/c[d]/x.rb"], [], {}], expand_patterns(root, "lib/c[d]")
+    end
+  end
+
+  def test_a_source_pattern_follows_the_test_folder_rule_of_its_literal_head
+    with_tree(*PATTERN_TREE) do |root|
+      tests = %w[test/calc_test.rb test/deep/more_test.rb]
+      sources = %w[app/user.rb lib/calc.rb lib/calm.rb lib/deep/er/more.rb]
+      # `*` matches the folder test, but its head is the root.
+      ["**/*.rb", "*"].each do |pattern|
+        assert_equal [sources, tests, { pattern => 6 }], expand_patterns(root, pattern), pattern
+      end
+      assert_equal [tests, [], { "test/**/*.rb" => 2 }], expand_patterns(root, "test/**/*.rb")
+      assert_equal (sources + tests).sort, Mutineer::Pairing.expand_sources(["**/*.rb"], project_root: root)
+      # A typed file stays when a pattern leaves it out.
+      got, out, = expand_patterns(root, "**/*.rb", "test/calc_test.rb")
+      assert_includes got, "test/calc_test.rb"
+      assert_equal ["test/deep/more_test.rb"], out
+    end
+  end
+
+  def test_a_source_pattern_with_no_rb_file_counts_zero
+    with_tree("lib/data.yml", "bin/tool") do |root|
+      ["lib/*", "bin/*", "nope/**/*.rb"].each do |pattern|
+        assert_equal [[], [], { pattern => 0 }], expand_patterns(root, pattern), pattern
+      end
+      assert_equal [["lib/nope.rb"], [], {}], expand_patterns(root, "lib/nope.rb")
+    end
+  end
+
   # AE6, AE8, AE14, AE16 on the repository fixture.
   def test_expand_sources_leaves_out_a_pack_test_folder_only_with_left_out
     root = packs_fixture

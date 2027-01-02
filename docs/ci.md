@@ -94,6 +94,8 @@ For a folder outside the project root, the folder rules start at the typed folde
 
 This is the same with and without `--test-command`. Stderr then prints one line with the count and only the first left-out path, such as `[mutineer] folder sources: left out 1 file, such as packs/catalog/test/models/item_test.rb (...)`. The other paths are counted but not named (#706). To keep the files of a left-out test folder as sources, type that folder too. A file of the `--test` list that a folder source yields is always left out.
 
+A source pattern, such as `'lib/**/*.rb'`, follows the same rules (#644). They start at its literal head: the leading folders of the pattern with no `*`, `?`, `[` or `{`. So `mutineer run '**/*.rb'` leaves out the top-level `test/` as `mutineer run .` does, and `mutineer run 'test/**/*.rb'` with no `--test` keeps its files, as typing `test` does. The files that a pattern leaves out are counted on the same `[mutineer] folder sources: left out` line.
+
 Any other test file in a folder source is still read as a source (#705). Examples: a test beside its source, a test folder inside `lib/` that the list does not name, or `tests/` with `--test '**/*_test.rb'`, because that glob names no folder. Pack roots other than `packs/` need a `tests:` map (#554).
 
 A source with no paired test is skipped. The report counts its mutants. If that count fails, `unpaired_sources[].mutants` is `null` in JSON. These mutants are excluded from the score. They join the unrun-share warning unless `--fail-fast` is set.
