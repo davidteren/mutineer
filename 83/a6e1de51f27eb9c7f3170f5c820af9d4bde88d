@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_bc809fe0bb4043::t_68c3f219ff469d 45-47,363-365
+STABILITY.md
+  s_bc809fe0bb4043::t_7f333bc43fd921 14,60-61,254
+test/cli_daemon_test.rb
+  s_bc809fe0bb4043::t_e54805e4fdaedc 111,123,128-140,142
+test/docs_contract_test.rb
+  s_bc809fe0bb4043::t_6cd25556c473c8 182-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83a6e1de51f27eb9c7f3170f5c820af9d4bde88d",
+  "prompts": {},
+  "sessions": {
+    "s_bc809fe0bb4043": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dbf36048-954d-4a15-a980-72672fd6e004",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
