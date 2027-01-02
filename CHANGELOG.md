@@ -101,6 +101,9 @@ All notable changes to this project are documented here. The format is based on
     the Gemfile. The step also stops with exit 2 when the Action cannot read
     the gem version, and when an `output` is set and `mutineer config` fails:
     fix the error that the log shows.
+16. If a script, a CI job or the Action input `strategy` uses `7a` or `7b`,
+    write `reload` for `7a` and `redefine` for `7b`. The old names stop the
+    run with exit 2.
 
 ### Added
 
@@ -234,6 +237,9 @@ All notable changes to this project are documented here. The format is based on
 - **Breaking: `mutineer matrix merge` reads 2.x reports only (#690).**
   A 1.x report exits 2, because its mutant ids have another format. The message says to run that job again
   with Mutineer 2.x. `mutineer matrix merge --version` now prints the version and exits 0. It exited 1.
+- **Breaking: the strategy names `7a` and `7b` are removed.** `--strategy 7a`,
+  `--strategy 7b` and the same values of the Action input `strategy` now stop
+  with exit 2. Write `reload` for `7a` and `redefine` for `7b`.
 - **Docs name `--strategy full_reload` for a mutant in a block that a class macro of another file stored (#507).**
   A daemon run with that strategy builds the calling class again, so the mutant gets a verdict.
   A mutant on a line that runs only at load stays `ran_at_load` (#669).

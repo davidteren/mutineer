@@ -243,7 +243,7 @@ module Mutineer
       result.with(kills: Kills.new(killed_by: report.killed, ran: report.ran, complete: complete))
     end
 
-    # Strategy 7a (default): write the whole mutated file and `load` it, which
+    # The `reload` strategy: write the whole mutated file and `load` it, which
     # reopens its classes and redefines every method in place. Re-runs file-
     # level side effects. Child-only — mutates the loaded program.
     #
@@ -360,7 +360,7 @@ module Mutineer
       raise "surgical snippet failed to reparse" if Parser.invalid?(wrapped)
 
       # Preserve original visibility — class/module bodies define methods
-      # public, but 7a's `load` would re-apply the file's private/protected
+      # public, but `reload`'s `load` would re-apply the file's private/protected
       # (C2).
       owner  = subject.namespace.empty? ? Object : Object.const_get(subject.namespace.join("::"))
       target = subject.singleton ? owner.singleton_class : owner

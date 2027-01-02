@@ -795,7 +795,7 @@ class CliTest < Minitest::Test
   def test_unknown_strategy_exits_two
     _, err, status = mutineer("run", "x.rb", "--strategy", "bogus")
     assert_equal 2, status.exitstatus
-    assert_includes err, %(unknown strategy "bogus")
+    assert_includes err, %(unknown strategy "bogus". Expected: reload, redefine, full_reload)
   end
 
   def test_unknown_framework_exits_two
@@ -2143,7 +2143,7 @@ class CliTest < Minitest::Test
   def test_strategy_surgical_smoke
     with_project do |proj|
       _, _, status = mutineer("run", "calculator.rb", "--test", "calculator_strong_test.rb",
-                              "--strategy", "7b", chdir: proj)
+                              "--strategy", "redefine", chdir: proj)
       assert_equal 0, status.exitstatus
     end
   end

@@ -4,7 +4,7 @@ require_relative "test_helper"
 require "tmpdir"
 
 # Acceptance gates that exercise the full Phase-B pipeline: --jobs determinism
-# (R4) and 7a/7b verdict parity (R19/U6).
+# (R4) and reload/redefine verdict parity (R19/U6).
 class ParallelStrategyTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
 
@@ -50,7 +50,7 @@ class ParallelStrategyTest < Minitest::Test
   # C2 proof: a MULTI-STATEMENT, NAMESPACED method run end-to-end under BOTH
   # strategies must yield IDENTICAL survivor sets. The surviving mutation
   # (`base * RATE` -> `/`) references an UNQUALIFIED enclosing-namespace constant,
-  # which the old 7b turned into a NameError (a different verdict). It also proves
+  # which the old redefine turned into a NameError (a different verdict). It also proves
   # statement_removal generates a mutation here (the body has >=2 statements).
   def test_namespaced_multistatement_redefine_equals_reload
     a = run_namespaced(strategy: "reload")
