@@ -1112,6 +1112,22 @@ class PairingTest < Minitest::Test
     end
   end
 
+  def test_a_brace_part_outside_the_head_of_a_source_pattern_is_read_on_its_own
+    with_tree("proj/lib/a.rb", "proj/app/c.rb", "proj/test/a_test.rb", "gem/lib/b.rb", "gem/test/b_test.rb") do |dir|
+      root = File.join(dir, "proj")
+      gem_files, gem_tests = expand_patterns(root, "../gem/**/*.rb")
+      assert_equal [1, 1], [gem_files.size, gem_tests.size]
+      assert_equal [["lib/a.rb", *gem_files], gem_tests, { "{lib,../gem}/**/*.rb" => 3 }],
+                   expand_patterns(root, "{lib,../gem}/**/*.rb")
+
+      absolute = "{#{root}/lib,app}/*.rb"
+      assert_equal [%w[app/c.rb lib/a.rb], [], { absolute => 2 }], expand_patterns(root, absolute)
+      # A part below the head keeps the head as its boundary.
+      assert_equal [%w[lib/a.rb], %w[test/a_test.rb], { "{lib,test}/**/*.rb" => 2 }],
+                   expand_patterns(root, "{lib,test}/**/*.rb")
+    end
+  end
+
   def test_a_source_pattern_reads_an_escape_in_its_literal_head_as_a_glob_does
     with_tree("my lib/a.rb", "my lib/c[d]/x.rb") do |root|
       { "my\\ lib/*.rb" => ["my lib/a.rb"],

@@ -85,9 +85,11 @@ module Mutineer
                    end
           folder_sources(abs, listed, root, roots, tests, folders, left_out && dropped)
         elsif !File.exist?(abs) && arg.match?(TEST_GLOB_MARK)
-          head, listed = source_pattern_files(arg, root)
-          globs[arg] = listed.size if globs
-          listed.empty? ? [] : folder_sources(head, listed, root, roots, tests, folders, left_out && dropped)
+          found = source_pattern_files(arg, root).reject { |_, listed| listed.empty? }
+          globs[arg] = found.values.flatten.uniq.size if globs
+          found.flat_map do |head, listed|
+            folder_sources(head, listed, root, roots, tests, folders, left_out && dropped)
+          end
         else
           # `..` resolves as text, as FileSwap and the daemon already read it.
           path = (existing_relative(abs, roots) if File.exist?(abs)) || arg
@@ -153,27 +155,45 @@ module Mutineer
       end
     end
 
-    # The `.rb` files a source pattern matches (#644). A matched directory
-    # gives its `**/*.rb` files. The pattern is read from its literal head, so
-    # `~` and `..` there resolve as they do in a typed path.
+    # The `.rb` files a source pattern matches (#644), by the folder that is
+    # their boundary in {folder_sources}. That is the literal head of the
+    # pattern, or the head of a brace part that lies outside it, as in
+    # `{lib,../gem}/**/*.rb`. A matched directory gives its `**/*.rb` files.
     #
     # @api private
     # @param pattern [String] glob as typed.
     # @param root [String] expanded project root.
-    # @return [Array(String, Array<String>)] the absolute head folder, and the distinct absolute file paths.
+    # @return [Hash{String => Array<String>}] absolute head folder to its distinct absolute file paths.
     def source_pattern_files(pattern, root)
-      parts = pattern.split("/", -1)
-      head = parts.take_while { |part| !part.match?(TEST_GLOB_MARK) }
-      # The empty last part keeps `/` for a pattern such as `/*.rb`. A backslash escapes here too (`my\ lib/*.rb`).
-      dir = File.expand_path(File.join(*head, "").gsub(/\\(.)/, '\1'), root)
-      # The head is part of the glob, not `base:`. `Dir.glob("**/", base: dir)` also returns "/", the whole disk.
-      files = fs_glob(File.join(glob_literal(dir), parts.drop(head.size).join("/"))).flat_map do |match|
-        full = File.absolute_path(match, dir)
-        next [full] unless File.directory?(full)
+      head, = split_source_pattern(pattern, root)
+      brace_alternatives(pattern).each_with_object({}) do |alternative, found|
+        dir, rest = split_source_pattern(alternative, root)
+        # The head is part of the glob, not `base:`. `Dir.glob("**/", base: dir)` also returns "/", the whole disk.
+        files = fs_glob(File.join(glob_literal(dir), rest)).flat_map do |match|
+          full = File.absolute_path(match, dir)
+          next [full] unless File.directory?(full)
 
-        fs_glob("**/*.rb", base: full).map { |file| File.join(full, file) }
+          fs_glob("**/*.rb", base: full).map { |file| File.join(full, file) }
+        end
+        files.select! { |file| file.end_with?(".rb") && File.file?(file) }
+        below = dir == head || FsPath.bytes_start_with?(dir, "#{head.chomp('/')}/")
+        (found[below ? head : dir] ||= []).concat(files).uniq!
       end
-      [dir, files.uniq.select { |file| file.end_with?(".rb") && File.file?(file) }]
+    end
+
+    # A source pattern as its literal head folder and the rest. The last part
+    # is never in the head, so `lib/a.rb` from `lib/{a,b}.rb` has the head
+    # `lib`. `~`, `..` and a backslash escape in the head resolve.
+    #
+    # @api private
+    # @param pattern [String] glob as typed, or one part of its braces.
+    # @param root [String] expanded project root.
+    # @return [Array(String, String)] the absolute head folder, and the glob below it.
+    def split_source_pattern(pattern, root)
+      parts = pattern.split("/", -1)
+      head = parts[0...-1].take_while { |part| !part.match?(TEST_GLOB_MARK) }
+      # The empty last part keeps `/` for a pattern such as `/*.rb`.
+      [File.expand_path(File.join(*head, "").gsub(/\\(.)/, '\1'), root), parts.drop(head.size).join("/")]
     end
 
     # Folder names that mark a test folder when a `--test` path goes through
