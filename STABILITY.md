@@ -239,7 +239,7 @@ Issue #284 is the gate for the 2.0 release.
   In 2.0 a JSON report with a baseline and no boolean `baseline.incomplete` exits 2.
 - **The Action major follows the gem major.** 1.12.0 stops.
   From 1.12.0, the `@v1` Action runs only mutineer 1.x. A 2.x gem stops the step with exit 2 (#633).
-  In 2.0 the `@v2` Action installs the newest 2.x gem when `version` is blank, and a gem below 2.0.0 or from 3.0 stops the step with exit 2 (#633, #568). A 2.0.0 prerelease passes, and a 3.0.0 prerelease stops. Built on `integration/v2.0`.
+  In 2.0 the `@v2` Action installs the newest 2.x gem when `version` is blank, and a gem below 2.0.0 or from 3.0 stops the step with exit 2 (#633, #568). A 2.0.0 prerelease passes, and a 3.0.0 prerelease stops. A gem version that the Action cannot read stops the step with exit 2. With an `output`, a failed `mutineer config` also stops it with exit 2. Built on `integration/v2.0`.
 - **`--strategy` accepts `full_reload`.** The default daemon strategy stays `reload`. `full_reload` is opt-in, daemon and Minitest only, and reloads the Rails app for each mutant. No config-file key changes.
 - **Parallel `--rails` by default, with the `reload` strategy.** 1.8.0 warns. Built on `integration/v2.0`.
   In 1.x `--rails` without `--daemon` is serial and uses `redefine`, and a Minitest `--rails` run with no `daemon` value prints a notice.

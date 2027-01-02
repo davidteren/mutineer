@@ -98,7 +98,9 @@ All notable changes to this project are documented here. The format is based on
     Mutineer 2.x. `matrix merge` refuses a report from 1.x with exit 2.
 15. A workflow on `@v2` stops with exit 2 when its gem is from 3.0. Keep the
     `version` input empty or on 2.x. With `use-bundler: true`, pin a 2.x gem in
-    the Gemfile.
+    the Gemfile. The step also stops with exit 2 when the Action cannot read
+    the gem version, and when an `output` is set and `mutineer config` fails:
+    fix the error that the log shows.
 
 ### Added
 
