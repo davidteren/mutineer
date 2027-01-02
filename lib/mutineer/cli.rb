@@ -1373,10 +1373,14 @@ module Mutineer
     # @return [void]
     def self.preflight_output!(path, config)
       file = File.expand_path(path)
-      # The write follows a link whose target does not exist yet, so check the target.
-      file = File.expand_path(File.readlink(file), File.dirname(file)) if File.symlink?(file) && !File.exist?(file)
+      if File.symlink?(file) && !File.exist?(file)
+        # The write follows a link whose target does not exist yet, so check the
+        # target. File.join keeps a `..`, which the system resolves from the real folder.
+        target = File.readlink(file)
+        file = File.absolute_path?(target) ? target : File.join(File.dirname(file), target)
+      end
       dir = File.dirname(file)
-      if !File.exist?(dir) && dir == File.expand_path(config.cache_dir, config.project_root)
+      if !File.exist?(dir) && File.expand_path(dir) == File.expand_path(config.cache_dir, config.project_root)
         return if config.dry_run && config.format != "json"
 
         begin

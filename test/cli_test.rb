@@ -1268,7 +1268,12 @@ class CliTest < Minitest::Test
 
       # The run makes the cache folder, so a link into it is valid before it exists.
       File.symlink(".mutineer/run.json", File.join(proj, "cache.json"))
-      { "cache.json" => ".mutineer/run.json", "good.json" => "report.json" }.each do |link, target|
+      # `..` starts at the real folder of the link, not at the name it was reached by.
+      FileUtils.mkdir_p([File.join(proj, "store"), File.join(proj, "real/links")])
+      File.symlink("real/links", File.join(proj, "links"))
+      File.symlink("../../store/r.json", File.join(proj, "links/up.json"))
+      { "cache.json" => ".mutineer/run.json", "good.json" => "report.json",
+        "links/up.json" => "store/r.json" }.each do |link, target|
         _, err, status = mutineer(*run, link, chdir: proj)
         assert_equal 0, status.exitstatus, err
         assert_path_exists File.join(proj, target)
