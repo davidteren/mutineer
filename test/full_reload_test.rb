@@ -218,6 +218,31 @@ class FullReloadTest < Minitest::Test
     assert_equal true, verbose
   end
 
+  def test_permanent_name_is_nil_for_a_temporary_name
+    unnamed = Class.new
+    nested = unnamed.const_set(:Result, Class.new)
+    given = Class.new.set_temporary_name("Fake<x>")
+    nested_given = given.const_set(:Result, Class.new)
+    names = [unnamed, nested, given, nested_given, String, Mutineer::FullReload].map { |mod| Mutineer::FullReload.permanent_name(mod) }
+
+    assert_equal [nil, nil, nil, nil, "String", "Mutineer::FullReload"], names
+  end
+
+  # A mutant fork records no coverage, so it does not pay for the snapshot.
+  def test_a_mutant_reload_takes_no_snapshot
+    held = in_fork do
+      Dir.mktmpdir do |dir|
+        source = File.join(dir, "widget.rb")
+        File.write(source, "def widget_value; :original; end\n")
+        old = Class.new
+        with_rails(reload: -> { load source }) { Mutineer::FullReload.reload!(source, source) }
+        Mutineer::FullReload.nameless_before_reload?(old)
+      end
+    end
+
+    assert_equal false, held
+  end
+
   def test_a_clean_reload_loads_an_autoload_only_source
     seen = in_fork do
       Dir.mktmpdir do |dir|

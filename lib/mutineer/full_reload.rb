@@ -124,7 +124,8 @@ module Mutineer
       # @raise [RuntimeError] when the reload never loaded the mutant.
       # @raise [StandardError] when a clean reload cannot load an autoload-only source.
       def reload!(source_file = nil, mutant_path = nil, autoload_sources: nil)
-        @nameless_before = nameless_modules
+        # Only a coverage capture asks for it, and the walk costs time in each fork.
+        @nameless_before = (nameless_modules unless source_file)
         self.hits = 0
         self.target = if source_file
                         [File.realpath(source_file),
@@ -150,7 +151,7 @@ module Mutineer
 
       # True when `mod` existed with no name when the last {#reload!} began.
       # False for every module that had a name then, and false when no reload
-      # ran. Also false for a singleton class: ask about its attached object.
+      # ran or when it loaded a mutant. Also false for a singleton class: ask about its attached object.
       #
       # @param mod [Module]
       # @return [Boolean]
@@ -159,14 +160,15 @@ module Mutineer
       end
 
       # The name of `mod`, or nil when it has no permanent one: a class in a
-      # constant of a class with no name is `#<Class:0x...>::Result`. The
-      # method is unbound, because an app class can define its own `name`.
+      # constant of a class with no name is `#<Class:0x...>::Result`, and
+      # `Module#set_temporary_name` gives any text that is not a constant path.
+      # The method is unbound, because an app class can define its own `name`.
       #
       # @param mod [Module]
       # @return [String, nil]
       def permanent_name(mod)
         name = Module.instance_method(:name).bind_call(mod)
-        name unless name&.start_with?("#<")
+        name if name&.match?(/\A\p{Upper}[[:word:]]*(::\p{Upper}[[:word:]]*)*\z/)
       end
 
       # True when `path` is the source `real` names. Equal strings match
