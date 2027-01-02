@@ -307,7 +307,7 @@ module Mutineer
       brace = pattern.match(/(?<!\\)\{([^{}]+)\}/)
       return [pattern] unless brace
 
-      brace[1].split(",", -1).flat_map { |part| brace_alternatives(brace.pre_match + part + brace.post_match) }
+      brace[1].split(/(?<!\\),/, -1).flat_map { |part| brace_alternatives(brace.pre_match + part + brace.post_match) }
     end
 
     # Characters that make a --test value or a source a glob when no path has that name.

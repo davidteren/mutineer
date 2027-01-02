@@ -1134,7 +1134,11 @@ module Mutineer
     # @param project_root [String] the project root.
     # @return [void]
     def self.check_typed_paths!(paths, project_root)
-      paths.each { |path| File.expand_path(path, project_root) }
+      # A brace part is expanded on its own too (`{~nosuchuser,lib}/*.rb`).
+      paths.each do |path|
+        parts = Pairing.brace_alternatives(FsPath.read(path))
+        [path, *parts].each { |part| File.expand_path(part, project_root) }
+      end
     rescue ArgumentError => e
       warn "mutineer: #{Redaction.text(e.message)}"
       exit 2

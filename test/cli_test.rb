@@ -1225,6 +1225,7 @@ class CliTest < Minitest::Test
   # Without the check these two rise before the run, and exit 3 with a backtrace.
   def test_a_source_or_test_path_ruby_cannot_expand_is_a_usage_error
     assert_usage_error("nosuchuser631", "~nosuchuser631/x.rb")
+    assert_usage_error("nosuchuser631", "{~nosuchuser631,lib}/*.rb")
     assert_usage_error("nosuchuser631", "--test", "~nosuchuser631/x_test.rb")
   end
 

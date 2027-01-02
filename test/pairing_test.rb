@@ -1129,8 +1129,9 @@ class PairingTest < Minitest::Test
   end
 
   def test_a_source_pattern_reads_an_escape_in_its_literal_head_as_a_glob_does
-    with_tree("my lib/a.rb", "my lib/c[d]/x.rb") do |root|
+    with_tree("my lib/a.rb", "my lib/c[d]/x.rb", "lib/x,y/q.rb") do |root|
       { "my\\ lib/*.rb" => ["my lib/a.rb"],
+        "lib/{x\\,y,z}/*.rb" => ["lib/x,y/q.rb"],
         "my\\ lib/c\\[d\\]/*.rb" => ["my lib/c[d]/x.rb"] }.each do |pattern, files|
         assert_equal [files, [], { pattern => 1 }], expand_patterns(root, pattern), pattern
       end
