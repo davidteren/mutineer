@@ -4314,14 +4314,12 @@ class CoverageMapTest < Minitest::Test
     live = FullReloadLiveProbe
     nested = Class.new
     live.const_set(:Child, nested)
-    gone_parent = Class.new
-    gone_parent.const_set(:Child, Class.new)
-    orphan = gone_parent::Child
     Object.send(:remove_const, :FullReloadLiveProbe)
     Object.const_set(:FullReloadLiveProbe, Class.new)
     replaced = live
     missing = Class.new
     Object.const_set(:FullReloadMissingProbe, missing)
+    orphan = missing.const_set(:Child, Class.new)
     Object.send(:remove_const, :FullReloadMissingProbe)
     Dir.mktmpdir do |probe_dir|
       File.write(path = File.join(probe_dir, "full_reload_autoload_probe.rb"), "class FullReloadAutoloadProbe; end\n")
@@ -4359,10 +4357,14 @@ class CoverageMapTest < Minitest::Test
     held = Class.new
     named_late = Class.new
     Object.const_set(:FullReloadNamedLateProbe, named_late)
+    held_result = held.const_set(:Result, Class.new)
     fresh = Class.new
-    Mutineer::FullReload.stub(:nameless_before_reload?, ->(mod) { mod.equal?(held) || mod.equal?(named_late) }) do
+    fresh_result = fresh.const_set(:Result, Class.new)
+    old = [held, held_result, named_late]
+    Mutineer::FullReload.stub(:nameless_before_reload?, ->(mod) { old.any? { |one| one.equal?(mod) } }) do
       rows = { held: [held, false], held_singleton: [held.singleton_class, false],
                named_late: [named_late, false],
+               held_result: [held_result, false], fresh_result: [fresh_result, true],
                fresh: [fresh, true], fresh_singleton: [fresh.singleton_class, true] }
       rows.each { |name, (owner, expected)| assert_equal expected, map.send(:live_owner?, owner), name }
       assert map.send(:stale_owner_ran?, { [held, :a, 1, 0, 1, 8] => 1 })
@@ -4381,7 +4383,7 @@ class CoverageMapTest < Minitest::Test
     plain = Mutineer::CoverageMap.new(source_paths: [], test_paths: [])
     full = Mutineer::CoverageMap.new(source_paths: [], test_paths: [], strategy: "full_reload")
     assert_equal [4], plain.send(:lines_with_called_defs, data)
-    assert_equal [0], full.send(:lines_with_called_defs, data)
+    assert full.send(:stale_owner_ran?, data[:methods])
   ensure
     Object.send(:remove_const, :FullReloadOldOwner) if defined?(FullReloadOldOwner)
   end

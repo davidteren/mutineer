@@ -274,8 +274,8 @@ module Mutineer
         return lines unless lines && methods
 
         lines = lines.dup
-        calls = method_call_entries(methods, file).group_by { |line, column, _count, _singleton| [line, column] }
-                                                  .to_h { |start, rows| [start, def_calls(rows, file, start)] }
+        calls = method_call_entries(methods).group_by { |line, column, _count, _singleton| [line, column] }
+                                            .to_h { |start, rows| [start, def_calls(rows, file, start)] }
         starts = calls.keys.map(&:first).tally
         calls.each do |(line, _column), count|
           lines[line - 1] = [lines[line - 1].to_i, count].max if count.positive? && starts[line] == 1
@@ -329,14 +329,12 @@ module Mutineer
       #
       # @api private
       # @param methods [Hash, Array] method counts.
-      # @param file [String, nil] the file's path, for {FullReload.leaves_alone?}.
       # @return [Array<Array>] `[start_line, start_column, count, singleton]` rows.
       #   `singleton` is true when the owner is a singleton class. A JSON row
       #   without a fourth value reads as false.
-      def method_call_entries(methods, file = nil)
+      def method_call_entries(methods)
         if methods.is_a?(Hash)
-          rows = @full_reload && !FullReload.leaves_alone?(file) ? methods.select { |key, _| live_owner?(key[0]) } : methods
-          rows.map { |key, count| [key[2], key[3], count.to_i, key[0].singleton_class?] }
+          methods.map { |key, count| [key[2], key[3], count.to_i, key[0].singleton_class?] }
         else
           Array(methods).filter_map do |row|
             next unless row.is_a?(Array) && row.size >= 3 && row[0].is_a?(Integer) && row[2].is_a?(Numeric)
@@ -352,8 +350,7 @@ module Mutineer
       # one later ({FullReload.nameless_before_reload?}, #668). Another module
       # with no name is live. A singleton class is checked through
       # {Class#attached_object}; the one of a plain object is live (#668).
-      # `Module#name` is unbound, because an app class can define its own. The
-      # walk loads no file.
+      # The walk loads no file.
       #
       # @api private
       # @param owner [Object]
@@ -363,7 +360,7 @@ module Mutineer
         return true unless owner.is_a?(Module)
         return false if FullReload.nameless_before_reload?(owner)
 
-        path = Module.instance_method(:name).bind_call(owner)
+        path = FullReload.permanent_name(owner)
         return true unless path
 
         found = path.split("::").inject(Object) do |mod, name|

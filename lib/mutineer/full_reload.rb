@@ -103,10 +103,10 @@ module Mutineer
 
       # True when the app's reload does not load `path` again ({.unmanaged}).
       #
-      # @param path [String, nil] an absolute source path.
+      # @param path [String] an absolute source path.
       # @return [Boolean]
       def leaves_alone?(path)
-        !path.nil? && rails_app? && unmanaged([path]).any?
+        rails_app? && unmanaged([path]).any?
       end
 
       # Reload and eager load the app. With a mutant, Ruby gets its compiled
@@ -150,12 +150,23 @@ module Mutineer
 
       # True when `mod` existed with no name when the last {#reload!} began.
       # False for every module that had a name then, and false when no reload
-      # ran.
+      # ran. Also false for a singleton class: ask about its attached object.
       #
       # @param mod [Module]
       # @return [Boolean]
       def nameless_before_reload?(mod)
         @nameless_before ? @nameless_before.key?(mod) : false
+      end
+
+      # The name of `mod`, or nil when it has no permanent one: a class in a
+      # constant of a class with no name is `#<Class:0x...>::Result`. The
+      # method is unbound, because an app class can define its own `name`.
+      #
+      # @param mod [Module]
+      # @return [String, nil]
+      def permanent_name(mod)
+        name = Module.instance_method(:name).bind_call(mod)
+        name unless name&.start_with?("#<")
       end
 
       # True when `path` is the source `real` names. Equal strings match
@@ -173,16 +184,15 @@ module Mutineer
 
       private
 
-      # Every module with no name that exists now, as the keys of an identity
-      # Hash. A singleton class is left out. The methods are unbound, because
-      # an app class can define its own `name`.
+      # Every module with no {.permanent_name} that exists now. A singleton class
+      # is left out. The map is weak: a snapshot that kept an old class alive
+      # would change what `Class#subclasses` gives the app.
       #
-      # @return [Hash{Module => true}]
+      # @return [ObjectSpace::WeakMap{Module => true}]
       def nameless_modules
-        name = Module.instance_method(:name)
         singleton = Module.instance_method(:singleton_class?)
-        ObjectSpace.each_object(Module).with_object({}.compare_by_identity) do |mod, found|
-          found[mod] = true unless singleton.bind_call(mod) || name.bind_call(mod)
+        ObjectSpace.each_object(Module).with_object(ObjectSpace::WeakMap.new) do |mod, found|
+          found[mod] = true unless singleton.bind_call(mod) || permanent_name(mod)
         end
       end
 

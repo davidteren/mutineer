@@ -283,16 +283,30 @@ class FullReloadTest < Minitest::Test
       # An app class can define `name`. The snapshot must not call it.
       custom = Class.new { def self.name = raise("the snapshot called an app method") }
       named = Object.const_set(:FullReloadNamedProbe, Class.new)
+      temporary = old.const_set(:Result, Class.new)
       fresh = nil
       ask = ->(mod) { Mutineer::FullReload.nameless_before_reload?(mod) }
       first = ask.call(old)
       with_rails(reload: -> { fresh = Class.new }) { Mutineer::FullReload.reload! }
-      [first, { old: ask.call(old), custom: ask.call(custom), named: ask.call(named),
+      [first, { old: ask.call(old), custom: ask.call(custom), named: ask.call(named), temporary: ask.call(temporary),
                 singleton: ask.call(old.singleton_class), fresh: ask.call(fresh) }]
     end
 
     assert_equal false, before, "no reload ran yet"
-    assert_equal({ old: true, custom: true, named: false, singleton: false, fresh: false }, after)
+    assert_equal({ old: true, custom: true, named: false, temporary: true, singleton: false, fresh: false }, after)
+  end
+
+  # An app can read `Class#subclasses` after the reload.
+  def test_the_snapshot_keeps_no_old_class_alive
+    left = in_fork do
+      base = Class.new
+      Array.new(200) { Class.new(base) }.clear
+      with_rails { Mutineer::FullReload.reload! }
+      GC.start
+      base.subclasses.size
+    end
+
+    assert_operator left, :<, 100
   end
 
   def test_unmanaged_lists_a_file_the_main_loader_does_not_manage
@@ -306,8 +320,8 @@ class FullReloadTest < Minitest::Test
           raise "no" if File.basename(path) == "broken.rb"
           File.basename(path) == "managed.rb" ? "Managed" : nil
         }) do
-          assert_equal [true, false, false],
-                       [skipped, managed, nil].map { |path| Mutineer::FullReload.leaves_alone?(path) }
+          assert_equal [true, false],
+                       [skipped, managed].map { |path| Mutineer::FullReload.leaves_alone?(path) }
           Mutineer::FullReload.unmanaged([skipped, managed, broken]).map { |path| File.basename(path) }
         end
       end
