@@ -1,0 +1,19 @@
+lib/mutineer/full_reload.rb
+  s_4409e94767a9da::t_58570c204f1463 181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "869f9f231223e38f06788245cb8c3e86cd160a09",
+  "prompts": {},
+  "sessions": {
+    "s_4409e94767a9da": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a77c2a017c88cf47f",
+        "model": "unknown"
+      },
+      "human_author": "davidteren <drteren@gmail.com>"
+    }
+  }
+}
